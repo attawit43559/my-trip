@@ -312,6 +312,7 @@ window.MYTRIP_EN = {
 "สัปดาห์ {3}/{4}": "Week {3}/{4}",
 "ย่อ": "Less",
 "ทั้งหมด": "All",
+"ทริปนี้มีแต่วันบินไปและวันบินกลับ ลองกดแนะนำทีละวันแทนครับ": "This trip only has the flight days. Try suggestions for one day instead",
 "ตั้งวันเที่ยวก่อน แล้วค่อยเลือกสถานที่ลงแต่ละวัน": "Set your trip dates first, then add places to each day.",
 "{0}ตั้งวันเที่ยว": "{0}Set dates",
 "ไม่พบสถานที่": "No places found",

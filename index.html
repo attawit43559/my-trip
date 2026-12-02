@@ -390,7 +390,7 @@ html.kb .dock{bottom:calc(6px + var(--kb,0px))}
 .exp-what{display:flex;flex-direction:column;gap:4px}.exp-what input:focus,.exp-big:focus{outline:none!important}.exp-what input:focus{border-bottom-color:var(--accent-line)!important}.exp-what input{border:0!important;border-bottom:1.5px solid var(--line)!important;border-radius:0!important;background:none!important;font-size:17px;padding:10px 0!important}
 .pick-day{display:flex;flex-direction:column;gap:3px;margin-bottom:8px}
 .pick-day .pick-row{background:var(--soft);border-radius:13px;min-height:44px;padding:0 6px 0 12px}.pick-day .pick-name{font-weight:500;color:var(--ink)}
-.pick-row{display:flex;align-items:center;gap:6px;min-height:48px}.pick-rest .pick-row{padding:0 6px 0 12px;border-bottom:1px solid var(--line)}.pick-rest .pick-row:last-child{border-bottom:0}
+.pick-row{display:flex;align-items:center;gap:6px;min-height:48px}.pick-row.just-added{animation:just-added 2.6s ease-out}@keyframes just-added{0%,55%{background:var(--accent-soft)}100%{background:transparent}}.pick-rest .pick-row{padding:0 6px 0 12px;border-bottom:1px solid var(--line)}.pick-rest .pick-row:last-child{border-bottom:0}
 .pick-name{flex:1;min-width:0;display:flex;align-items:center;gap:10px;border:0;background:none;font:inherit;color:var(--ink);text-align:left;padding:4px 0;font-size:15px}
 .pick-name .grow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pick-ic{display:flex;flex:none;color:var(--mid)}.pick-day .pick-ic{color:var(--deep)}
@@ -2238,13 +2238,17 @@ function vHelpPage(){
       ${h.running ? `<div class="help-prog" role="status"><span class="spinner sm" aria-hidden="true"></span><span class="grow">ดูแล้ว ${done} จาก ${n} วัน · วันที่เหลือจะขึ้นมาเรื่อยๆ</span><button type="button" class="link-btn" data-act="help-stop">หยุด</button></div>` : ""}
       <section class="help-day"><div class="help-day-h"><button type="button" class="help-go" data-act="help-goto" data-d="${esc(date)}"><b>วันที่ ${S.day + 1} · ${esc(dShort(date))}</b>${ic("chev",16)}</button>${day && day.summary && st === "done" ? `<span class="help-sum">${esc(day.summary)}</span>` : ""}</div>${body}</section>
       ${noteBox(date)}
-      <div class="help-actions ai-btns"><button type="button" class="soft-btn" data-act="help-day-run" data-d="${esc(date)}" ${h.running ? "disabled" : ""}>${ic("spark",16)}${st === "done" ? "รีวิววันนี้ใหม่" : "รีวิววันนี้"}</button><button type="button" class="soft-btn" data-act="help-run" ${h.running ? "disabled" : ""}>${ic("spark",16)}รีวิวใหม่ทุกวัน</button></div>`);
+      ${reviewBtns(date, h.running)}`);
   }
   if(!dates.length) return wrap(`<p class="muted small">ตั้งวันเที่ยวก่อน</p>`);
   return wrap(`${h.err ? `<div class="err" role="alert">${esc(h.err)}</div>` : ""}
     <div class="help-intro"><b>ให้ AI ช่วยดูแผน</b><p>AI จะดูทีละวันว่าแน่นไป ไม่ทันเวลา หรือขาดมื้อไหม แล้วแนะนำพร้อมปุ่มแก้ให้</p></div>
     ${noteBox(dates[S.day] || dates[0])}
-    <div class="ai-btns"><button type="button" class="soft-btn help-go-all" data-act="help-run">${ic("spark",17)}ดูแผนทุกวัน</button></div>`);
+    ${reviewBtns(dates[S.day] || dates[0], h.running)}`);
+}
+/* the same two buttons as แนะนำ: review the day on screen, or every day */
+function reviewBtns(date, busy){
+  return `<div class="help-actions ai-btns"><button type="button" class="soft-btn" data-act="help-day-run" data-d="${esc(date)}" ${busy ? "disabled" : ""}>${ic("spark",16)}วันที่ ${parseD(date).getDate()}</button><button type="button" class="soft-btn help-again" data-act="help-run" ${busy ? "disabled" : ""}>${ic("spark",16)}ทั้งหมด</button></div>`;
 }
 /* the day strip on the review page: a dot per day shows how the review of that day stands */
 function helpDot(date){
@@ -3013,11 +3017,22 @@ function plannerIdeas(s){
   const query=(s.query||'').trim().toLocaleLowerCase();
   return S.items.filter(i=>i.type==='idea'&&(!s.filter||(i.data||{}).kind===s.filter)&&(!query||(briefName(i.title)+' '+(i.data||{}).kind).toLocaleLowerCase().includes(query)));
 }
+/* a place just added: clear the category filter, scroll the list to it and light it up for a moment, so it is never lost at the bottom */
+const justAdded=id=>S.flash&&S.flash.ids.includes(id)&&Date.now()<S.flash.until;
+function revealAdded(ids){
+  ids=[].concat(ids).filter(Boolean);if(!ids.length)return;
+  if(S.planner)S.planner.filter='';S.flash={ids,until:Date.now()+2600};render();
+  requestAnimationFrame(()=>{const el=document.querySelector(`.picker-list [data-id="${CSS.escape(ids[ids.length-1])}"]`)?.closest('.pick-row');if(!el)return;
+    const box=el.closest('.picker-list'),r=el.getBoundingClientRect();
+    if(box&&box.scrollHeight>box.clientHeight+1&&/auto|scroll/.test(getComputedStyle(box).overflowY)){const b=box.getBoundingClientRect();box.scrollBy({top:r.top-b.top-(b.height-r.height)/2,behavior:'smooth'});}
+    else window.scrollBy({top:r.top-(innerHeight-r.height)/2,behavior:'smooth'});});
+  setTimeout(()=>{if(S.flash&&Date.now()>=S.flash.until){S.flash=null;document.querySelectorAll('.pick-row.just-added').forEach(e=>e.classList.remove('just-added'));}},2700);
+}
 function vDayIdeaRows(s){
   const date=tripDates(S.trip)[S.day],list=plannerIdeas(s);
   const cnt=i=>S.items.filter(p=>p.type==='place'&&p.date===date&&(p.data||{}).fromIdea===i.id).length,on=i=>cnt(i)>0, busy=i=>PLAN_TOGGLES.has(S.trip.id+':'+date+':'+i.id)?'disabled':'';
   const inDay=list.filter(on),rest=list.filter(i=>!on(i));
-  const row=(i,act)=>`<div class="pick-row ${kindTone(i)}"><button class="pick-name" data-act="item" data-id="${esc(i.id)}"><span class="pick-ic" aria-hidden="true">${ic(itemIcon(i),18)}</span><span class="grow">${esc(briefName(i.title))}</span></button>${act}</div>`;
+  const row=(i,act)=>`<div class="pick-row ${kindTone(i)}${justAdded(i.id)?' just-added':''}"><button class="pick-name" data-act="item" data-id="${esc(i.id)}"><span class="pick-ic" aria-hidden="true">${ic(itemIcon(i),18)}</span><span class="grow">${esc(briefName(i.title))}</span></button>${act}</div>`;
   return `${inDay.length?`<div class="pick-day">${inDay.map(i=>{const n=cnt(i);return row(i,`${n>1?`<span class="pick-n" aria-label="ลงวันนี้ ${n} ครั้ง">×${n}</span>`:''}<button class="pick-again" data-act="planner-again" data-id="${esc(i.id)}" aria-label="ลงวันนี้อีกครั้ง" ${busy(i)}>${ic('plus',15)}</button><button class="pick-x" data-act="planner-toggle" data-id="${esc(i.id)}" aria-label="${n>1?'เอาออก 1 ครั้ง':'เอาออกจากวันนี้'}" ${busy(i)}>${ic('close',15)}</button>`);}).join('')}</div>`:''}
     <div class="pick-rest">${rest.map(i=>row(i,`<button class="pick-plus" data-act="planner-toggle" data-id="${esc(i.id)}" aria-label="ลงวันนี้" ${busy(i)}>${ic('plus',16)}</button>`)).join('')}</div>${list.length?'':'<p class="muted small">ไม่มีสถานที่</p>'}`;
 }
@@ -3065,7 +3080,7 @@ function vIdeaRecommend(s, inline){
   const C=SUGGEST_CATS[s.cat]||SUGGEST_CATS.sight;
   const head=inline?'':`<div class="hd"><h2>${s.step==='results'?`${esc(C.label)} ที่น่าไป`:'หาไอเดีย'}</h2><button type="button" class="round" data-act="close-sheet" aria-label="ปิด">${ic('close')}</button></div>`;
   if(s.step==='results'){
-    const rows=s.places.map(p=>{const id=p._id,chosen=s.selected.has(id),exists=inTrip(p.title);return `<button type="button" class="picker-choice idea-suggest-row" data-act="idea-suggest-toggle" data-id="${esc(id)}" aria-pressed="${chosen}" ${exists?'disabled':''}><span class="thumb-sm ${IDEA_TONE[p.kind]||'k-sight'}" aria-hidden="true">${ic(IDEA_ICON[p.kind]||'pin',16)}</span><span class="grow"><b>${esc(p.title)}</b><span class="muted small">${esc(exists?'อยู่ในทริปแล้ว':[p.area,p.reason].filter(Boolean).join(' · '))}</span></span><span aria-hidden="true">${exists||chosen?'✓':'+'}</span></button>`;}).join('');
+    const rows=s.places.map(p=>{const id=p._id,chosen=s.selected.has(id),exists=inTrip(p.title);return `<button type="button" class="picker-choice idea-suggest-row" data-act="idea-suggest-toggle" data-id="${esc(id)}" aria-pressed="${chosen}" ${exists?'disabled':''}><span class="thumb-sm ${IDEA_TONE[p.kind]||'k-sight'}" aria-hidden="true">${ic(IDEA_ICON[p.kind]||'pin',16)}</span><span class="grow"><b>${esc(p.title)}</b><span class="muted small">${esc(exists?'อยู่ในทริปแล้ว':[validD(p.date)?'วันที่ '+parseD(p.date).getDate():'',p.area,p.reason].filter(Boolean).join(' · '))}</span></span><span aria-hidden="true">${exists||chosen?'✓':'+'}</span></button>`;}).join('');
     return box("เลือกไอเดีย", "", `
       <div class="stack idea-compose-body idea-suggest-results">
       ${rows}
@@ -3104,10 +3119,10 @@ async function runIdeaRecommend(more){
     if(s===S.aiRec)s.date=s.scope||tripDates(t)[S.day]||'';
     const res=await planCall(s,'recommendIdeas',{tripId:t.id,city:s.city,prefs:{category:s.cat,interests:s.likes[s.cat]||[],note:s_(s.note).slice(0,1000),exclude,...(s===S.aiRec&&s.date?{date:s.date}:{})}},()=>recS()===s&&S.trip?.id===t.id);
     if(recS()!==s||S.trip?.id!==t.id)return;
-    const fresh=(res.places||[]).filter(p=>!inTrip(p.title)&&!s.places.some(q=>sameTitle(q.title,p.title))).slice(0,s===S.aiRec?(s.date==='all'?5:3):10);
+    const fresh=(res.places||[]).filter(p=>!inTrip(p.title)&&!s.places.some(q=>sameTitle(q.title,p.title))).slice(0,s===S.aiRec?(s.date==='all'?31:3):10);
     const base=s.places.length;s.places=s.places.concat(fresh.map((p,i)=>({...p,_id:'p'+(base+i)})));s.step='results';
     if(more&&!fresh.length)s.err='ไม่มีที่ใหม่เพิ่มแล้ว ลองปรับคำขอดูครับ';
-  }catch(e){if(recS()!==s)return;if(!more)s.step='form';s.err=e?.code==='need_destination'?'ใส่เมืองก่อนครับ':e?.code==='cancelled'?'':aiErr(e);}
+  }catch(e){if(recS()!==s)return;if(!more)s.step='form';s.err=e?.code==='no_days'?'ทริปนี้มีแต่วันบินไปและวันบินกลับ ลองกดแนะนำทีละวันแทนครับ':e?.code==='need_destination'?'ใส่เมืองก่อนครับ':e?.code==='cancelled'?'':aiErr(e);}
   finally{if(recS()===s){s.busy=false;s.more=false;more?keepScroll(".idea-suggest-results",render):render();}}
 }
 async function saveIdeaRecommendations(){
@@ -3115,12 +3130,12 @@ async function saveIdeaRecommendations(){
   const chosen=s.places.filter(p=>s.selected.has(p._id)&&!inTrip(p.title));
   if(!chosen.length)return;s.busy=true;render();
   try{
-    let missing=0;
+    let missing=0;const added=[];
     for(const p of chosen){if(S.trip?.id!==t.id||recS()!==s)throw {code:'cancelled'};
       const g=await gmapsPlace([p.title,p.area,s.city].filter(Boolean).join(', '));if(!g)missing++;   // the real Google place, so the map pin and "open in Google Maps" are right
-      await store.addItem(t.id,{type:'idea',date:'',time:'',title:p.title,sub:s_(p.area).slice(0,120),
-        data:{kind:(g&&g.kind&&(s.cat!=='sight'||g.kind==='ที่เที่ยว'||g.kind==='ช้อปปิ้ง'))?g.kind:IDEA_TONE[p.kind]?p.kind:'ที่เที่ยว',gchecked:g?1:0,address:g?.address||p.area||'',recommendedFor:s.city,...(g?{lat:g.lat,lon:g.lon,placeId:g.placeId,mapsUrl:g.mapsUrl,originalMapsName:g.name}:{})},createdBy:S.me,createdAt:Date.now(),source:'ai'});}
-    if(recS()===s){if(S.sheet===s)S.sheet=null;else{s.step='form';s.places=[];s.selected=new Set();}S.catTab='planning';toast(missing?`เพิ่ม ${chosen.length} แห่งแล้ว (${missing} แห่งหาใน Google Maps ไม่เจอ ลองแตะแก้ชื่อดูนะครับ)`:`เพิ่ม ${chosen.length} แห่งในที่สนใจแล้ว`);}
+      added.push(await store.addItem(t.id,{type:'idea',date:'',time:'',title:p.title,sub:s_(p.area).slice(0,120),
+        data:{kind:(g&&g.kind&&(s.cat!=='sight'||g.kind==='ที่เที่ยว'||g.kind==='ช้อปปิ้ง'))?g.kind:IDEA_TONE[p.kind]?p.kind:'ที่เที่ยว',gchecked:g?1:0,address:g?.address||p.area||'',recommendedFor:s.city,...(g?{lat:g.lat,lon:g.lon,placeId:g.placeId,mapsUrl:g.mapsUrl,originalMapsName:g.name}:{})},createdBy:S.me,createdAt:Date.now(),source:'ai'}));}
+    if(recS()===s){if(S.sheet===s)S.sheet=null;else{s.step='form';s.places=[];s.selected=new Set();}S.catTab='planning';revealAdded(added);toast(missing?`เพิ่ม ${chosen.length} แห่งแล้ว (${missing} แห่งหาใน Google Maps ไม่เจอ ลองแตะแก้ชื่อดูนะครับ)`:`เพิ่ม ${chosen.length} แห่งในที่สนใจแล้ว`);}
   }catch(e){if(e?.code!=='cancelled')fail(e);}finally{if(recS()===s){s.busy=false;render();}}
 }
 window.addEventListener('resize',fitPlannerPanel);
@@ -4514,9 +4529,9 @@ document.addEventListener("submit", async e => {
     if(!s.title.trim()){ toast("ใส่ชื่อสถานที่ก่อนนะ"); return; }
     if(s.kind === "idea"){
       try{
-        await store.addItem(t.id, {type:"idea", date:"", time:"", title:s.title.trim(), sub:s.note.trim(),
+        const newId = await store.addItem(t.id, {type:"idea", date:"", time:"", title:s.title.trim(), sub:s.note.trim(),
           data:{kind:s.ideaKind||"ที่เที่ยว", address:s.address||"", originalMapsName:s.originalMapsName||"", lat:s.lat, lon:s.lon, placeId:s.placeId||"", mapsUrl:s.mapsUrl||""}, createdBy:S.me, createdAt:Date.now(), source:"manual"});
-        S.sheet = null; S.catTab="planning"; render(); toast("จดไว้แล้ว");
+        S.sheet = null; S.catTab="planning"; revealAdded(newId); toast("จดไว้แล้ว");
       } catch(err){ fail(err); }
       return;
     }
@@ -4753,7 +4768,7 @@ async function logout(){
 
 /* ---------- boot ---------- */
 /* phones keep an old copy of the page; reload once when a newer one is online */
-const BUILD = "2026-11-23-pl3";
+const BUILD = "2026-12-02-ai1";
 async function checkUpdate(){
   if(location.protocol !== "https:") return;
   try {
