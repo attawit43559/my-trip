@@ -500,11 +500,10 @@ html.kb .dock{bottom:calc(6px + var(--kb,0px))}
 .ask-what .grow{display:flex;flex-direction:column;min-width:0;line-height:1.3}
 .ask-what b{font-weight:600;overflow-wrap:anywhere}
 .ask-copy{flex-shrink:0;width:34px;height:34px;border-radius:10px;border:0;background:var(--tile);color:var(--ink);display:grid;place-items:center}
-.ask-send{flex-shrink:0;width:32px;height:32px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);display:grid;place-items:center;margin-right:-4px}
+.ask-send{flex-shrink:0;border:0;background:var(--accent-soft);color:var(--ink);font:inherit;font-size:14px;font-weight:600;border-radius:9px;padding:0 12px;min-height:30px;margin-right:-4px}
 .ask-send:disabled{opacity:.4}
 .ask-ans{display:flex;flex-direction:column;gap:2px}
 .ask-text{margin:0 0 4px;font-size:15px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
-.ask-src{margin:4px 0 0;font-size:12px;display:flex;align-items:center;gap:3px}
 .ask-wait{display:flex;align-items:center;gap:8px;margin:2px 0}
 .info-duo{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .info-duo .sos-card{padding:10px;gap:8px;border-radius:16px;min-width:0}
@@ -2603,10 +2602,10 @@ function vAsk(){
   const a = S.ask && S.ask.q ? S.ask : null;
   const row = r => { const it = S.items.find(i => i.id === r.id); if(!it) return "";
     return `<div class="ask-row"><button type="button" class="ask-what" data-act="item" data-id="${esc(it.id)}"><span class="thumb tc ${toneOf(it)}">${ic(itemIcon(it),15)}</span><span class="grow"><span class="muted small">${esc(r.label)}</span><b>${esc(r.value)}</b></span></button>${r.copy ? `<button type="button" class="ask-copy" data-act="copy" data-text="${esc(r.copy)}" aria-label="คัดลอก ${esc(r.value)}">${ic("copy",15)}</button>` : ""}</div>`; };
-  return `<section class="card ask-card"><form class="ask-box" data-ask-form><input type="text" data-trip-ask placeholder="ถามอะไรก็ได้เกี่ยวกับทริป เช่น พรุ่งนี้เช็กเอาต์กี่โมง" value="${esc(S.askQ||"")}" enterkeyhint="send" autocomplete="off"><button type="submit" class="ask-send" aria-label="ถาม" ${a && a.busy ? "disabled" : ""}>${ic("up",18)}</button></form>
+  return `<section class="card ask-card"><form class="ask-box" data-ask-form><input type="text" data-trip-ask placeholder="ถามอะไรก็ได้เกี่ยวกับทริป เช่น พรุ่งนี้เช็กเอาต์กี่โมง" value="${esc(S.askQ||"")}" enterkeyhint="send" autocomplete="off"><button type="submit" class="ask-send" ${a && a.busy ? "disabled" : ""}>ถาม</button></form>
     ${a ? `<div class="ask-ans" aria-live="polite">${a.busy ? `<p class="muted small ask-wait"><span class="spinner sm" aria-hidden="true"></span>กำลังหาคำตอบจากข้อมูลทริป…</p>`
       : a.err ? `<p class="err" role="alert">${esc(a.err)}</p>`
-      : `${a.text ? `<p class="ask-text">${esc(a.text)}</p>` : ""}${a.rows.map(row).join("")}<p class="muted ask-src">${a.src === "ai" ? `${ic("spark",11)} AI ตอบจากข้อมูลในทริป ควรเช็กกับใบจองอีกที` : "จากข้อมูลในทริป"}</p>`}</div>` : ""}</section>`;
+      : `${a.text ? `<p class="ask-text">${esc(a.text)}</p>` : ""}${a.rows.map(row).join("")}`}</div>` : ""}</section>`;
 }
 function vTrip(){
   const t = S.trip; if(!t) return vLoadingTrip();

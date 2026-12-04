@@ -312,6 +312,7 @@ window.MYTRIP_EN = {
 "สัปดาห์ {3}/{4}": "Week {3}/{4}",
 "ย่อ": "Less",
 "ทั้งหมด": "All",
+"ถาม": "Ask",
 "ถามอะไรก็ได้เกี่ยวกับทริป เช่น พรุ่งนี้เช็กเอาต์กี่โมง": "Ask anything about the trip, e.g. what time is check-out tomorrow",
 "กำลังหาคำตอบจากข้อมูลทริป…": "Looking through the trip…",
 "จากข้อมูลในทริป": "From the trip",
