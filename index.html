@@ -490,23 +490,22 @@ html.kb .dock{bottom:calc(6px + var(--kb,0px))}
 .sheet .hd h2{flex:1;font-size:20px}
 .sheet .round{background:var(--tile)}
 .kv{display:flex;justify-content:space-between;gap:16px;font-size:14px;padding:6px 0}
-.ask-results:empty{display:none}
-.ask-results{display:flex;flex-direction:column}
 .ask-row:first-child{border-top:0}
-.ask-none{margin:2px 0}
 .ask-card{padding:10px 12px;display:flex;flex-direction:column;gap:8px}
 .ask-box{display:flex;align-items:center;gap:6px;background:var(--tile);border-radius:12px;padding:0 10px;color:var(--muted)}
 .ask-box input{flex:1;border:0;background:transparent;min-height:38px;font:inherit;font-size:16px;color:var(--ink);outline:0;min-width:0}
-.ask-chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:0 12px}
-.ask-chips::-webkit-scrollbar{display:none}
-.ask-chips button{flex:none;border:0;background:var(--tile);color:var(--ink);border-radius:999px;padding:6px 11px;font:inherit;font-size:13px;min-height:32px;white-space:nowrap}
-.ask-chips button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
 .ask-row{display:flex;align-items:center;gap:6px;border-top:1px solid var(--line)}
 .ask-what{flex:1;display:flex;align-items:center;gap:8px;background:none;border:0;padding:6px 0;text-align:left;font:inherit;font-size:14px;color:inherit;min-width:0}
 .ask-what .thumb{width:30px;height:30px;border-radius:9px}
 .ask-what .grow{display:flex;flex-direction:column;min-width:0;line-height:1.3}
 .ask-what b{font-weight:600;overflow-wrap:anywhere}
 .ask-copy{flex-shrink:0;width:34px;height:34px;border-radius:10px;border:0;background:var(--tile);color:var(--ink);display:grid;place-items:center}
+.ask-send{flex-shrink:0;width:32px;height:32px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);display:grid;place-items:center;margin-right:-4px}
+.ask-send:disabled{opacity:.4}
+.ask-ans{display:flex;flex-direction:column;gap:2px}
+.ask-text{margin:0 0 4px;font-size:15px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
+.ask-src{margin:4px 0 0;font-size:12px;display:flex;align-items:center;gap:3px}
+.ask-wait{display:flex;align-items:center;gap:8px;margin:2px 0}
 .info-duo{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .info-duo .sos-card{padding:10px;gap:8px;border-radius:16px;min-width:0}
 .info-duo .sos-card .thumb{width:34px;height:34px;border-radius:10px;flex-shrink:0}
@@ -2520,55 +2519,94 @@ async function prepAi(){
     if(S.sheet === s){ s.busy = false; keepScroll(".prep-sheet", render); toast(Object.keys(add).length ? `AI เพิ่ม ${Object.keys(add).length} รายการ` : "AI ไม่มีอะไรเพิ่ม รายการครบแล้ว"); }
   }catch(e){ if(S.sheet !== s) return; s.busy = false; s.err = e?.code === "cancelled" ? "" : aiErr(e).replace("วางแผนไม่สำเร็จ", "AI ดูไม่สำเร็จ"); keepScroll(".prep-sheet", render); }
 }
-/* ---------- ถามทริป: answers from what is already in the trip, no AI ----------
-   a few quick questions as chips, or type anything: known words pick an answer (times, booking codes, addresses, flights, phone),
-   and any other text searches every booking and place by name, note and details */
-const ASK = [
-  {k:"stay", label:"เช็กอิน / เช็กเอาต์", re:/เช็[กค] ?อิน|เช็[กค] ?เอา|check.?(in|out)|ออกจากโรงแรม|คืนห้อง|เข้าพัก/i},
-  {k:"ref", label:"เลขจอง", re:/เลข ?จอง|รหัส ?(การ)?จอง|booking|ref|confirm|ยืนยัน|PNR/i},
-  {k:"phone", label:"เบอร์โทร", re:/โทร|เบอร์|phone|tel/i},
-  {k:"addr", label:"ที่อยู่ที่พัก", re:/ที่อยู่|อยู่ไหน|อยู่ที่ไหน|address|โรงแรม|ที่พัก|hotel/i},
-  {k:"flight", label:"เวลาบิน", re:/บิน|เที่ยวบิน|ไฟล(ท|ต)์?|flight|ขึ้นเครื่อง|สนามบิน|airport/i}
-];
+/* ---------- ถามทริป: a question in plain words, answered from what is in the trip ----------
+   common questions (check-in/out, booking codes, flights, hotel address, phone, what is on a day) are answered in the app at once;
+   anything else goes to the AI once (lite model), which may only use the trip's own data */
 const askByDate = (a,b) => (String(a.date||"")+String(a.time||"")).localeCompare(String(b.date||"")+String(b.time||""));
-function askRow(it, label, value, copy){
-  return `<div class="ask-row"><button type="button" class="ask-what" data-act="item" data-id="${esc(it.id)}"><span class="thumb tc ${toneOf(it)}">${ic(itemIcon(it),16)}</span><span class="grow"><span class="muted small">${esc(label)}</span><b>${esc(value)}</b></span></button>${copy ? `<button type="button" class="ask-copy" data-act="copy" data-text="${esc(copy)}" aria-label="คัดลอก ${esc(value)}">${ic("copy",16)}</button>` : ""}</div>`;
+const askName = it => briefName(it.title || "");
+const askWhen = (d, t) => [d ? dShort(d) : "", t || ""].filter(Boolean).join(" ") || "ยังไม่ได้ใส่เวลา";
+/* which day a question is about: วันนี้ / พรุ่งนี้ / มะรืน / วันที่ 12 / 12 ธ.ค. / วันแรก / วันสุดท้าย */
+function askDay(q){
+  const dates = S.trip ? tripDates(S.trip) : []; if(!dates.length) return "";
+  if(/มะรืน/.test(q)) return addDays(today(), 2);
+  if(/พรุ่งนี้|tomorrow/i.test(q)) return addDays(today(), 1);
+  if(/วันนี้|today/i.test(q)) return today();
+  if(/วันแรก|first day/i.test(q)) return dates[0];
+  if(/วันสุดท้าย|last day/i.test(q)) return dates[dates.length-1];
+  const m = q.match(/(?:วันที่|วัน)\s*(\d{1,2})\b|\b(\d{1,2})\s*(?:ธ\.?ค|ม\.?ค|ก\.?พ|มี\.?ค|เม\.?ย|พ\.?ค|มิ\.?ย|ก\.?ค|ส\.?ค|ก\.?ย|ต\.?ค|พ\.?ย)/);
+  if(m){ const n = +(m[1] || m[2]); return dates.find(d => +d.slice(8,10) === n) || ""; }
+  const k = q.match(/วันที่\s*(หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ)\s*ของทริป|ทริปวันที่\s*(\d+)/);
+  if(k){ const w = ["หนึ่ง","สอง","สาม","สี่","ห้า","หก","เจ็ด","แปด","เก้า","สิบ"], i = k[2] ? +k[2]-1 : w.indexOf(k[1]); return dates[i] || ""; }
+  return "";
 }
-function askAnswer(k, only){
-  const of = t => S.items.filter(i => i.type === t).sort(askByDate), name = it => briefName(it.title || "");
-  const rows = [];
-  if(k === "stay") of("stay").forEach(it => {
-    rows.push(askRow(it, `${name(it)} · เช็กอิน`, [dShort(it.date), it.time].filter(Boolean).join(" ") || "–"));
-    rows.push(askRow(it, `${name(it)} · เช็กเอาต์`, [dShort(it.endDate), it.endTime].filter(Boolean).join(" ") || "–"));
-  });
-  if(k === "ref") S.items.filter(i => s_((i.data||{}).bookingRef) && (!only || i.type === only)).sort(askByDate).forEach(it => rows.push(askRow(it, name(it), it.data.bookingRef, it.data.bookingRef)));
-  if(k === "addr") of("stay").forEach(it => { const a = s_((it.data||{}).address); rows.push(askRow(it, name(it), a || "ยังไม่มีที่อยู่", a)); });
-  if(k === "flight") of("flight").forEach(it => { const d = it.data||{}, arr = arrDateOf(it);
-    rows.push(askRow(it, [dShort(it.date), [d.airline, d.flightNo].filter(Boolean).join(" ")].filter(Boolean).join(" · "),
-      `${d.from||d.fromCity||""} ${it.time||""} → ${d.to||d.toCity||""} ${d.arrTime||""}${arr && arr !== it.date ? " (" + dShort(arr) + ")" : ""}`.replace(/\s+/g," ").trim())); });
-  if(k === "phone") S.items.filter(i => s_((i.data||{}).phone) && (!only || i.type === only)).sort(askByDate).forEach(it => rows.push(askRow(it, name(it), it.data.phone, it.data.phone)));
-  return rows;
-}
-function askResults(){
-  const q = s_(S.askQ), k = S.askK || (q ? (ASK.find(a => a.re.test(q)) || {}).k : "");
-  if(!q && !k) return "";
-  let rows = k ? askAnswer(k) : [];
-  // "เลขจองโรงแรม", "เบอร์ที่พัก", "เลขจองตั๋วบิน": keep only that kind of booking
-  const only = q && (k === "ref" || k === "phone") ? (/โรงแรม|ที่พัก|hotel/i.test(q) ? "stay" : /บิน|flight|ตั๋ว/i.test(q) ? "flight" : "") : "";
-  if(only) rows = askAnswer(k, only);
-  if(q && !rows.length){
-    // anything else: every word must appear somewhere in the item (name, note, or any detail)
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const hay = it => [it.title, it.sub, it.date, it.time, ...Object.values(it.data||{}).filter(v => typeof v === "string" || typeof v === "number")].join(" ").toLowerCase();
-    rows = S.items.filter(i => i.type !== "expense" && words.every(w => hay(i).includes(w))).sort(askByDate).slice(0, 30)
-      .map(it => askRow(it, [it.date ? dShort(it.date) : "", it.time].filter(Boolean).join(" ") || (it.type === "idea" ? "ที่อยากไป" : ""), briefName(it.title || "")));
+function askLocal(q){
+  const rows = [], lines = [], of = t => S.items.filter(i => i.type === t).sort(askByDate);
+  const row = (it, label, value, copy) => rows.push({id:it.id, label, value, copy});
+  const hotel = /โรงแรม|ที่พัก|hotel/i.test(q), plane = /บิน|ไฟล|flight|ตั๋วเครื่อง/i.test(q.replace(/สนามบิน/g, ""));
+  if(/เลข ?จอง|รหัส ?(การ)?จอง|booking|confirm|ยืนยันการจอง|PNR/i.test(q)){
+    const xs = S.items.filter(i => s_((i.data||{}).bookingRef) && (!hotel || i.type === "stay") && (!plane || i.type === "flight")).sort(askByDate);
+    xs.forEach(it => row(it, askName(it), it.data.bookingRef, it.data.bookingRef));
+    return {text: xs.length ? (xs.length === 1 ? `เลขจอง ${askName(xs[0])} คือ ${xs[0].data.bookingRef}` : `มีเลขจอง ${xs.length} รายการ`) : "ยังไม่มีเลขจองในทริปครับ", rows};
   }
-  return rows.length ? rows.join("") : `<p class="muted small ask-none">${k ? "ยังไม่มีข้อมูลนี้ในทริป" : "ไม่เจอในทริป ลองคำอื่นดูครับ"}</p>`;
+  if(/เช็[กค] ?(อิน|เอา)|check.?(in|out)|คืนห้อง|ออกจาก(โรงแรม|ที่พัก)|เข้า(โรงแรม|ที่พัก)ได้/i.test(q)){
+    const out = /เอา|out|คืนห้อง|ออกจาก/i.test(q), inn = /อิน|in\b|เข้า/i.test(q), both = out === inn;
+    const day = askDay(q), xs = of("stay").filter(it => !day || (it.date <= day && day <= (it.endDate || it.date)));
+    if(!xs.length) return {text:"ยังไม่มีที่พักในทริปครับ", rows};
+    xs.forEach(it => {
+      if(both || inn) lines.push(`เช็กอิน ${askName(it)}: ${askWhen(it.date, it.time)}`);
+      if(both || out) lines.push(`เช็กเอาต์ ${askName(it)}: ${askWhen(it.endDate, it.endTime)}`);
+    });
+    return {text:lines.join("\n"), rows};
+  }
+  if(plane && /กี่โมง|เวลา|ออก|ถึง|เมื่อไร|เมื่อไหร่|วันไหน|เที่ยวบิน|ไฟล|อะไร/.test(q) || /เที่ยวบิน|ไฟลท์|ไฟล์ท/.test(q)){
+    let xs = of("flight"); if(!xs.length) return {text:"ยังไม่มีเที่ยวบินในทริปครับ", rows};
+    if(/ขากลับ|บินกลับ|กลับบ้าน|กลับไทย|return/i.test(q)) xs = xs.slice(-1); else if(/ขาไป|บินไป|ไปถึง|outbound/i.test(q)) xs = xs.slice(0,1);
+    xs.forEach(it => { const d = it.data||{}, arr = arrDateOf(it);
+      lines.push(`${[d.airline, d.flightNo].filter(Boolean).join(" ") || askName(it)} ${dShort(it.date)}: ออก ${d.from||d.fromCity||""} ${it.time||"-"} ถึง ${d.to||d.toCity||""} ${d.arrTime||"-"}${arr && arr !== it.date ? " (" + dShort(arr) + ")" : ""}`.replace(/\s+/g," ")); });
+    return {text:lines.join("\n"), rows};
+  }
+  if(/เบอร์|โทร|phone/i.test(q)){
+    const xs = S.items.filter(i => s_((i.data||{}).phone) && (!hotel || i.type === "stay")).sort(askByDate);
+    xs.forEach(it => row(it, askName(it), it.data.phone, it.data.phone));
+    return {text: xs.length ? (xs.length === 1 ? `เบอร์ ${askName(xs[0])}: ${xs[0].data.phone}` : `มีเบอร์โทร ${xs.length} ที่`) : "ยังไม่มีเบอร์โทรในทริปครับ", rows};
+  }
+  if(hotel && /ที่อยู่|อยู่ไหน|อยู่ที่ไหน|address|ไปยังไง|แถวไหน/i.test(q) || /^(ที่อยู่|address)/i.test(q)){
+    const day = askDay(q), xs = of("stay").filter(it => !day || (it.date <= day && day < (it.endDate || it.date)));
+    xs.forEach(it => row(it, askName(it), s_((it.data||{}).address) || "ยังไม่มีที่อยู่", s_((it.data||{}).address)));
+    return {text: xs.length ? (xs.length === 1 ? `${askName(xs[0])}` : `ที่พัก ${xs.length} ที่`) : "ยังไม่มีที่พักในทริปครับ", rows};
+  }
+  const day = askDay(q);
+  if(day && /ไปไหน|ที่ไหน|มีอะไร|แผน|ทำอะไร|เที่ยว|กินอะไร|กี่ที่|plan/i.test(q)){
+    if(!tripDates(S.trip).includes(day)) return {text:`${dShort(day)} ไม่ได้อยู่ในช่วงทริปครับ`, rows};
+    const es = dayEntries(day);
+    return {text: es.length ? `${dShort(day)}\n` + es.map(e => `${e.time ? e.time + "  " : "•  "}${briefName(e.title || "")}`).join("\n") : `${dShort(day)} ยังไม่มีแผนครับ`, rows};
+  }
+  return null;
+}
+async function askRun(){
+  const q = s_(S.askQ); if(!q || !S.trip) return;
+  const a = S.ask = {q, text:"", rows:[], src:"", busy:false, err:"", ctl:new AbortController()};
+  const local = askLocal(q);
+  // one result shown as its own row (with copy) needs no sentence repeating it
+  if(local){ Object.assign(a, local, {src:"trip"}); if(a.rows.length === 1) a.text = ""; render(); return; }
+  if(!CONNECTED || !navigator.onLine){ a.err = "ข้อนี้ต้องใช้ AI ช่วยตอบ ต่อเน็ตก่อนครับ"; render(); return; }
+  a.busy = true; render();
+  try{
+    const r = await planCall(a, "askTrip", {tripId:S.trip.id, question:q, today:today()}, () => S.ask === a);
+    if(S.ask !== a) return;
+    a.text = s_(r && r.answer) || "ไม่เจอคำตอบในข้อมูลทริปครับ"; a.src = "ai";
+    a.rows = (r && Array.isArray(r.ids) ? r.ids : []).map(id => S.items.find(i => i.id === id)).filter(Boolean).slice(0, 5).map(it => ({id:it.id, label:askWhen(it.date, it.time), value:askName(it)}));
+  }catch(e){ if(S.ask !== a) return; a.err = e?.code === "cancelled" ? "" : aiErr(e).replace("วางแผนไม่สำเร็จ", "ตอบไม่สำเร็จ"); }
+  a.busy = false; render();
 }
 function vAsk(){
-  return `<section class="card ask-card"><label class="ask-box">${ic("search",18)}<input type="search" data-trip-ask placeholder="ถามทริป เช่น เช็กเอาต์กี่โมง, เลขจอง" value="${esc(S.askQ||"")}" enterkeyhint="search" autocomplete="off"></label>
-    <div class="ask-chips">${ASK.map(a => `<button type="button" data-act="ask-chip" data-k="${a.k}" aria-pressed="${S.askK === a.k}">${esc(a.label)}</button>`).join("")}</div>
-    <div class="ask-results" aria-live="polite">${askResults()}</div></section>`;
+  const a = S.ask && S.ask.q ? S.ask : null;
+  const row = r => { const it = S.items.find(i => i.id === r.id); if(!it) return "";
+    return `<div class="ask-row"><button type="button" class="ask-what" data-act="item" data-id="${esc(it.id)}"><span class="thumb tc ${toneOf(it)}">${ic(itemIcon(it),15)}</span><span class="grow"><span class="muted small">${esc(r.label)}</span><b>${esc(r.value)}</b></span></button>${r.copy ? `<button type="button" class="ask-copy" data-act="copy" data-text="${esc(r.copy)}" aria-label="คัดลอก ${esc(r.value)}">${ic("copy",15)}</button>` : ""}</div>`; };
+  return `<section class="card ask-card"><form class="ask-box" data-ask-form><input type="text" data-trip-ask placeholder="ถามอะไรก็ได้เกี่ยวกับทริป เช่น พรุ่งนี้เช็กเอาต์กี่โมง" value="${esc(S.askQ||"")}" enterkeyhint="send" autocomplete="off"><button type="submit" class="ask-send" aria-label="ถาม" ${a && a.busy ? "disabled" : ""}>${ic("up",18)}</button></form>
+    ${a ? `<div class="ask-ans" aria-live="polite">${a.busy ? `<p class="muted small ask-wait"><span class="spinner sm" aria-hidden="true"></span>กำลังหาคำตอบจากข้อมูลทริป…</p>`
+      : a.err ? `<p class="err" role="alert">${esc(a.err)}</p>`
+      : `${a.text ? `<p class="ask-text">${esc(a.text)}</p>` : ""}${a.rows.map(row).join("")}<p class="muted ask-src">${a.src === "ai" ? `${ic("spark",11)} AI ตอบจากข้อมูลในทริป ควรเช็กกับใบจองอีกที` : "จากข้อมูลในทริป"}</p>`}</div>` : ""}</section>`;
 }
 function vTrip(){
   const t = S.trip; if(!t) return vLoadingTrip();
@@ -4298,10 +4336,7 @@ document.addEventListener("input", e => {
   if(e.target.dataset?.ideaSearch!==undefined&&S.catTab==='idea'){
     S.ideaQuery=e.target.value;const box=document.querySelector('.dock-body');if(box){const list=filteredIdeas();box.innerHTML=list.length?`<ul class="cat-list">${list.map(catRow).join('')}</ul>`:'<p class="muted small">ไม่พบสถานที่</p>';box.scrollTop=0;}return;
   }
-  if(e.target.dataset?.tripAsk!==undefined){
-    S.askQ=e.target.value;S.askK='';document.querySelectorAll('.ask-chips [aria-pressed]').forEach(b=>b.setAttribute('aria-pressed','false'));
-    const box=document.querySelector('.ask-results');if(box)box.innerHTML=askResults();return;
-  }
+  if(e.target.dataset?.tripAsk!==undefined){S.askQ=e.target.value;return;}
   if(e.target.dataset?.daySearch!==undefined&&S.catTab==='planning'){
     const s=S.planner||(S.planner={});s.query=e.target.value;const list=document.querySelector('.picker-list');if(list)list.innerHTML=vDayIdeaRows(s);return;
   }
@@ -4707,6 +4742,7 @@ document.addEventListener('focusout',e=>{
   if(it&&t&&(it[f]||'')!==el.value)store.updateItem(t.id,it.id,{[f]:el.value}).then(()=>toast(el.value?'ตั้งเวลา '+el.value+' แล้ว':'ลบเวลาแล้ว')).catch(fail);
 });
 document.addEventListener("change", e => { const a = e.target.closest && e.target.closest('[data-act-change="arr-move"]'); if(a) arrMove(a.dataset.id, a.value); });
+document.addEventListener("submit", e => { if(!e.target.matches?.("[data-ask-form]")) return; e.preventDefault(); document.activeElement?.blur?.(); askRun(); });
 document.addEventListener("change", e => { if(e.target.dataset?.shotsIn === undefined) return; const f = e.target.files; shotsPick(f); e.target.value = ""; });
 document.addEventListener("change", e => {
   /* the time picker reports every turn of the wheel; nothing is saved until it closes */
@@ -5047,7 +5083,6 @@ document.addEventListener("click", async e => {
       if(S.sheet?.kind==="doc"&&S.sheet.back){S.sheet=S.sheet.back;render();break;} S.sheet?.lookupCtl?.abort();S.sheet?.ctl?.abort();S.sheet = null; render(); break;
     case "doc-open": docOpen(el.dataset.id, Number(el.dataset.n) || 0); break;
     case "taxi-open": taxiOpen(el.dataset.id); break;
-    case "ask-chip": S.askK = S.askK === el.dataset.k ? "" : el.dataset.k; S.askQ = ""; render(); break;
     case "sos-open": sosOpen(false); if(sosNeedsLocal()) sosLocalize(); sosAutoLoad(); break;
     case "sos-doctor": S.sheet = {kind:"sos-doctor"}; render(); break;
     case "sos-edit": sosOpen(true); break;
