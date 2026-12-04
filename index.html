@@ -519,7 +519,11 @@ html.kb .dock{bottom:calc(6px + var(--kb,0px))}
 .arr-day h3{font-size:14px;margin:0 0 2px;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
 .arr-row{display:flex;align-items:center;gap:8px;min-height:40px;font-size:15px;border-top:1px solid var(--line)}
 .arr-move select{font:inherit;border:0;background:var(--tile);color:var(--ink);border-radius:8px;padding:2px 6px;min-height:32px;max-width:40vw}
-.prep-kids{align-self:flex-start;margin-top:-4px}
+.prep-kids{align-self:stretch;display:flex;align-items:center;justify-content:space-between;gap:10px;border:0;background:var(--tile);border-radius:12px;padding:6px 8px 6px 12px;margin-top:-6px;font:inherit;font-size:14px;color:var(--ink);text-align:left}
+.prep-kids .sw{position:relative;flex-shrink:0;width:40px;height:24px;border-radius:999px;background:#CFC6BC;transition:background .18s}
+.prep-kids .sw span{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .18s}
+.prep-kids[aria-checked="true"] .sw{background:#3B9B5E}
+.prep-kids[aria-checked="true"] .sw span{transform:translateX(16px)}
 .prep-sec h3{font-size:14px;margin:0 0 2px;display:flex;gap:6px;align-items:baseline}
 .prep-tick{flex:1;display:flex;align-items:center;gap:9px;background:none;border:0;padding:6px 0;text-align:left;font:inherit;font-size:14px;color:inherit;min-width:0;line-height:1.35}
 .prep-box{flex-shrink:0;width:20px;height:20px;border-radius:6px;border:2px solid var(--line);display:grid;place-items:center;color:#fff;background:var(--surface)}
@@ -2488,7 +2492,7 @@ function vPrep(s){
       <div class="prep-add"><input placeholder="${ph}" maxlength="80" value="${esc(s.add[g]||"")}" data-bind="sheet:add.${g}" data-prep-add="${g}" enterkeyhint="done"><button type="button" class="round sm" data-act="prep-add" data-k="${g}" aria-label="เพิ่ม">${ic("plus",18)}</button></div></section>`; };
   return `<div class="scrim" data-act="close-sheet"><div class="sheet prep-sheet" role="dialog" aria-modal="true" aria-label="เตรียมของ" data-stop="1">
     <div class="hd"><h2>เตรียมของ</h2><button class="round" data-act="close-sheet" aria-label="ปิด">${ic("close")}</button></div>
-    <div class="mini-seg prep-kids"><button type="button" data-act="prep-kids" aria-pressed="${kids}">${ic("people",15)}มีเด็กเล็กไปด้วย</button></div>
+    <button type="button" class="prep-kids" role="switch" aria-checked="${kids}" data-act="prep-kids"><span>มีเด็กเล็กไปด้วย</span><span class="sw" aria-hidden="true"><span></span></span></button>
     ${sec("todo", "ก่อนออกเดินทาง", "เพิ่มสิ่งที่ต้องทำ")}
     ${sec("pack", "ของที่ต้องเอาไป", "เพิ่มของ")}
     ${s.err ? `<div class="err" role="alert">${esc(s.err)}</div>` : ""}
