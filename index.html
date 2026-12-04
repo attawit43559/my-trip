@@ -489,6 +489,57 @@ html.kb .dock{bottom:calc(6px + var(--kb,0px))}
 .sheet .hd h2{flex:1;font-size:20px}
 .sheet .round{background:var(--tile)}
 .kv{display:flex;justify-content:space-between;gap:16px;font-size:14px;padding:6px 0}
+.ask-card{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.ask-box{display:flex;align-items:center;gap:8px;background:var(--tile);border-radius:14px;padding:0 12px;color:var(--muted)}
+.ask-box input{flex:1;border:0;background:transparent;min-height:44px;font:inherit;font-size:16px;color:var(--ink);outline:0;min-width:0}
+.ask-chips{flex-wrap:wrap}
+.ask-results:empty{display:none}
+.ask-results{display:flex;flex-direction:column}
+.ask-row{display:flex;align-items:center;gap:6px;border-top:1px solid var(--line)}
+.ask-row:first-child{border-top:0}
+.ask-what{flex:1;display:flex;align-items:center;gap:10px;background:none;border:0;padding:8px 0;text-align:left;font:inherit;color:inherit;min-width:0}
+.ask-what .grow{display:flex;flex-direction:column;min-width:0}
+.ask-what b{font-weight:600;overflow-wrap:anywhere}
+.ask-copy{flex-shrink:0;width:40px;height:40px;border-radius:12px;border:0;background:var(--tile);color:var(--ink);display:grid;place-items:center}
+.ask-none{margin:2px 0}
+.prep-sheet .chips{margin-top:-4px}
+.prep-sec h3{font-size:15px;margin:0 0 4px;display:flex;gap:8px;align-items:baseline}
+.prep-sec ul{list-style:none;margin:0;padding:0}
+.prep-row{display:flex;align-items:center;gap:4px;border-top:1px solid var(--line)}
+.prep-row:first-child{border-top:0}
+.prep-tick{flex:1;display:flex;align-items:center;gap:10px;background:none;border:0;padding:9px 0;text-align:left;font:inherit;font-size:15px;color:inherit;min-width:0}
+.prep-tick .grow{overflow-wrap:anywhere}
+.prep-box{flex-shrink:0;width:24px;height:24px;border-radius:8px;border:2px solid var(--line);display:grid;place-items:center;color:#fff;background:var(--surface)}
+.prep-tick[aria-pressed=true] .prep-box,.prep-row.done .prep-box{background:var(--green,#3B9B5E);border-color:var(--green,#3B9B5E)}
+.prep-row.done .grow{color:var(--muted);text-decoration:line-through}
+.prep-ai{display:inline-flex;align-items:center;gap:2px;font-size:11px;color:var(--muted);vertical-align:middle}
+.prep-del{flex-shrink:0;width:34px;height:34px;border:0;background:none;color:var(--muted);display:grid;place-items:center;border-radius:10px}
+.prep-add{display:flex;gap:8px;align-items:center;margin-top:6px}
+.prep-add .round{width:40px;height:40px;background:var(--tile);color:var(--ink);flex-shrink:0}
+.prep-add input{flex:1;min-width:0;border:0;background:var(--tile);border-radius:12px;padding:0 12px;min-height:40px;font:inherit;font-size:16px;color:var(--ink)}
+.prep-ai-btn{width:100%;justify-content:center}
+.prep-card{margin-top:0}
+.shots-open{position:relative;width:100%;justify-content:center;margin-top:-4px}
+.shots-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.shot{position:relative;aspect-ratio:3/4;border-radius:14px;overflow:hidden;background:var(--tile)}
+.shot img{width:100%;height:100%;object-fit:cover;display:block}
+.shot.add{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--muted);border:2px dashed var(--line);background:none}
+.shot-x{position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center}
+.shots-list{list-style:none;margin:0;padding:0}
+.shots-list li{display:flex;align-items:center;gap:6px;border-top:1px solid var(--line)}
+.shots-list li:first-child{border-top:0}
+.shots-list .grow{display:flex;flex-direction:column;min-width:0}
+.shots-list .dup{opacity:.55}
+.shots-list a.ask-copy{text-decoration:none}
+.arr-open{width:100%;justify-content:center;margin:2px 0 8px}
+.arr-per{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.arr-days{display:flex;flex-direction:column;gap:12px;margin-bottom:14px}
+.arr-day h3{font-size:15px;margin:0 0 4px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.arr-day ul{list-style:none;margin:0;padding:0}
+.arr-row{display:flex;align-items:center;gap:8px;min-height:44px;border-top:1px solid var(--line)}
+.arr-row:first-child{border-top:0}
+.arr-row .grow{min-width:0;overflow-wrap:anywhere}
+.arr-move select{font:inherit;font-size:14px;border:0;background:var(--tile);color:var(--ink);border-radius:10px;padding:8px 10px;min-height:38px}
 .kv span:first-child{color:var(--muted)}
 .kv span:last-child{text-align:right;font-weight:500;overflow-wrap:anywhere}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(92px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:999px;font-size:14px;z-index:30;max-width:calc(100% - 32px)}
@@ -1126,6 +1177,16 @@ const store = {
     queue("saveItems", {tripId, items:[it]});
     syncDates(tripId);return it.id;
   },
+  /* many items in one save (the whole-trip arrangement) */
+  async addItems(tripId, list){
+    const box = (C.items[tripId] ||= {}), out = [];
+    for(const data of list){
+      let d = data;
+      if(d.type==='place'){const existing=Object.values(box).filter(i=>i.type==='place'&&i.date===d.date);const next=Math.max(-1,...existing.map((i,n)=>Number.isFinite(i.data?.dayOrder)?i.data.dayOrder:n))+1;d={...d,data:{...(d.data||{}),dayOrder:next}};}
+      const it = {id:rid(), tripId, ...d}; box[it.id] = it; out.push(it);
+    }
+    emit(); if(out.length) queue("saveItems", {tripId, items:out}); syncDates(tripId); return out.map(i => i.id);
+  },
   async updateItem(tripId, itemId, patch){
     const cur = (C.items[tripId] || {})[itemId]; if(!cur) return;
     C.items[tripId][itemId] = deepMerge(cur, patch); emit();
@@ -1237,7 +1298,7 @@ async function prepFile(f){
 
 /* ---------- helpers ---------- */
 function toast(msg){ S.toast = msg; render(); clearTimeout(toast.t); toast.t = setTimeout(() => { S.toast=""; render(); }, 2600); }
-const busyForm = () => ["new","review","upload"].includes(S.view) || S.catTab === "help" || (S.sheet && (["place","move","idea","trip-edit","doc","taxi","sos","sos-doctor","guide","trip-more","exp-add"].includes(S.sheet.kind) || !!S.sheet.edit));
+const busyForm = () => ["new","review","upload"].includes(S.view) || S.catTab === "help" || (S.sheet && (["place","move","idea","trip-edit","doc","taxi","sos","sos-doctor","guide","trip-more","exp-add","arrange","prep","shots"].includes(S.sheet.kind) || !!S.sheet.edit));
 /* background refreshes wait while someone is scrolling the bottom panel, so the list doesn't jump under their finger */
 let panelScrollAt = 0;
 document.addEventListener("scroll", e => { if(e.target && e.target.classList && e.target.classList.contains("dock-body")) panelScrollAt = Date.now(); }, true);
@@ -2288,6 +2349,217 @@ function calendar(dates){
   const shown = open ? cells : cells.slice(w * 7, w * 7 + 7);
   return `<div class="cal long${open ? " open" : ""}">${nav}${head}<div class="tabs" role="tablist" aria-label="เลือกวัน">${shown.join("")}</div></div>`;
 }
+/* ---------- ที่อยากไปจากรูปแคปจอ: up to 6 screenshots, one AI call (lite model) reads the place names;
+   each comes back as a Google Maps search, the person ticks what to keep. No coordinates are guessed. ---------- */
+const SHOTS_MAX = 6;
+const shotMaps = p => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([p.name, p.area].filter(Boolean).join(" "));
+async function shotsPick(files){
+  files = [...(files || [])].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|heic|webp)$/i.test(f.name || ""));
+  if(!files.length) return;
+  const s = S.sheet && S.sheet.kind === "shots" ? S.sheet : (S.sheet = {kind:"shots", imgs:[], places:null, picked:new Set(), busy:false, err:""});
+  s.places = null; s.err = files.length + s.imgs.length > SHOTS_MAX ? `ใช้ได้ครั้งละ ${SHOTS_MAX} รูป` : "";
+  for(const f of files.slice(0, SHOTS_MAX - s.imgs.length)){
+    try{ const small = await shrinkImage(f, 1600); s.imgs.push({url:URL.createObjectURL(small), mime:"image/jpeg", data:await fileToB64(small)}); }catch(_){ s.err = "เปิดบางรูปไม่ได้ ลองใช้รูป JPG หรือ PNG"; }
+  }
+  render();
+}
+async function shotsRead(){
+  const s = S.sheet, t = S.trip; if(s?.kind !== "shots" || !t || s.busy || !s.imgs.length) return;
+  s.busy = true; s.err = ""; s.ctl = new AbortController(); render();
+  try{
+    const r = await planCall(s, "placesFromImages", {tripId:t.id, images:s.imgs.map(i => ({mime:i.mime, data:i.data}))}, () => S.sheet === s);
+    if(S.sheet !== s) return;
+    s.places = (r && r.places) || [];
+    s.picked = new Set(s.places.map((p,i) => i).filter(i => !shotInTrip(s.places[i])));
+  }catch(e){ if(S.sheet !== s) return; s.err = e?.code === "no_images" ? "ไม่มีรูปที่อ่านได้" : e?.code === "cancelled" ? "" : aiErr(e).replace("วางแผนไม่สำเร็จ", "อ่านรูปไม่สำเร็จ"); }
+  s.busy = false; render();
+}
+const shotInTrip = p => S.items.some(i => (i.type === "idea" || i.type === "place") && sameTitle(briefName(i.title||""), p.name));
+async function shotsSave(){
+  const s = S.sheet, t = S.trip; if(s?.kind !== "shots" || !t || !s.places) return;
+  const list = s.places.filter((p,i) => s.picked.has(i) && !shotInTrip(p)).map(p => ({type:"idea", date:"", time:"", title:p.name, sub:[p.area, p.note].filter(Boolean).join(" · ").slice(0,120),
+    data:{kind:p.kind || "ที่เที่ยว", mapsUrl:shotMaps(p)}, createdBy:S.me, createdAt:Date.now(), source:"screenshot"}));
+  if(!list.length) return;
+  const ids = await store.addItems(t.id, list);
+  s.imgs.forEach(i => URL.revokeObjectURL(i.url));
+  S.sheet = null; S.catTab = "planning"; revealAdded(ids); toast(`เพิ่มที่อยากไป ${ids.length} ที่`);
+}
+function vShots(s){
+  const p = s.places;
+  return `<div class="scrim" data-act="close-sheet"><div class="sheet shots-sheet" role="dialog" aria-modal="true" aria-label="ที่อยากไปจากรูป" data-stop="1">
+    <div class="hd"><h2>ที่อยากไปจากรูป</h2><button class="round" data-act="close-sheet" aria-label="ปิด">${ic("close")}</button></div>
+    <p class="muted small" style="margin:-4px 0 0">ส่งรูปแคปจอจาก TikTok, IG, Wongnai, Pantip ได้ครั้งละ ${SHOTS_MAX} รูป AI อ่านชื่อร้านหรือสถานที่ให้ แล้วเลือกเองว่าจะเก็บอันไหน</p>
+    <div class="shots-grid">${s.imgs.map((im,i) => `<div class="shot"><img src="${im.url}" alt="รูปที่ ${i+1}"><button type="button" class="shot-x" data-act="shots-drop" data-k="${i}" aria-label="เอารูปที่ ${i+1} ออก">${ic("close",14)}</button></div>`).join("")}
+      ${s.imgs.length < SHOTS_MAX ? `<label class="shot add">${ic("image",22)}<span class="small">เพิ่มรูป</span><input type="file" class="drop-input" data-shots-in multiple accept="image/*"></label>` : ""}</div>
+    ${s.err ? `<div class="err" role="alert">${esc(s.err)}</div>` : ""}
+    ${p ? (p.length ? `<ul class="shots-list">${p.map((x,i) => { const dup = shotInTrip(x); return `<li><button type="button" class="prep-tick${dup ? " dup" : ""}" data-act="shots-pick" data-k="${i}" aria-pressed="${s.picked.has(i)}" ${dup ? "disabled" : ""}><span class="prep-box">${s.picked.has(i) ? ic("check",16) : ""}</span><span class="grow"><b>${esc(x.name)}</b><span class="muted small">${esc(dup ? "อยู่ในทริปแล้ว" : [x.kind, x.area, x.note].filter(Boolean).join(" · "))}</span></span></button><a class="ask-copy" href="${esc(shotMaps(x))}" target="_blank" rel="noopener" aria-label="ค้น ${esc(x.name)} ใน Google Maps">${ic("map",16)}</a></li>`; }).join("")}</ul>`
+      : `<p class="muted small">ไม่เจอชื่อสถานที่ในรูป ลองรูปที่เห็นชื่อร้านชัด ๆ</p>`) : ""}
+    ${p && p.length ? `<button class="btn primary" data-act="shots-save" ${s.picked.size ? "" : "disabled"}>เก็บ ${s.picked.size} ที่</button>`
+      : `<button class="btn primary" data-act="shots-read" ${s.busy || !s.imgs.length ? "disabled" : ""}>${s.busy ? `<span class="spinner sm" aria-hidden="true"></span>AI กำลังอ่านรูป…` : `${ic("spark",17)}อ่านชื่อสถานที่`}</button>`}
+    <p class="muted small" style="margin:-6px 0 0;text-align:center">ใช้ AI 1 ครั้งต่อการกด ไม่ว่าจะกี่รูป</p>
+  </div></div>`;
+}
+/* ---------- เตรียมของ: a checklist kept in the trip, made in the app from what the trip already knows (no AI);
+   one optional AI call adds what only this trip needs. Ticks are shared with everyone in the trip. ---------- */
+const TH_AIRPORTS = /^(BKK|DMK|CNX|CEI|HKT|KBV|USM|HDY|UTH|KKC|UBP|NST|URT|TST|PHS|NAW|LPT|ROI|SNO|BFV|KOP|LOE|MAQ|NNT|PRH|HHQ|UTP|TDX)$/;
+function prepPlace(t){
+  const fl = S.items.filter(i => i.type === "flight"), d = x => String(x||"");
+  const txt = [t.destination, t.name, ...fl.flatMap(f => [d((f.data||{}).to), d((f.data||{}).toCity), d((f.data||{}).from)])].join(" ");
+  const country = /ญี่ปุ่น|japan|tokyo|โตเกียว|osaka|โอซาก้า|kyoto|เกียวโต|hokkaido|ฮอกไกโด|sapporo|ซัปโปโร|fukuoka|ฟุกุโอกะ|okinawa|โอกินาวา|nagoya|นาโกย่า|shizuoka|ชิซุโอกะ|\b(NRT|HND|KIX|ITM|NGO|CTS|FUK|OKA|FSZ|SDJ|HIJ|KOJ)\b/i.test(txt) ? "jp"
+    : /เกาหลี|korea|seoul|โซล|busan|ปูซาน|jeju|เชจู|\b(ICN|GMP|PUS|CJU)\b/i.test(txt) ? "kr"
+    : /ไต้หวัน|taiwan|taipei|ไทเป|\b(TPE|TSA|KHH|RMQ)\b/i.test(txt) ? "tw"
+    : /ยุโรป|europe|paris|ปารีส|london|ลอนดอน|swiss|สวิส|italy|อิตาลี|germany|เยอรมัน|\b(CDG|LHR|ZRH|FCO|FRA|MUC|AMS)\b/i.test(txt) ? "eu"
+    : /จีน|china|beijing|ปักกิ่ง|shanghai|เซี่ยงไฮ้|\b(PEK|PKX|PVG|SHA|CTU|KMG)\b/i.test(txt) ? "cn" : "";
+  const abroad = fl.some(f => { const x = f.data||{}; return (x.from && !TH_AIRPORTS.test(String(x.from).toUpperCase())) || (x.to && !TH_AIRPORTS.test(String(x.to).toUpperCase())); }) || !!country;
+  return {country, abroad};
+}
+const PREP_BOOK = [/ghibli|จิบลิ/i, /teamlab/i, /shibuya sky/i, /pok[eé]mon caf/i, /disney/i, /universal|\busj\b/i, /harry potter|warner bros/i, /sanrio puroland/i, /nintendo museum/i, /legoland/i, /kirby caf/i, /robot restaurant/i, /skytree.*(top|tembo)/i];
+function prepBase(t, kids){
+  const {country, abroad} = prepPlace(t), out = [], add = (key, g, text) => out.push({key, g, t:text});
+  const dates = tripDates(t), months = new Set(dates.map(d => +d.slice(5,7)));
+  const wx = dates.map(wxFor).filter(Boolean), minT = wx.length ? Math.min(...wx.map(w => w.min)) : null, maxT = wx.length ? Math.max(...wx.map(w => w.max)) : null;
+  const winter = [12,1,2].some(m => months.has(m)), shoulder = [11,3].some(m => months.has(m));
+  // before leaving
+  if(abroad){
+    add("passport", "todo", "พาสปอร์ตเหลืออายุเกิน 6 เดือน");
+    if(country === "jp") add("jp-vjw", "todo", "ลงทะเบียน Visit Japan Web (QR ตม./ศุลกากร)");
+    else add("visa", "todo", "เช็กวีซ่าหรือการลงทะเบียนเข้าประเทศ");
+    add("insurance", "todo", "ซื้อประกันการเดินทาง");
+    add("esim", "todo", "ซิม / eSIM หรือเปิดโรมมิ่ง");
+    add("money", "todo", "แลกเงิน / บัตรที่ใช้ต่างประเทศได้");
+  }
+  if(country === "jp") add("jp-ic", "todo", "บัตร IC รถไฟ (Suica / PASMO / ICOCA)");
+  if(country === "kr") add("kr-ic", "todo", "บัตร T-money");
+  if(country === "tw") add("tw-ic", "todo", "บัตร EasyCard");
+  S.items.filter(i => i.type === "flight").sort((a,b) => String(a.date).localeCompare(String(b.date))).forEach(f => { const x = f.data||{};
+    add("checkin-" + f.id, "todo", `เช็กอินออนไลน์ ${[x.flightNo, x.from && x.to ? x.from + "→" + x.to : ""].filter(Boolean).join(" ")} (${dShort(f.date)})`); });
+  const seen = new Set();
+  S.items.filter(i => (i.type === "place" || i.type === "idea") && (PREP_BOOK.some(r => r.test(i.title||"")) || /ต้องจอง|จองล่วงหน้า|จองก่อน/.test(i.sub||""))).forEach(i => {
+    const n = briefName(i.title||""), k = "book-" + n.toLowerCase().replace(/\s+/g,"-").slice(0,40); if(seen.has(k)) return; seen.add(k); add(k, "todo", `จองตั๋วล่วงหน้า: ${n}`); });
+  // to bring
+  add("docs", "pack", abroad ? "พาสปอร์ต + ใบจอง (ในมือถือหรือพิมพ์)" : "บัตรประชาชน + ใบจอง");
+  add("charger", "pack", "ที่ชาร์จ + พาวเวอร์แบงก์ (ถือขึ้นเครื่อง ห้ามโหลด)");
+  if(country === "jp") add("plug", "pack", "ปลั๊กแปลง ญี่ปุ่นใช้ขาแบน 2 ขา (Type A)"); else if(abroad) add("plug", "pack", "ปลั๊กแปลงไฟ");
+  add("meds", "pack", "ยาประจำตัว + ยาสามัญ (แก้ปวด ลดไข้ ท้องเสีย)");
+  add("shoes", "pack", "รองเท้าเดินสบาย");
+  const coldPlace = ["jp","kr","cn","eu"].includes(country);
+  if(minT != null ? minT <= 3 : coldPlace && winter) add("cold-heavy", "pack", "โค้ทกันหนาว ฮีทเทค ถุงมือ หมวก");
+  else if(minT != null ? minT <= 12 : (coldPlace && shoulder) || (country === "tw" && winter)) add("cold", "pack", "เสื้อกันหนาว / เสื้อแขนยาว");
+  if(wx.some(w => w.rain >= 50) || (!wx.length && country === "jp" && [6,7].some(m => months.has(m)))) add("rain", "pack", "ร่มพับ / เสื้อกันฝน");
+  if(maxT != null ? maxT >= 30 : !country) add("sun", "pack", "ครีมกันแดด หมวก แว่นกันแดด");
+  if(kids){
+    add("kid-stroller", "pack", "รถเข็นเด็ก / เป้อุ้ม");
+    add("kid-stuff", "pack", "ของใช้เด็ก: ผ้าอ้อม นม ขนม ทิชชู่เปียก");
+    add("kid-meds", "pack", "ยาเด็ก (ลดไข้) + เทอร์โมมิเตอร์");
+    add("kid-fun", "pack", "ของเล่นเล็ก ๆ / แท็บเล็ตไว้บนเครื่อง");
+  }
+  return out;
+}
+const prepKids = t => { const p = (t.prep||{}); if(typeof p.kids === "boolean") return p.kids;
+  try { const h = JSON.parse(localStorage.getItem(helpPrefsKey()) || "{}"); if(+h.children > 0) return true; } catch(_){}
+  return S.items.some(i => i.type === "stay" && /เด็ก|child|kid/i.test((i.data||{}).guests || "")); };
+const prepList = t => Object.entries(t.checklist || {}).filter(([k,v]) => v && !v.gone && v.t).map(([k,v]) => ({k, ...v})).sort((a,b) => (a.n||0) - (b.n||0));
+/* adds what the trip now calls for and the list does not have yet; a removed line stays removed */
+function prepFill(t){
+  const have = t.checklist || {}, kids = prepKids(t), add = {};
+  let n = Math.max(0, ...Object.values(have).map(v => +(v && v.n) || 0));
+  for(const b of prepBase(t, kids)) if(!have[b.key]) add[b.key] = {g:b.g, t:b.t, done:false, src:"auto", n:++n};
+  if(Object.keys(add).length) store.updateTrip(t.id, {checklist:add});
+}
+function prepOpen(){ const t = S.trip; if(!t) return; prepFill(t); S.sheet = {kind:"prep", add:{todo:"", pack:""}}; render(); }
+function vPrepCard(t){
+  const l = prepList(t), done = l.filter(x => x.done).length;
+  return `<button type="button" class="sos-card prep-card" data-act="prep-open"><span class="thumb tc k-sight">${ic("check",20)}</span><span class="grow"><b>เตรียมของ & สิ่งที่ต้องทำ</b><span class="muted small">${l.length ? `เสร็จแล้ว ${done}/${l.length}` : "พาสปอร์ต ประกัน eSIM ของที่ต้องเอาไป"}</span></span>${ic("chev",16)}</button>`;
+}
+function vPrep(s){
+  const t = S.trip, l = prepList(t), kids = prepKids(t);
+  const row = x => `<li class="prep-row${x.done ? " done" : ""}"><button type="button" class="prep-tick" data-act="prep-tick" data-k="${esc(x.k)}" aria-pressed="${!!x.done}"><span class="prep-box">${x.done ? ic("check",16) : ""}</span><span class="grow">${esc(x.t)}${x.src === "ai" ? ` <span class="prep-ai">${ic("spark",12)}AI</span>` : ""}</span></button><button type="button" class="prep-del" data-act="prep-del" data-k="${esc(x.k)}" aria-label="ลบ ${esc(x.t)}">${ic("close",14)}</button></li>`;
+  const sec = (g, title, ph) => { const xs = l.filter(x => x.g === g), d = xs.filter(x => x.done).length;
+    return `<section class="prep-sec"><h3>${title} <span class="muted small">${d}/${xs.length}</span></h3><ul>${xs.map(row).join("")}</ul>
+      <div class="prep-add"><input placeholder="${ph}" maxlength="80" value="${esc(s.add[g]||"")}" data-bind="sheet:add.${g}" data-prep-add="${g}" enterkeyhint="done"><button type="button" class="round sm" data-act="prep-add" data-k="${g}" aria-label="เพิ่ม">${ic("plus",18)}</button></div></section>`; };
+  return `<div class="scrim" data-act="close-sheet"><div class="sheet prep-sheet" role="dialog" aria-modal="true" aria-label="เตรียมของ" data-stop="1">
+    <div class="hd"><h2>เตรียมของ</h2><button class="round" data-act="close-sheet" aria-label="ปิด">${ic("close")}</button></div>
+    <div class="chips"><button type="button" data-act="prep-kids" aria-pressed="${kids}">${ic("people",16)}มีเด็กเล็กไปด้วย</button></div>
+    ${sec("todo", "ก่อนออกเดินทาง", "เพิ่มสิ่งที่ต้องทำ")}
+    ${sec("pack", "ของที่ต้องเอาไป", "เพิ่มของ")}
+    ${s.err ? `<div class="err" role="alert">${esc(s.err)}</div>` : ""}
+    <button type="button" class="soft-btn prep-ai-btn" data-act="prep-ai" ${s.busy ? "disabled" : ""}>${s.busy ? `<span class="spinner sm" aria-hidden="true"></span>AI กำลังดูทริปนี้…` : `${ic("spark",17)}${(t.prep||{}).aiAt ? "ให้ AI ดูเพิ่มอีกครั้ง" : "ให้ AI ดูว่าทริปนี้ต้องเตรียมอะไรเพิ่ม"}`}</button>
+    <p class="muted small" style="margin:-6px 0 0;text-align:center">รายการข้างบนแอปทำให้เอง ไม่ใช้ AI · ปุ่ม AI ใช้ 1 ครั้งต่อการกด</p>
+  </div></div>`;
+}
+function prepAdd(g){
+  const s = S.sheet, t = S.trip; if(s?.kind !== "prep" || !t) return;
+  const text = s_(s.add[g]).slice(0, 80); if(!text) return;
+  const n = Math.max(0, ...Object.values(t.checklist||{}).map(v => +(v && v.n) || 0)) + 1;
+  store.updateTrip(t.id, {checklist:{["me-" + rid()]:{g, t:text, done:false, src:"me", n}}});
+  s.add[g] = ""; keepScroll(".prep-sheet", render);
+  requestAnimationFrame(() => document.querySelector(`[data-prep-add="${g}"]`)?.focus());
+}
+async function prepAi(){
+  const s = S.sheet, t = S.trip; if(s?.kind !== "prep" || !t || s.busy) return;
+  s.busy = true; s.err = ""; s.ctl = new AbortController(); keepScroll(".prep-sheet", render);
+  try{
+    const have = prepList(t).map(x => x.t), kids = prepKids(t);
+    let h = {}; try { h = JSON.parse(localStorage.getItem(helpPrefsKey()) || "{}"); } catch(_){}
+    const r = await planCall(s, "checklistTips", {tripId:t.id, have, children:kids ? Math.max(1, +h.children || 1) : 0, elders:+h.elders || 0}, () => S.sheet === s);
+    const cur = S.trip.checklist || {}, norm = x => s_(x).toLowerCase().replace(/\s+/g, " ");
+    const known = new Set(Object.values(cur).filter(Boolean).map(v => norm(v.t)));
+    let n = Math.max(0, ...Object.values(cur).map(v => +(v && v.n) || 0)), add = {};
+    for(const it of (r && r.items) || []) if(!known.has(norm(it.text))){ known.add(norm(it.text)); add["ai-" + rid()] = {g:it.group === "pack" ? "pack" : "todo", t:s_(it.text).slice(0,80), done:false, src:"ai", n:++n}; }
+    store.updateTrip(t.id, {checklist:add, prep:{aiAt:new Date().toISOString()}});
+    if(S.sheet === s){ s.busy = false; keepScroll(".prep-sheet", render); toast(Object.keys(add).length ? `AI เพิ่ม ${Object.keys(add).length} รายการ` : "AI ไม่มีอะไรเพิ่ม รายการครบแล้ว"); }
+  }catch(e){ if(S.sheet !== s) return; s.busy = false; s.err = e?.code === "cancelled" ? "" : aiErr(e).replace("วางแผนไม่สำเร็จ", "AI ดูไม่สำเร็จ"); keepScroll(".prep-sheet", render); }
+}
+/* ---------- ถามทริป: answers from what is already in the trip, no AI ----------
+   a few quick questions as chips, or type anything: known words pick an answer (times, booking codes, addresses, flights, phone),
+   and any other text searches every booking and place by name, note and details */
+const ASK = [
+  {k:"stay", label:"เช็กอิน / เช็กเอาต์", re:/เช็[กค] ?อิน|เช็[กค] ?เอา|check.?(in|out)|ออกจากโรงแรม|คืนห้อง|เข้าพัก/i},
+  {k:"ref", label:"เลขจอง", re:/เลข ?จอง|รหัส ?(การ)?จอง|booking|ref|confirm|ยืนยัน|PNR/i},
+  {k:"phone", label:"เบอร์โทร", re:/โทร|เบอร์|phone|tel/i},
+  {k:"addr", label:"ที่อยู่ที่พัก", re:/ที่อยู่|อยู่ไหน|อยู่ที่ไหน|address|โรงแรม|ที่พัก|hotel/i},
+  {k:"flight", label:"เวลาบิน", re:/บิน|เที่ยวบิน|ไฟล(ท|ต)์?|flight|ขึ้นเครื่อง|สนามบิน|airport/i}
+];
+const askByDate = (a,b) => (String(a.date||"")+String(a.time||"")).localeCompare(String(b.date||"")+String(b.time||""));
+function askRow(it, label, value, copy){
+  return `<div class="ask-row"><button type="button" class="ask-what" data-act="item" data-id="${esc(it.id)}"><span class="thumb tc ${toneOf(it)}">${ic(itemIcon(it),16)}</span><span class="grow"><span class="muted small">${esc(label)}</span><b>${esc(value)}</b></span></button>${copy ? `<button type="button" class="ask-copy" data-act="copy" data-text="${esc(copy)}" aria-label="คัดลอก ${esc(value)}">${ic("copy",16)}</button>` : ""}</div>`;
+}
+function askAnswer(k, only){
+  const of = t => S.items.filter(i => i.type === t).sort(askByDate), name = it => briefName(it.title || "");
+  const rows = [];
+  if(k === "stay") of("stay").forEach(it => {
+    rows.push(askRow(it, `${name(it)} · เช็กอิน`, [dShort(it.date), it.time].filter(Boolean).join(" ") || "–"));
+    rows.push(askRow(it, `${name(it)} · เช็กเอาต์`, [dShort(it.endDate), it.endTime].filter(Boolean).join(" ") || "–"));
+  });
+  if(k === "ref") S.items.filter(i => s_((i.data||{}).bookingRef) && (!only || i.type === only)).sort(askByDate).forEach(it => rows.push(askRow(it, name(it), it.data.bookingRef, it.data.bookingRef)));
+  if(k === "addr") of("stay").forEach(it => { const a = s_((it.data||{}).address); rows.push(askRow(it, name(it), a || "ยังไม่มีที่อยู่", a)); });
+  if(k === "flight") of("flight").forEach(it => { const d = it.data||{}, arr = arrDateOf(it);
+    rows.push(askRow(it, [dShort(it.date), [d.airline, d.flightNo].filter(Boolean).join(" ")].filter(Boolean).join(" · "),
+      `${d.from||d.fromCity||""} ${it.time||""} → ${d.to||d.toCity||""} ${d.arrTime||""}${arr && arr !== it.date ? " (" + dShort(arr) + ")" : ""}`.replace(/\s+/g," ").trim())); });
+  if(k === "phone") S.items.filter(i => s_((i.data||{}).phone) && (!only || i.type === only)).sort(askByDate).forEach(it => rows.push(askRow(it, name(it), it.data.phone, it.data.phone)));
+  return rows;
+}
+function askResults(){
+  const q = s_(S.askQ), k = S.askK || (q ? (ASK.find(a => a.re.test(q)) || {}).k : "");
+  if(!q && !k) return "";
+  let rows = k ? askAnswer(k) : [];
+  // "เลขจองโรงแรม", "เบอร์ที่พัก", "เลขจองตั๋วบิน": keep only that kind of booking
+  const only = q && (k === "ref" || k === "phone") ? (/โรงแรม|ที่พัก|hotel/i.test(q) ? "stay" : /บิน|flight|ตั๋ว/i.test(q) ? "flight" : "") : "";
+  if(only) rows = askAnswer(k, only);
+  if(q && !rows.length){
+    // anything else: every word must appear somewhere in the item (name, note, or any detail)
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const hay = it => [it.title, it.sub, it.date, it.time, ...Object.values(it.data||{}).filter(v => typeof v === "string" || typeof v === "number")].join(" ").toLowerCase();
+    rows = S.items.filter(i => i.type !== "expense" && words.every(w => hay(i).includes(w))).sort(askByDate).slice(0, 30)
+      .map(it => askRow(it, [it.date ? dShort(it.date) : "", it.time].filter(Boolean).join(" ") || (it.type === "idea" ? "ที่อยากไป" : ""), briefName(it.title || "")));
+  }
+  return rows.length ? rows.join("") : `<p class="muted small ask-none">${k ? "ยังไม่มีข้อมูลนี้ในทริป" : "ไม่เจอในทริป ลองคำอื่นดูครับ"}</p>`;
+}
+function vAsk(){
+  return `<section class="card ask-card"><label class="ask-box">${ic("search",18)}<input type="search" data-trip-ask placeholder="ถามทริป เช่น เช็กเอาต์กี่โมง, เลขจอง" value="${esc(S.askQ||"")}" enterkeyhint="search" autocomplete="off"></label>
+    <div class="chips ask-chips">${ASK.map(a => `<button type="button" data-act="ask-chip" data-k="${a.k}" aria-pressed="${S.askK === a.k}">${esc(a.label)}</button>`).join("")}</div>
+    <div class="ask-results" aria-live="polite">${askResults()}</div></section>`;
+}
 function vTrip(){
   const t = S.trip; if(!t) return vLoadingTrip();
   const dates = tripDates(t);
@@ -2316,7 +2588,7 @@ function vTrip(){
   else if(tab === "info"){
     const group = (kind,label) => { const b = S.items.filter(i=>i.type===kind).sort((x,y)=>String(x.date||'').localeCompare(String(y.date||'')));
       return `<section class="booking-group card"><div class="sec-h"><h3>${label}</h3></div>${b.length?`<ul class="cat-list">${b.map(catRow).join('')}</ul>`:`<p class="muted small">ยังไม่มี${label}</p>`}</section>`; };
-    page = `<button type="button" class="sos-card" data-act="sos-open"><span class="thumb tc k-shop">${ic("sos",20)}</span><span class="grow"><b>ข้อมูลฉุกเฉิน</b><span class="muted small">เบอร์ด่วน ที่พัก แพ้ยา ประกัน</span></span>${ic("chev",16)}</button>${group('flight','เที่ยวบิน')}${group('stay','ที่พัก')}<button class="cat-add page-add t-idea" data-act="upload" data-k="flight">${ic('plus',18)}เพิ่ม</button>`;
+    page = `${vAsk()}${vPrepCard(S.trip)}<button type="button" class="sos-card" data-act="sos-open"><span class="thumb tc k-shop">${ic("sos",20)}</span><span class="grow"><b>ข้อมูลฉุกเฉิน</b><span class="muted small">เบอร์ด่วน ที่พัก แพ้ยา ประกัน</span></span>${ic("chev",16)}</button>${group('flight','เที่ยวบิน')}${group('stay','ที่พัก')}<button class="cat-add page-add t-idea" data-act="upload" data-k="flight">${ic('plus',18)}เพิ่ม</button>`;
   }
   else page = `${!dates.length ? `<button class="add-dash t-place" data-act="trip-edit">${ic("plus",20)}ตั้งวันเที่ยว</button>` : `
       ${vSync()}
@@ -3036,8 +3308,126 @@ function vDayIdeaRows(s){
   return `${inDay.length?`<div class="pick-day">${inDay.map(i=>{const n=cnt(i);return row(i,`${n>1?`<span class="pick-n" aria-label="ลงวันนี้ ${n} ครั้ง">×${n}</span>`:''}<button class="pick-again" data-act="planner-again" data-id="${esc(i.id)}" aria-label="ลงวันนี้อีกครั้ง" ${busy(i)}>${ic('plus',15)}</button><button class="pick-x" data-act="planner-toggle" data-id="${esc(i.id)}" aria-label="${n>1?'เอาออก 1 ครั้ง':'เอาออกจากวันนี้'}" ${busy(i)}>${ic('close',15)}</button>`);}).join('')}</div>`:''}
     <div class="pick-rest">${rest.map(i=>row(i,`<button class="pick-plus" data-act="planner-toggle" data-id="${esc(i.id)}" aria-label="ลงวันนี้" ${busy(i)}>${ic('plus',16)}</button>`)).join('')}</div>${list.length?'':'<p class="muted small">ไม่มีสถานที่</p>'}`;
 }
+/* ---------- จัดทั้งทริป: the saved places are grouped into days by where they are, no AI ----------
+   - only days that are not the flight there or the flight home, and at most "per day" places on each (existing plans count)
+   - places close together share a day (k-means on real coordinates, then balanced), and each group goes to the day whose
+     plan or hotel is nearest; inside a day the order is nearest-first from the hotel
+   - it is only a proposal: each place can be moved to another day or left out before anything is saved */
+const ARR_SKIP_FLIGHT = items => { const f = items.filter(i => i.type === "flight" && validD(i.date)).map(i => i.date).sort(); return new Set(f.length ? [f[0], f[f.length-1]] : []); };
+const kmBetween = (a, b) => { const R = 6371, r = x => x * Math.PI / 180, dLa = r(b[1]-a[1]), dLo = r(b[0]-a[0]);
+  const h = Math.sin(dLa/2)**2 + Math.cos(r(a[1]))*Math.cos(r(b[1]))*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.min(1, Math.sqrt(h))); };
+const meanLL = pts => pts.length ? [pts.reduce((s,p)=>s+p[0],0)/pts.length, pts.reduce((s,p)=>s+p[1],0)/pts.length] : null;
+function arrDays(t){
+  const skip = ARR_SKIP_FLIGHT(S.items);
+  return tripDates(t).filter(d => !skip.has(d)).map(d => {
+    const plan = S.items.filter(i => i.type === "place" && i.date === d);
+    const stay = S.items.find(i => i.type === "stay" && i.date <= d && d < (i.endDate || i.date) && llOf(i.data));
+    const pts = plan.map(i => llOf(i.data)).filter(Boolean);
+    return {date:d, used:plan.length, anchor: meanLL(pts) || (stay ? llOf(stay.data) : null), home: stay ? llOf(stay.data) : null};
+  });
+}
+function arrangeTrip(perDay){
+  const t = S.trip, days = arrDays(t);
+  const ideas = S.items.filter(i => i.type === "idea" && !plannedFrom(i.id));
+  const pts = ideas.filter(i => llOf(i.data)).map(i => ({id:i.id, ll:llOf(i.data)}));
+  const noPin = ideas.filter(i => !llOf(i.data)).map(i => i.id);
+  const room = days.map(d => Math.max(0, perDay - d.used)), open = days.map((d,n) => n).filter(n => room[n] > 0);
+  const out = {days:days.map(d => ({date:d.date, used:d.used, ids:[]})), left:[], noPin, perDay};
+  if(!pts.length || !open.length){ out.left = pts.map(p => p.id); return out; }
+  // how many groups: enough days for the places, but never more than the free days
+  const k = Math.min(open.length, Math.max(1, Math.ceil(pts.length / Math.max(1, Math.max(...open.map(n => room[n]))))), pts.length);
+  // k-means, started from points far apart (the first is the one furthest from the middle) so the result is the same every time
+  const mid = meanLL(pts.map(p => p.ll)), cents = [pts.reduce((b,p) => kmBetween(p.ll, mid) > kmBetween(b.ll, mid) ? p : b).ll];
+  while(cents.length < k) cents.push(pts.reduce((b,p) => Math.min(...cents.map(c => kmBetween(p.ll,c))) > Math.min(...cents.map(c => kmBetween(b.ll,c))) ? p : b).ll);
+  let grp = [];
+  for(let it = 0; it < 30; it++){
+    grp = pts.map(p => cents.reduce((bi,c,i) => kmBetween(p.ll,c) < kmBetween(p.ll,cents[bi]) ? i : bi, 0));
+    let moved = false;
+    cents.forEach((c,i) => { const m = meanLL(pts.filter((p,j) => grp[j] === i).map(p => p.ll)); if(m && kmBetween(m,c) > 0.001){ cents[i] = m; moved = true; } });
+    if(!moved) break;
+  }
+  // each group to a free day: the day whose plan or hotel is nearest; days with no anchor take what is left, in date order
+  const order = cents.map((c,i) => i).sort((a,b) => grp.filter(g => g === b).length - grp.filter(g => g === a).length);
+  const dayOf = {}, taken = new Set();
+  for(const gi of order){
+    const free = open.filter(n => !taken.has(n)); if(!free.length) break;
+    const withA = free.filter(n => days[n].anchor);
+    const n = withA.length ? withA.reduce((b,n) => kmBetween(days[n].anchor, cents[gi]) < kmBetween(days[b].anchor, cents[gi]) ? n : b) : free[0];
+    dayOf[gi] = n; taken.add(n);
+  }
+  // fill each day nearest-first; what does not fit goes to the nearest day that still has room, or is left out
+  const near = (ll, n) => kmBetween(ll, days[n].anchor || cents[Object.keys(dayOf).find(g => dayOf[g] === n)] || ll);
+  const spill = [];
+  for(const gi of Object.keys(dayOf)){
+    const n = dayOf[gi], mine = pts.filter((p,j) => grp[j] === +gi).sort((a,b) => kmBetween(a.ll, cents[gi]) - kmBetween(b.ll, cents[gi]));
+    mine.forEach(p => out.days[n].ids.length < room[n] ? out.days[n].ids.push(p.id) : spill.push(p));
+  }
+  pts.forEach((p,j) => { if(!(grp[j] in dayOf)) spill.push(p); });
+  for(const p of spill){
+    const free = open.filter(n => out.days[n].ids.length < room[n]);
+    if(!free.length){ out.left.push(p.id); continue; }
+    out.days[free.reduce((b,n) => near(p.ll,n) < near(p.ll,b) ? n : b)].ids.push(p.id);
+  }
+  // the day's order: start at the hotel (or the first place) and always go to the nearest next
+  out.days.forEach((d,n) => { const start = days[n].home || days[n].anchor; if(!start || d.ids.length < 2) return;
+    let at = start, rest = d.ids.map(id => pts.find(p => p.id === id)), seq = [];
+    while(rest.length){ const nx = rest.reduce((b,p) => kmBetween(at,p.ll) < kmBetween(at,b.ll) ? p : b); seq.push(nx.id); at = nx.ll; rest = rest.filter(p => p !== nx); }
+    d.ids = seq; });
+  return out;
+}
+async function arrangeOpen(){
+  const t = S.trip; if(!t) return;
+  const s = S.sheet = {kind:"arrange", perDay:+(localStorage.getItem("mytrip-arr-per") || 3), busy:true, plan:null};
+  render();
+  // places saved by name only: find their pins first (Google, on the server, the same lookup the map uses)
+  const need = S.items.filter(i => i.type === "idea" && !plannedFrom(i.id) && !llOf(i.data)).map(i => i.id).slice(0, 45);
+  if(need.length && CONNECTED && navigator.onLine){
+    for(let i = 0; i < need.length && S.sheet === s; i += 15){
+      try{ const r = await api("placeCoords", {tripId:t.id, ids:need.slice(i, i+15)});
+        for(const [id, ll] of Object.entries(r.coords || {})){ const it = (C.items[t.id] || {})[id]; if(it && !llOf(it.data)) it.data = {...(it.data||{}), lat:ll.lat, lon:ll.lon}; } } catch(_){ break; }
+    }
+    persist(); emit();
+  }
+  if(S.sheet !== s) return;
+  s.busy = false; s.plan = arrangeTrip(s.perDay); render();
+}
+function vArrange(s){
+  const name = id => briefName((S.items.find(i => i.id === id) || {}).title || "");
+  const p = s.plan, dayN = d => parseD(d).getDate();
+  const count = p ? p.days.reduce((n,d) => n + d.ids.length, 0) : 0;
+  const opts = (cur) => `<option value="">ไม่ลง</option>${p.days.map(d => `<option value="${d.date}" ${d.date === cur ? "selected" : ""}>วันที่ ${dayN(d.date)}</option>`).join("")}`;
+  const row = (id, cur) => `<li class="arr-row"><span class="grow">${esc(name(id))}</span><label class="arr-move"><span hidden>ย้ายไปวัน</span><select data-act-change="arr-move" data-id="${esc(id)}">${opts(cur)}</select></label></li>`;
+  return `<div class="scrim" data-act="close-sheet"><div class="sheet arrange-sheet" role="dialog" aria-modal="true" aria-label="จัดทั้งทริป" data-stop="1">
+    <div class="hd"><h2>จัดทั้งทริป</h2><button class="round" data-act="close-sheet" aria-label="ปิด">${ic("close")}</button></div>
+    <p class="muted small" style="margin:-4px 0 10px">จัดที่อยากไปเป็นกลุ่มที่อยู่ใกล้กันลงแต่ละวัน ไม่ลงวันบินไปและวันบินกลับ ย้ายวันได้ก่อนกดลงแผน แล้วค่อยใส่เวลาในแต่ละวันเอง หรือให้ AI รีวิวช่วยดู</p>
+    <div class="arr-per"><span class="muted small">วันละไม่เกิน</span><div class="chips">${[2,3,4,5].map(n => `<button type="button" data-act="arr-per" data-k="${n}" aria-pressed="${s.perDay === n}">${n} ที่</button>`).join("")}</div></div>
+    ${s.busy ? `<div class="link-wait"><div class="spinner sm" role="status" aria-label="กำลังหาตำแหน่ง"></div><span class="muted small">กำลังหาตำแหน่งของแต่ละที่…</span></div>` : !p ? "" : `
+    <div class="arr-days">${p.days.map(d => `<section class="arr-day"><h3>วันที่ ${dayN(d.date)} <span class="muted small">${esc(dShort(d.date))}${d.used ? ` · มีในแผนแล้ว ${d.used} ที่` : ""}</span></h3>
+      ${d.ids.length ? `<ul>${d.ids.map(id => row(id, d.date)).join("")}</ul>` : `<p class="muted small">${d.used >= p.perDay ? "วันนี้เต็มแล้ว" : "ว่าง"}</p>`}</section>`).join("")}
+      ${p.left.length ? `<section class="arr-day"><h3>ยังไม่ได้ลง <span class="muted small">เต็มทุกวันแล้ว หรือเอาออกไว้</span></h3><ul>${p.left.map(id => row(id, "")).join("")}</ul></section>` : ""}
+      ${p.noPin.length ? `<section class="arr-day"><h3>หาตำแหน่งไม่เจอ <span class="muted small">ลงเองในหน้าวางแผน</span></h3><ul>${p.noPin.map(id => `<li class="arr-row"><span class="grow">${esc(name(id))}</span></li>`).join("")}</ul></section>` : ""}
+    </div>`}
+    ${p && !p.days.length ? `<p class="muted small">ทริปนี้มีแต่วันบิน ไม่มีวันให้จัด</p>` : ""}
+    <button class="btn primary" data-act="arr-apply" ${s.busy || !count ? "disabled" : ""}>${count ? `ลงแผน ${count} ที่` : "ไม่มีที่ให้ลง"}</button>
+  </div></div>`;
+}
+function arrMove(id, to){
+  const p = S.sheet?.plan; if(!p) return;
+  p.days.forEach(d => d.ids = d.ids.filter(x => x !== id)); p.left = p.left.filter(x => x !== id);
+  const d = p.days.find(x => x.date === to); (d ? d.ids : p.left).push(id);
+  keepScroll(".arrange-sheet", render);
+}
+async function arrApply(){
+  const s = S.sheet, t = S.trip; if(!s?.plan || !t || s.busy) return;
+  const list = [];
+  for(const d of s.plan.days) for(const id of d.ids){ const idea = S.items.find(i => i.id === id && i.type === "idea"); if(!idea || plannedFrom(id)) continue; const x = idea.data || {};
+    list.push({type:"place", date:d.date, time:"", title:idea.title, sub:idea.sub || "", data:{address:x.address||"", lat:x.lat, lon:x.lon, placeId:x.placeId||"", mapsUrl:x.mapsUrl||"", kind:x.kind||"", fromIdea:id}, createdBy:S.me, createdAt:Date.now(), source:"arrange"}); }
+  s.busy = true; render();
+  try{ await store.addItems(t.id, list); S.sheet = null; render(); toast(`ลงแผนแล้ว ${list.length} ที่`); }
+  catch(e){ s.busy = false; render(); fail(e); }
+}
 function vDayIdeas(s){
-  return `<section class="day-picker compact-picker planner-picker" aria-label="เลือกสถานที่ของวันนี้"><div class="picker-toolbar"><div class="chips picker-filters" aria-label="หมวดสถานที่">${['',...IDEA_KINDS].map(k=>`<button data-act="planner-filter" data-k="${esc(k)}" aria-pressed="${(s.filter||'')===k}">${esc(k||'ทั้งหมด')}</button>`).join('')}</div><button class="picker-search picker-add" data-act="idea-add-manual" aria-label="เพิ่มสถานที่">${ic('plus',20)}</button></div><div class="picker-list">${vDayIdeaRows(s)}</div></section>`;
+  return `<section class="day-picker compact-picker planner-picker" aria-label="เลือกสถานที่ของวันนี้"><div class="picker-toolbar"><div class="chips picker-filters" aria-label="หมวดสถานที่">${['',...IDEA_KINDS].map(k=>`<button data-act="planner-filter" data-k="${esc(k)}" aria-pressed="${(s.filter||'')===k}">${esc(k||'ทั้งหมด')}</button>`).join('')}</div><button class="picker-search picker-add" data-act="idea-add-manual" aria-label="เพิ่มสถานที่">${ic('plus',20)}</button></div>${S.items.some(i=>i.type==='idea'&&!plannedFrom(i.id))?`<button type="button" class="soft-btn arr-open" data-act="arrange-open">${ic('calendar',17)}จัดทั้งทริปให้</button>`:''}<div class="picker-list">${vDayIdeaRows(s)}</div></section>`;
 }
 const PLAN_TOGGLES=new Set();
 /* + puts the place on the day again (a station you start and end at, say); × takes off the latest copy */
@@ -3596,6 +3986,9 @@ function vSheet(){
   if(s.kind === "day-ideas") return "";
   if(s.kind === "history") return vHistory(s);
   if(s.kind === "trip-more") return vTripMore(s);
+  if(s.kind === "arrange") return vArrange(s);
+  if(s.kind === "prep") return vPrep(s);
+  if(s.kind === "shots") return vShots(s);
   if(s.kind === "trip-edit") return vTripEdit(s);
   if(s.kind === "share-in") return vShareIn(s);
   if(s.kind === "account") return vAccount();
@@ -3637,6 +4030,7 @@ function vSheet(){
       <label class="fld">โน้ต<input id="sh-note" maxlength="120" placeholder="เช่น เพื่อนแนะนำ, ต้องจองก่อน" value="${esc(s.note)}" data-bind="sheet:note"></label>
       <button class="btn primary" type="submit">บันทึก</button>
     </form>
+    ${CONNECTED && !s.fromLink ? `<label class="soft-btn shots-open">${ic("image",17)}เพิ่มจากรูปแคปจอ (AI อ่านชื่อให้)<input type="file" class="drop-input" data-shots-in multiple accept="image/*"></label>` : ""}
   </div></div>`;
   return "";
 }
@@ -3893,6 +4287,10 @@ document.addEventListener("toggle",e=>{if(e.target.classList?.contains('travel-m
 document.addEventListener("input", e => {
   if(e.target.dataset?.ideaSearch!==undefined&&S.catTab==='idea'){
     S.ideaQuery=e.target.value;const box=document.querySelector('.dock-body');if(box){const list=filteredIdeas();box.innerHTML=list.length?`<ul class="cat-list">${list.map(catRow).join('')}</ul>`:'<p class="muted small">ไม่พบสถานที่</p>';box.scrollTop=0;}return;
+  }
+  if(e.target.dataset?.tripAsk!==undefined){
+    S.askQ=e.target.value;S.askK='';document.querySelectorAll('.ask-chips [aria-pressed]').forEach(b=>b.setAttribute('aria-pressed','false'));
+    const box=document.querySelector('.ask-results');if(box)box.innerHTML=askResults();return;
   }
   if(e.target.dataset?.daySearch!==undefined&&S.catTab==='planning'){
     const s=S.planner||(S.planner={});s.query=e.target.value;const list=document.querySelector('.picker-list');if(list)list.innerHTML=vDayIdeaRows(s);return;
@@ -4298,6 +4696,8 @@ document.addEventListener('focusout',e=>{
   if(lv){if(it&&t&&s_((it.data||{}).leave?.[lv[1]])!==el.value){const leave={...((it.data||{}).leave||{})};leave[lv[1]]=el.value;store.updateItem(t.id,it.id,{data:{...(it.data||{}),leave}}).then(()=>toast(el.value?'ตั้งเวลา '+el.value+' แล้ว':'ลบเวลาแล้ว')).catch(fail);}return;}
   if(it&&t&&(it[f]||'')!==el.value)store.updateItem(t.id,it.id,{[f]:el.value}).then(()=>toast(el.value?'ตั้งเวลา '+el.value+' แล้ว':'ลบเวลาแล้ว')).catch(fail);
 });
+document.addEventListener("change", e => { const a = e.target.closest && e.target.closest('[data-act-change="arr-move"]'); if(a) arrMove(a.dataset.id, a.value); });
+document.addEventListener("change", e => { if(e.target.dataset?.shotsIn === undefined) return; const f = e.target.files; shotsPick(f); e.target.value = ""; });
 document.addEventListener("change", e => {
   /* the time picker reports every turn of the wheel; nothing is saved until it closes */
   if(e.target.classList?.contains('time-pick'))return;
@@ -4473,6 +4873,7 @@ function endSwipe(){
 document.addEventListener("pointerup", endSwipe);
 document.addEventListener("pointercancel", endSwipe);
 document.addEventListener("click", e => { if(SW.suppress && e.target.closest(".trow-slide")){ e.preventDefault(); e.stopImmediatePropagation(); SW.suppress = false; } }, true);
+document.addEventListener("keydown", e => { const g = e.target?.dataset?.prepAdd; if(g && e.key === "Enter" && !e.isComposing){ e.preventDefault(); prepAdd(g); } });
 document.addEventListener("keydown", e => { if(e.key === "Escape" && S.sheet){ S.sheet.ctl?.abort();S.sheet = null; render(); } });
 { let sx = null, sg = null;
   document.addEventListener("pointerdown", e => { sg = e.target.closest && e.target.closest(".exp-total .exp-seg"); sx = sg ? e.clientX : null; });
@@ -4599,6 +5000,22 @@ document.addEventListener("click", async e => {
     case "idea-suggest-edit": if(recS()){recS().step='form';render();}break;
     case "idea-suggest-cancel": {const s=recS();s?.ctl?.abort();if(s){s.busy=false;s.step='form';}render();break;}
     case "idea-suggest-save": await saveIdeaRecommendations();break;
+    case "arrange-open": arrangeOpen(); break;
+    case "shots-read": shotsRead(); break;
+    case "shots-save": shotsSave(); break;
+    case "shots-pick": { const s = S.sheet, i = +el.dataset.k; if(s?.kind === "shots"){ s.picked.has(i) ? s.picked.delete(i) : s.picked.add(i); keepScroll(".shots-sheet", render); } break; }
+    case "shots-drop": { const s = S.sheet, i = +el.dataset.k; if(s?.kind === "shots" && !s.busy){ const [im] = s.imgs.splice(i, 1); if(im) URL.revokeObjectURL(im.url); s.places = null; render(); } break; }
+    case "prep-open": prepOpen(); break;
+    case "prep-tick": { const t = S.trip, v = (t.checklist||{})[el.dataset.k]; if(v) store.updateTrip(t.id, {checklist:{[el.dataset.k]:{done:!v.done}}}); keepScroll(".prep-sheet", render); break; }
+    case "prep-del": { const t = S.trip; store.updateTrip(t.id, {checklist:{[el.dataset.k]:{gone:true}}}); keepScroll(".prep-sheet", render); break; }
+    case "prep-add": prepAdd(el.dataset.k); break;
+    case "prep-ai": prepAi(); break;
+    case "prep-kids": { const t = S.trip, on = !prepKids(t);
+      const off = on ? {} : Object.fromEntries(Object.entries(t.checklist||{}).filter(([k,v]) => k.startsWith("kid-") && v && !v.done).map(([k]) => [k, {gone:true}]));
+      const back = on ? Object.fromEntries(Object.entries(t.checklist||{}).filter(([k,v]) => k.startsWith("kid-") && v && v.gone).map(([k]) => [k, {gone:false}])) : {};
+      store.updateTrip(t.id, {prep:{kids:on}, checklist:{...off, ...back}}); prepFill(S.trip); keepScroll(".prep-sheet", render); break; }
+    case "arr-per": { const s = S.sheet; if(s?.kind !== "arrange" || s.busy) break; s.perDay = +el.dataset.k; try{ localStorage.setItem("mytrip-arr-per", s.perDay); }catch(_){} s.plan = arrangeTrip(s.perDay); keepScroll(".arrange-sheet", render); break; }
+    case "arr-apply": arrApply(); break;
     case "planner-filter": S.planner.filter=el.dataset.k;render();break;
     case "clear-open": S.sheet = {kind:"clear", scope:"day"}; render(); break;
     case "clear-scope": S.sheet.scope = el.dataset.k; render(); break;
@@ -4620,6 +5037,7 @@ document.addEventListener("click", async e => {
       if(S.sheet?.kind==="doc"&&S.sheet.back){S.sheet=S.sheet.back;render();break;} S.sheet?.lookupCtl?.abort();S.sheet?.ctl?.abort();S.sheet = null; render(); break;
     case "doc-open": docOpen(el.dataset.id, Number(el.dataset.n) || 0); break;
     case "taxi-open": taxiOpen(el.dataset.id); break;
+    case "ask-chip": S.askK = S.askK === el.dataset.k ? "" : el.dataset.k; S.askQ = ""; render(); break;
     case "sos-open": sosOpen(false); if(sosNeedsLocal()) sosLocalize(); sosAutoLoad(); break;
     case "sos-doctor": S.sheet = {kind:"sos-doctor"}; render(); break;
     case "sos-edit": sosOpen(true); break;
