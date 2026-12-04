@@ -58,6 +58,7 @@ body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15p
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--accent-line);outline-offset:2px}
+input:focus,input:focus-visible,textarea:focus,textarea:focus-visible,select:focus,select:focus-visible{outline:none}
 .ic{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 h1,h2,h3{font-family:var(--display);font-weight:600;margin:0;text-wrap:balance;line-height:1.25}
 p{margin:0}
@@ -387,7 +388,7 @@ html.kb .dock{bottom:calc(6px + var(--kb,0px))}
 .exp-big{width:100%;border:0!important;background:none!important;box-shadow:none!important;font-family:var(--display);font-size:46px!important;font-weight:500;text-align:center;color:var(--ink);padding:0!important;min-height:64px;outline:none;caret-color:transparent}
 .exp-big::placeholder{color:var(--muted);opacity:.45;transition:color .15s,opacity .15s}.exp-big:focus::placeholder{color:var(--ink);opacity:1}
 .exp-amt-box .exp-seg button{font-size:14.5px;padding:6px 22px;min-height:40px}
-.exp-what{display:flex;flex-direction:column;gap:4px}.exp-what input:focus,.exp-big:focus{outline:none!important}.exp-what input:focus{border-bottom-color:var(--accent-line)!important}.exp-what input{border:0!important;border-bottom:1.5px solid var(--line)!important;border-radius:0!important;background:none!important;font-size:17px;padding:10px 0!important}
+.exp-what{display:flex;flex-direction:column;gap:4px}.exp-what input:focus,.exp-big:focus{outline:none!important}.exp-what input{border:0!important;border-bottom:1.5px solid var(--line)!important;border-radius:0!important;background:none!important;font-size:17px;padding:10px 0!important}
 .pick-day{display:flex;flex-direction:column;gap:3px;margin-bottom:8px}
 .pick-day .pick-row{background:var(--soft);border-radius:13px;min-height:44px;padding:0 6px 0 12px}.pick-day .pick-name{font-weight:500;color:var(--ink)}
 .pick-row{display:flex;align-items:center;gap:6px;min-height:48px}.pick-row.just-added{animation:just-added 2.6s ease-out}@keyframes just-added{0%,55%{background:var(--accent-soft)}100%{background:transparent}}.pick-rest .pick-row{padding:0 6px 0 12px;border-bottom:1px solid var(--line)}.pick-rest .pick-row:last-child{border-bottom:0}
@@ -511,15 +512,15 @@ html.kb .dock{bottom:calc(6px + var(--kb,0px))}
 .info-duo .sos-card .thumb{width:34px;height:34px;border-radius:10px;flex-shrink:0}
 .info-duo .sos-card .grow{min-width:0}
 .info-duo .sos-card .muted{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.seg{display:inline-flex;gap:4px;background:var(--tile);border-radius:10px;padding:3px}
-.seg button{flex-direction:row;white-space:nowrap;border:0;background:none;color:var(--ink);font:inherit;font-size:13px;min-height:30px;min-width:34px;padding:0 9px;border-radius:8px;display:inline-flex;align-items:center;gap:5px}
-.seg button[aria-pressed="true"]{background:var(--surface);box-shadow:var(--lift);font-weight:600}
+.mini-seg{display:inline-flex;gap:4px;background:var(--tile);border-radius:10px;padding:3px}
+.mini-seg button{display:inline-flex;flex-direction:row;white-space:nowrap;border:0;background:none;color:var(--ink);font:inherit;font-size:13px;min-height:30px;min-width:34px;padding:0 9px;border-radius:8px;display:inline-flex;align-items:center;gap:5px}
+.mini-seg button[aria-pressed="true"]{background:var(--surface);box-shadow:var(--lift);font-weight:600}
 .arr-intro{margin:-6px 0 0}
 .arr-per{display:flex;align-items:center;gap:8px}
 .arr-days{display:flex;flex-direction:column;gap:8px}
 .arr-day h3{font-size:14px;margin:0 0 2px;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
-.arr-row{display:flex;align-items:center;gap:8px;min-height:38px;font-size:14px;border-top:1px solid var(--line)}
-.arr-move select{font:inherit;font-size:13px;border:0;background:var(--tile);color:var(--ink);border-radius:8px;padding:4px 6px;min-height:30px}
+.arr-row{display:flex;align-items:center;gap:8px;min-height:40px;font-size:15px;border-top:1px solid var(--line)}
+.arr-move select{font:inherit;border:0;background:var(--tile);color:var(--ink);border-radius:8px;padding:2px 6px;min-height:32px;max-width:40vw}
 .prep-kids{align-self:flex-start;margin-top:-4px}
 .prep-sec h3{font-size:14px;margin:0 0 2px;display:flex;gap:6px;align-items:baseline}
 .prep-tick{flex:1;display:flex;align-items:center;gap:9px;background:none;border:0;padding:6px 0;text-align:left;font:inherit;font-size:14px;color:inherit;min-width:0;line-height:1.35}
@@ -1309,7 +1310,7 @@ async function prepFile(f){
 
 /* ---------- helpers ---------- */
 function toast(msg){ S.toast = msg; render(); clearTimeout(toast.t); toast.t = setTimeout(() => { S.toast=""; render(); }, 2600); }
-const busyForm = () => ["new","review","upload"].includes(S.view) || S.catTab === "help" || (S.sheet && (["place","move","idea","trip-edit","doc","taxi","sos","sos-doctor","guide","trip-more","exp-add","arrange","prep","shots"].includes(S.sheet.kind) || !!S.sheet.edit));
+const busyForm = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") || ["new","review","upload"].includes(S.view) || S.catTab === "help" || (S.sheet && (["place","move","idea","trip-edit","doc","taxi","sos","sos-doctor","guide","trip-more","exp-add","arrange","prep","shots"].includes(S.sheet.kind) || !!S.sheet.edit));
 /* background refreshes wait while someone is scrolling the bottom panel, so the list doesn't jump under their finger */
 let panelScrollAt = 0;
 document.addEventListener("scroll", e => { if(e.target && e.target.classList && e.target.classList.contains("dock-body")) panelScrollAt = Date.now(); }, true);
@@ -2489,7 +2490,7 @@ function vPrep(s){
       <div class="prep-add"><input placeholder="${ph}" maxlength="80" value="${esc(s.add[g]||"")}" data-bind="sheet:add.${g}" data-prep-add="${g}" enterkeyhint="done"><button type="button" class="round sm" data-act="prep-add" data-k="${g}" aria-label="เพิ่ม">${ic("plus",18)}</button></div></section>`; };
   return `<div class="scrim" data-act="close-sheet"><div class="sheet prep-sheet" role="dialog" aria-modal="true" aria-label="เตรียมของ" data-stop="1">
     <div class="hd"><h2>เตรียมของ</h2><button class="round" data-act="close-sheet" aria-label="ปิด">${ic("close")}</button></div>
-    <div class="seg prep-kids"><button type="button" data-act="prep-kids" aria-pressed="${kids}">${ic("people",15)}มีเด็กเล็กไปด้วย</button></div>
+    <div class="mini-seg prep-kids"><button type="button" data-act="prep-kids" aria-pressed="${kids}">${ic("people",15)}มีเด็กเล็กไปด้วย</button></div>
     ${sec("todo", "ก่อนออกเดินทาง", "เพิ่มสิ่งที่ต้องทำ")}
     ${sec("pack", "ของที่ต้องเอาไป", "เพิ่มของ")}
     ${s.err ? `<div class="err" role="alert">${esc(s.err)}</div>` : ""}
@@ -3409,7 +3410,7 @@ function vArrange(s){
   return `<div class="scrim" data-act="close-sheet"><div class="sheet arrange-sheet" role="dialog" aria-modal="true" aria-label="จัดทั้งทริป" data-stop="1">
     <div class="hd"><h2>จัดทั้งทริป</h2><button class="round" data-act="close-sheet" aria-label="ปิด">${ic("close")}</button></div>
     <p class="muted small arr-intro">ที่อยู่ใกล้กันอยู่วันเดียวกัน ไม่ลงวันบิน ย้ายวันได้ก่อนกดลงแผน</p>
-    <div class="arr-per"><span class="muted small">วันละไม่เกิน</span><div class="seg">${[2,3,4,5].map(n => `<button type="button" data-act="arr-per" data-k="${n}" aria-pressed="${s.perDay === n}">${n}</button>`).join("")}</div></div>
+    <div class="arr-per"><span class="muted small">วันละไม่เกิน</span><div class="mini-seg">${[2,3,4,5].map(n => `<button type="button" data-act="arr-per" data-k="${n}" aria-pressed="${s.perDay === n}">${n}</button>`).join("")}</div></div>
     ${s.busy ? `<div class="link-wait"><div class="spinner sm" role="status" aria-label="กำลังหาตำแหน่ง"></div><span class="muted small">กำลังหาตำแหน่งของแต่ละที่…</span></div>` : !p ? "" : `
     <div class="arr-days">${p.days.map(d => `<section class="arr-day"><h3>วันที่ ${dayN(d.date)} <span class="muted small">${esc(dShort(d.date))}${d.used ? ` · มีในแผนแล้ว ${d.used} ที่` : ""}</span></h3>
       ${d.ids.length ? `<ul>${d.ids.map(id => row(id, d.date)).join("")}</ul>` : `<p class="muted small">${d.used >= p.perDay ? "วันนี้เต็มแล้ว" : "ว่าง"}</p>`}</section>`).join("")}
