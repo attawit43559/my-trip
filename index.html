@@ -489,57 +489,68 @@ html.kb .dock{bottom:calc(6px + var(--kb,0px))}
 .sheet .hd h2{flex:1;font-size:20px}
 .sheet .round{background:var(--tile)}
 .kv{display:flex;justify-content:space-between;gap:16px;font-size:14px;padding:6px 0}
-.ask-card{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
-.ask-box{display:flex;align-items:center;gap:8px;background:var(--tile);border-radius:14px;padding:0 12px;color:var(--muted)}
-.ask-box input{flex:1;border:0;background:transparent;min-height:44px;font:inherit;font-size:16px;color:var(--ink);outline:0;min-width:0}
-.ask-chips{flex-wrap:wrap}
 .ask-results:empty{display:none}
 .ask-results{display:flex;flex-direction:column}
-.ask-row{display:flex;align-items:center;gap:6px;border-top:1px solid var(--line)}
 .ask-row:first-child{border-top:0}
-.ask-what{flex:1;display:flex;align-items:center;gap:10px;background:none;border:0;padding:8px 0;text-align:left;font:inherit;color:inherit;min-width:0}
-.ask-what .grow{display:flex;flex-direction:column;min-width:0}
-.ask-what b{font-weight:600;overflow-wrap:anywhere}
-.ask-copy{flex-shrink:0;width:40px;height:40px;border-radius:12px;border:0;background:var(--tile);color:var(--ink);display:grid;place-items:center}
 .ask-none{margin:2px 0}
-.prep-sheet .chips{margin-top:-4px}
-.prep-sec h3{font-size:15px;margin:0 0 4px;display:flex;gap:8px;align-items:baseline}
+.ask-card{padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.ask-box{display:flex;align-items:center;gap:6px;background:var(--tile);border-radius:12px;padding:0 10px;color:var(--muted)}
+.ask-box input{flex:1;border:0;background:transparent;min-height:38px;font:inherit;font-size:16px;color:var(--ink);outline:0;min-width:0}
+.ask-chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:0 12px}
+.ask-chips::-webkit-scrollbar{display:none}
+.ask-chips button{flex:none;border:0;background:var(--tile);color:var(--ink);border-radius:999px;padding:6px 11px;font:inherit;font-size:13px;min-height:32px;white-space:nowrap}
+.ask-chips button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.ask-row{display:flex;align-items:center;gap:6px;border-top:1px solid var(--line)}
+.ask-what{flex:1;display:flex;align-items:center;gap:8px;background:none;border:0;padding:6px 0;text-align:left;font:inherit;font-size:14px;color:inherit;min-width:0}
+.ask-what .thumb{width:30px;height:30px;border-radius:9px}
+.ask-what .grow{display:flex;flex-direction:column;min-width:0;line-height:1.3}
+.ask-what b{font-weight:600;overflow-wrap:anywhere}
+.ask-copy{flex-shrink:0;width:34px;height:34px;border-radius:10px;border:0;background:var(--tile);color:var(--ink);display:grid;place-items:center}
+.info-duo{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.info-duo .sos-card{padding:10px;gap:8px;border-radius:16px;min-width:0}
+.info-duo .sos-card .thumb{width:34px;height:34px;border-radius:10px;flex-shrink:0}
+.info-duo .sos-card .grow{min-width:0}
+.info-duo .sos-card .muted{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seg{display:inline-flex;gap:4px;background:var(--tile);border-radius:10px;padding:3px}
+.seg button{flex-direction:row;white-space:nowrap;border:0;background:none;color:var(--ink);font:inherit;font-size:13px;min-height:30px;min-width:34px;padding:0 9px;border-radius:8px;display:inline-flex;align-items:center;gap:5px}
+.seg button[aria-pressed="true"]{background:var(--surface);box-shadow:var(--lift);font-weight:600}
+.arr-intro{margin:-6px 0 0}
+.arr-per{display:flex;align-items:center;gap:8px}
+.arr-days{display:flex;flex-direction:column;gap:8px}
+.arr-day h3{font-size:14px;margin:0 0 2px;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
+.arr-row{display:flex;align-items:center;gap:8px;min-height:38px;font-size:14px;border-top:1px solid var(--line)}
+.arr-move select{font:inherit;font-size:13px;border:0;background:var(--tile);color:var(--ink);border-radius:8px;padding:4px 6px;min-height:30px}
+.prep-kids{align-self:flex-start;margin-top:-4px}
+.prep-sec h3{font-size:14px;margin:0 0 2px;display:flex;gap:6px;align-items:baseline}
+.prep-tick{flex:1;display:flex;align-items:center;gap:9px;background:none;border:0;padding:6px 0;text-align:left;font:inherit;font-size:14px;color:inherit;min-width:0;line-height:1.35}
+.prep-box{flex-shrink:0;width:20px;height:20px;border-radius:6px;border:2px solid var(--line);display:grid;place-items:center;color:#fff;background:var(--surface)}
+.prep-del{flex-shrink:0;width:30px;height:30px;border:0;background:none;color:var(--muted);display:grid;place-items:center;border-radius:8px}
+.prep-add{display:flex;gap:6px;align-items:center;margin-top:4px}
+.prep-add .round{width:34px;height:34px;background:var(--tile);color:var(--ink);flex-shrink:0}
+.prep-add input{flex:1;min-width:0;border:0;background:var(--tile);border-radius:10px;padding:0 10px;min-height:34px;font:inherit;font-size:16px;color:var(--ink)}
+.prep-ai-btn{width:100%;justify-content:center;min-height:42px}
+.shots-open{position:relative;width:100%;justify-content:center;margin-top:-6px;min-height:42px}
+.shots-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.shot{position:relative;aspect-ratio:3/4;border-radius:10px;overflow:hidden;background:var(--tile)}
+.shot-x{position:absolute;top:4px;right:4px;width:22px;height:22px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center}
 .prep-sec ul{list-style:none;margin:0;padding:0}
 .prep-row{display:flex;align-items:center;gap:4px;border-top:1px solid var(--line)}
 .prep-row:first-child{border-top:0}
-.prep-tick{flex:1;display:flex;align-items:center;gap:10px;background:none;border:0;padding:9px 0;text-align:left;font:inherit;font-size:15px;color:inherit;min-width:0}
 .prep-tick .grow{overflow-wrap:anywhere}
-.prep-box{flex-shrink:0;width:24px;height:24px;border-radius:8px;border:2px solid var(--line);display:grid;place-items:center;color:#fff;background:var(--surface)}
 .prep-tick[aria-pressed=true] .prep-box,.prep-row.done .prep-box{background:var(--green,#3B9B5E);border-color:var(--green,#3B9B5E)}
 .prep-row.done .grow{color:var(--muted);text-decoration:line-through}
 .prep-ai{display:inline-flex;align-items:center;gap:2px;font-size:11px;color:var(--muted);vertical-align:middle}
-.prep-del{flex-shrink:0;width:34px;height:34px;border:0;background:none;color:var(--muted);display:grid;place-items:center;border-radius:10px}
-.prep-add{display:flex;gap:8px;align-items:center;margin-top:6px}
-.prep-add .round{width:40px;height:40px;background:var(--tile);color:var(--ink);flex-shrink:0}
-.prep-add input{flex:1;min-width:0;border:0;background:var(--tile);border-radius:12px;padding:0 12px;min-height:40px;font:inherit;font-size:16px;color:var(--ink)}
-.prep-ai-btn{width:100%;justify-content:center}
-.prep-card{margin-top:0}
-.shots-open{position:relative;width:100%;justify-content:center;margin-top:-4px}
-.shots-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.shot{position:relative;aspect-ratio:3/4;border-radius:14px;overflow:hidden;background:var(--tile)}
 .shot img{width:100%;height:100%;object-fit:cover;display:block}
 .shot.add{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--muted);border:2px dashed var(--line);background:none}
-.shot-x{position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center}
 .shots-list{list-style:none;margin:0;padding:0}
 .shots-list li{display:flex;align-items:center;gap:6px;border-top:1px solid var(--line)}
 .shots-list li:first-child{border-top:0}
 .shots-list .grow{display:flex;flex-direction:column;min-width:0}
 .shots-list .dup{opacity:.55}
 .shots-list a.ask-copy{text-decoration:none}
-.arr-open{width:100%;justify-content:center;margin:2px 0 8px}
-.arr-per{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-.arr-days{display:flex;flex-direction:column;gap:12px;margin-bottom:14px}
-.arr-day h3{font-size:15px;margin:0 0 4px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .arr-day ul{list-style:none;margin:0;padding:0}
-.arr-row{display:flex;align-items:center;gap:8px;min-height:44px;border-top:1px solid var(--line)}
 .arr-row:first-child{border-top:0}
 .arr-row .grow{min-width:0;overflow-wrap:anywhere}
-.arr-move select{font:inherit;font-size:14px;border:0;background:var(--tile);color:var(--ink);border-radius:10px;padding:8px 10px;min-height:38px}
 .kv span:first-child{color:var(--muted)}
 .kv span:last-child{text-align:right;font-weight:500;overflow-wrap:anywhere}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(92px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:999px;font-size:14px;z-index:30;max-width:calc(100% - 32px)}
@@ -2388,15 +2399,14 @@ function vShots(s){
   const p = s.places;
   return `<div class="scrim" data-act="close-sheet"><div class="sheet shots-sheet" role="dialog" aria-modal="true" aria-label="ที่อยากไปจากรูป" data-stop="1">
     <div class="hd"><h2>ที่อยากไปจากรูป</h2><button class="round" data-act="close-sheet" aria-label="ปิด">${ic("close")}</button></div>
-    <p class="muted small" style="margin:-4px 0 0">ส่งรูปแคปจอจาก TikTok, IG, Wongnai, Pantip ได้ครั้งละ ${SHOTS_MAX} รูป AI อ่านชื่อร้านหรือสถานที่ให้ แล้วเลือกเองว่าจะเก็บอันไหน</p>
+    <p class="muted small arr-intro">แคปจอจาก TikTok, IG, Wongnai ได้ครั้งละ ${SHOTS_MAX} รูป AI อ่านชื่อให้ แล้วเลือกเก็บเอง</p>
     <div class="shots-grid">${s.imgs.map((im,i) => `<div class="shot"><img src="${im.url}" alt="รูปที่ ${i+1}"><button type="button" class="shot-x" data-act="shots-drop" data-k="${i}" aria-label="เอารูปที่ ${i+1} ออก">${ic("close",14)}</button></div>`).join("")}
       ${s.imgs.length < SHOTS_MAX ? `<label class="shot add">${ic("image",22)}<span class="small">เพิ่มรูป</span><input type="file" class="drop-input" data-shots-in multiple accept="image/*"></label>` : ""}</div>
     ${s.err ? `<div class="err" role="alert">${esc(s.err)}</div>` : ""}
     ${p ? (p.length ? `<ul class="shots-list">${p.map((x,i) => { const dup = shotInTrip(x); return `<li><button type="button" class="prep-tick${dup ? " dup" : ""}" data-act="shots-pick" data-k="${i}" aria-pressed="${s.picked.has(i)}" ${dup ? "disabled" : ""}><span class="prep-box">${s.picked.has(i) ? ic("check",16) : ""}</span><span class="grow"><b>${esc(x.name)}</b><span class="muted small">${esc(dup ? "อยู่ในทริปแล้ว" : [x.kind, x.area, x.note].filter(Boolean).join(" · "))}</span></span></button><a class="ask-copy" href="${esc(shotMaps(x))}" target="_blank" rel="noopener" aria-label="ค้น ${esc(x.name)} ใน Google Maps">${ic("map",16)}</a></li>`; }).join("")}</ul>`
       : `<p class="muted small">ไม่เจอชื่อสถานที่ในรูป ลองรูปที่เห็นชื่อร้านชัด ๆ</p>`) : ""}
     ${p && p.length ? `<button class="btn primary" data-act="shots-save" ${s.picked.size ? "" : "disabled"}>เก็บ ${s.picked.size} ที่</button>`
-      : `<button class="btn primary" data-act="shots-read" ${s.busy || !s.imgs.length ? "disabled" : ""}>${s.busy ? `<span class="spinner sm" aria-hidden="true"></span>AI กำลังอ่านรูป…` : `${ic("spark",17)}อ่านชื่อสถานที่`}</button>`}
-    <p class="muted small" style="margin:-6px 0 0;text-align:center">ใช้ AI 1 ครั้งต่อการกด ไม่ว่าจะกี่รูป</p>
+      : `<button class="btn primary" data-act="shots-read" ${s.busy || !s.imgs.length ? "disabled" : ""}>${s.busy ? `<span class="spinner sm" aria-hidden="true"></span>AI กำลังอ่านรูป…` : `${ic("spark",17)}อ่านชื่อสถานที่ (AI 1 ครั้ง)`}</button>`}
   </div></div>`;
 }
 /* ---------- เตรียมของ: a checklist kept in the trip, made in the app from what the trip already knows (no AI);
@@ -2469,7 +2479,7 @@ function prepFill(t){
 function prepOpen(){ const t = S.trip; if(!t) return; prepFill(t); S.sheet = {kind:"prep", add:{todo:"", pack:""}}; render(); }
 function vPrepCard(t){
   const l = prepList(t), done = l.filter(x => x.done).length;
-  return `<button type="button" class="sos-card prep-card" data-act="prep-open"><span class="thumb tc k-sight">${ic("check",20)}</span><span class="grow"><b>เตรียมของ & สิ่งที่ต้องทำ</b><span class="muted small">${l.length ? `เสร็จแล้ว ${done}/${l.length}` : "พาสปอร์ต ประกัน eSIM ของที่ต้องเอาไป"}</span></span>${ic("chev",16)}</button>`;
+  return `<button type="button" class="sos-card prep-card" data-act="prep-open"><span class="thumb tc k-sight">${ic("check",18)}</span><span class="grow"><b>เตรียมของ</b><span class="muted small">${l.length ? `เสร็จ ${done}/${l.length}` : "ของ + สิ่งที่ต้องทำ"}</span></span></button>`;
 }
 function vPrep(s){
   const t = S.trip, l = prepList(t), kids = prepKids(t);
@@ -2479,12 +2489,11 @@ function vPrep(s){
       <div class="prep-add"><input placeholder="${ph}" maxlength="80" value="${esc(s.add[g]||"")}" data-bind="sheet:add.${g}" data-prep-add="${g}" enterkeyhint="done"><button type="button" class="round sm" data-act="prep-add" data-k="${g}" aria-label="เพิ่ม">${ic("plus",18)}</button></div></section>`; };
   return `<div class="scrim" data-act="close-sheet"><div class="sheet prep-sheet" role="dialog" aria-modal="true" aria-label="เตรียมของ" data-stop="1">
     <div class="hd"><h2>เตรียมของ</h2><button class="round" data-act="close-sheet" aria-label="ปิด">${ic("close")}</button></div>
-    <div class="chips"><button type="button" data-act="prep-kids" aria-pressed="${kids}">${ic("people",16)}มีเด็กเล็กไปด้วย</button></div>
+    <div class="seg prep-kids"><button type="button" data-act="prep-kids" aria-pressed="${kids}">${ic("people",15)}มีเด็กเล็กไปด้วย</button></div>
     ${sec("todo", "ก่อนออกเดินทาง", "เพิ่มสิ่งที่ต้องทำ")}
     ${sec("pack", "ของที่ต้องเอาไป", "เพิ่มของ")}
     ${s.err ? `<div class="err" role="alert">${esc(s.err)}</div>` : ""}
-    <button type="button" class="soft-btn prep-ai-btn" data-act="prep-ai" ${s.busy ? "disabled" : ""}>${s.busy ? `<span class="spinner sm" aria-hidden="true"></span>AI กำลังดูทริปนี้…` : `${ic("spark",17)}${(t.prep||{}).aiAt ? "ให้ AI ดูเพิ่มอีกครั้ง" : "ให้ AI ดูว่าทริปนี้ต้องเตรียมอะไรเพิ่ม"}`}</button>
-    <p class="muted small" style="margin:-6px 0 0;text-align:center">รายการข้างบนแอปทำให้เอง ไม่ใช้ AI · ปุ่ม AI ใช้ 1 ครั้งต่อการกด</p>
+    <button type="button" class="soft-btn prep-ai-btn" data-act="prep-ai" ${s.busy ? "disabled" : ""}>${s.busy ? `<span class="spinner sm" aria-hidden="true"></span>AI กำลังดูทริปนี้…` : `${ic("spark",16)}${(t.prep||{}).aiAt ? "ให้ AI ดูเพิ่มอีกครั้ง" : "ให้ AI ดูว่าต้องเตรียมอะไรเพิ่ม"}`}</button>
   </div></div>`;
 }
 function prepAdd(g){
@@ -2557,7 +2566,7 @@ function askResults(){
 }
 function vAsk(){
   return `<section class="card ask-card"><label class="ask-box">${ic("search",18)}<input type="search" data-trip-ask placeholder="ถามทริป เช่น เช็กเอาต์กี่โมง, เลขจอง" value="${esc(S.askQ||"")}" enterkeyhint="search" autocomplete="off"></label>
-    <div class="chips ask-chips">${ASK.map(a => `<button type="button" data-act="ask-chip" data-k="${a.k}" aria-pressed="${S.askK === a.k}">${esc(a.label)}</button>`).join("")}</div>
+    <div class="ask-chips">${ASK.map(a => `<button type="button" data-act="ask-chip" data-k="${a.k}" aria-pressed="${S.askK === a.k}">${esc(a.label)}</button>`).join("")}</div>
     <div class="ask-results" aria-live="polite">${askResults()}</div></section>`;
 }
 function vTrip(){
@@ -2588,7 +2597,7 @@ function vTrip(){
   else if(tab === "info"){
     const group = (kind,label) => { const b = S.items.filter(i=>i.type===kind).sort((x,y)=>String(x.date||'').localeCompare(String(y.date||'')));
       return `<section class="booking-group card"><div class="sec-h"><h3>${label}</h3></div>${b.length?`<ul class="cat-list">${b.map(catRow).join('')}</ul>`:`<p class="muted small">ยังไม่มี${label}</p>`}</section>`; };
-    page = `${vAsk()}${vPrepCard(S.trip)}<button type="button" class="sos-card" data-act="sos-open"><span class="thumb tc k-shop">${ic("sos",20)}</span><span class="grow"><b>ข้อมูลฉุกเฉิน</b><span class="muted small">เบอร์ด่วน ที่พัก แพ้ยา ประกัน</span></span>${ic("chev",16)}</button>${group('flight','เที่ยวบิน')}${group('stay','ที่พัก')}<button class="cat-add page-add t-idea" data-act="upload" data-k="flight">${ic('plus',18)}เพิ่ม</button>`;
+    page = `${vAsk()}<div class="info-duo">${vPrepCard(S.trip)}<button type="button" class="sos-card" data-act="sos-open"><span class="thumb tc k-shop">${ic("sos",18)}</span><span class="grow"><b>ฉุกเฉิน</b><span class="muted small">เบอร์ด่วน แพ้ยา</span></span></button></div>${group('flight','เที่ยวบิน')}${group('stay','ที่พัก')}<button class="cat-add page-add t-idea" data-act="upload" data-k="flight">${ic('plus',18)}เพิ่ม</button>`;
   }
   else page = `${!dates.length ? `<button class="add-dash t-place" data-act="trip-edit">${ic("plus",20)}ตั้งวันเที่ยว</button>` : `
       ${vSync()}
@@ -3399,8 +3408,8 @@ function vArrange(s){
   const row = (id, cur) => `<li class="arr-row"><span class="grow">${esc(name(id))}</span><label class="arr-move"><span hidden>ย้ายไปวัน</span><select data-act-change="arr-move" data-id="${esc(id)}">${opts(cur)}</select></label></li>`;
   return `<div class="scrim" data-act="close-sheet"><div class="sheet arrange-sheet" role="dialog" aria-modal="true" aria-label="จัดทั้งทริป" data-stop="1">
     <div class="hd"><h2>จัดทั้งทริป</h2><button class="round" data-act="close-sheet" aria-label="ปิด">${ic("close")}</button></div>
-    <p class="muted small" style="margin:-4px 0 10px">จัดที่อยากไปเป็นกลุ่มที่อยู่ใกล้กันลงแต่ละวัน ไม่ลงวันบินไปและวันบินกลับ ย้ายวันได้ก่อนกดลงแผน แล้วค่อยใส่เวลาในแต่ละวันเอง หรือให้ AI รีวิวช่วยดู</p>
-    <div class="arr-per"><span class="muted small">วันละไม่เกิน</span><div class="chips">${[2,3,4,5].map(n => `<button type="button" data-act="arr-per" data-k="${n}" aria-pressed="${s.perDay === n}">${n} ที่</button>`).join("")}</div></div>
+    <p class="muted small arr-intro">ที่อยู่ใกล้กันอยู่วันเดียวกัน ไม่ลงวันบิน ย้ายวันได้ก่อนกดลงแผน</p>
+    <div class="arr-per"><span class="muted small">วันละไม่เกิน</span><div class="seg">${[2,3,4,5].map(n => `<button type="button" data-act="arr-per" data-k="${n}" aria-pressed="${s.perDay === n}">${n}</button>`).join("")}</div></div>
     ${s.busy ? `<div class="link-wait"><div class="spinner sm" role="status" aria-label="กำลังหาตำแหน่ง"></div><span class="muted small">กำลังหาตำแหน่งของแต่ละที่…</span></div>` : !p ? "" : `
     <div class="arr-days">${p.days.map(d => `<section class="arr-day"><h3>วันที่ ${dayN(d.date)} <span class="muted small">${esc(dShort(d.date))}${d.used ? ` · มีในแผนแล้ว ${d.used} ที่` : ""}</span></h3>
       ${d.ids.length ? `<ul>${d.ids.map(id => row(id, d.date)).join("")}</ul>` : `<p class="muted small">${d.used >= p.perDay ? "วันนี้เต็มแล้ว" : "ว่าง"}</p>`}</section>`).join("")}
@@ -3427,7 +3436,7 @@ async function arrApply(){
   catch(e){ s.busy = false; render(); fail(e); }
 }
 function vDayIdeas(s){
-  return `<section class="day-picker compact-picker planner-picker" aria-label="เลือกสถานที่ของวันนี้"><div class="picker-toolbar"><div class="chips picker-filters" aria-label="หมวดสถานที่">${['',...IDEA_KINDS].map(k=>`<button data-act="planner-filter" data-k="${esc(k)}" aria-pressed="${(s.filter||'')===k}">${esc(k||'ทั้งหมด')}</button>`).join('')}</div><button class="picker-search picker-add" data-act="idea-add-manual" aria-label="เพิ่มสถานที่">${ic('plus',20)}</button></div>${S.items.some(i=>i.type==='idea'&&!plannedFrom(i.id))?`<button type="button" class="soft-btn arr-open" data-act="arrange-open">${ic('calendar',17)}จัดทั้งทริปให้</button>`:''}<div class="picker-list">${vDayIdeaRows(s)}</div></section>`;
+  return `<section class="day-picker compact-picker planner-picker" aria-label="เลือกสถานที่ของวันนี้"><div class="picker-toolbar"><div class="chips picker-filters" aria-label="หมวดสถานที่">${['',...IDEA_KINDS].map(k=>`<button data-act="planner-filter" data-k="${esc(k)}" aria-pressed="${(s.filter||'')===k}">${esc(k||'ทั้งหมด')}</button>`).join('')}</div>${S.items.some(i=>i.type==='idea'&&!plannedFrom(i.id))?`<button type="button" class="picker-search arr-open" data-act="arrange-open" aria-label="จัดทั้งทริปให้" title="จัดทั้งทริปให้">${ic('calendar',18)}</button>`:''}<button class="picker-search picker-add" data-act="idea-add-manual" aria-label="เพิ่มสถานที่">${ic('plus',20)}</button></div><div class="picker-list">${vDayIdeaRows(s)}</div></section>`;
 }
 const PLAN_TOGGLES=new Set();
 /* + puts the place on the day again (a station you start and end at, say); × takes off the latest copy */
@@ -4030,7 +4039,7 @@ function vSheet(){
       <label class="fld">โน้ต<input id="sh-note" maxlength="120" placeholder="เช่น เพื่อนแนะนำ, ต้องจองก่อน" value="${esc(s.note)}" data-bind="sheet:note"></label>
       <button class="btn primary" type="submit">บันทึก</button>
     </form>
-    ${CONNECTED && !s.fromLink ? `<label class="soft-btn shots-open">${ic("image",17)}เพิ่มจากรูปแคปจอ (AI อ่านชื่อให้)<input type="file" class="drop-input" data-shots-in multiple accept="image/*"></label>` : ""}
+    ${CONNECTED && !s.fromLink ? `<label class="soft-btn shots-open">${ic("image",17)}เพิ่มจากรูปแคปจอ<input type="file" class="drop-input" data-shots-in multiple accept="image/*"></label>` : ""}
   </div></div>`;
   return "";
 }
