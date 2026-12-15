@@ -782,12 +782,17 @@ function planReviewRun_(req) {
   // a day with no place, or just one, is still open: there AI picks places for it; on other days it only reviews what was planned
   const fill = {}; days.forEach(d => { if (d.rows.filter(r => r.type === 'place').length <= 1) fill[d.date] = true; });
   const stops = { relaxed: '2-3', balanced: '3-4', packed: '5-6' }[p.pace] || '3-4';
-  const line = r => {
+  // how far each stop is from the one before it (straight line, from saved pins), so the AI can see places that sit side by side
+  const llOf_ = it => { const d = (it && it.data) || {}, la = Number(d.lat), lo = Number(d.lon); return d.lat !== '' && d.lat != null && isFinite(la) && isFinite(lo) ? [la, lo] : null; };
+  const km_ = (a, b) => { const r = x => x * Math.PI / 180, h = Math.pow(Math.sin(r(b[0] - a[0]) / 2), 2) + Math.cos(r(a[0])) * Math.cos(r(b[0])) * Math.pow(Math.sin(r(b[1] - a[1]) / 2), 2); return 12742 * Math.asin(Math.min(1, Math.sqrt(h))); };
+  const away = {}; days.forEach(d => { let prev = null; d.rows.forEach(r => { const it = byId[r.id]; if (r.type !== 'place' && r.type !== 'stay') return; const ll = llOf_(it); if (ll && prev && r.type === 'place') away[d.date + '|' + r.id] = km_(prev, ll); if (ll) prev = ll; }); });
+  const distTxt = (date, id) => { const k = away[date + '|' + id]; return k == null ? '' : k < 1 ? ' · ' + Math.max(50, Math.round(k * 1000 / 50) * 50) + ' m from the stop before' : ' · ' + k.toFixed(1) + ' km from the stop before'; };
+  const line = (r, date) => {
     const when = (r.time || '--:--') + (r.until ? '–' + r.until : '');
     if (r.type === 'move') return `  id=${r.id} ${when} travel "${r.title}"${r.mode ? ' by ' + r.mode : ''}${r.minutes ? ' · ' + r.minutes + ' min' : ' · duration unknown'}`;
     if (r.type === 'flight') return `  ${when} flight ${r.title} (booking, cannot change)`;
     if (r.type === 'stay') return `  ${when} ${r.phase === 'out' ? 'check-out' : 'check-in'} ${r.title} (booking, cannot change)`;
-    return `  id=${r.id} ${when} place "${r.title}"${r.kind ? ' (' + r.kind + ')' : ''}${r.note ? ' · note from the person: ' + r.note : ''}`;
+    return `  id=${r.id} ${when} place "${r.title}"${r.kind ? ' (' + r.kind + ')' : ''}${distTxt(date, r.id)}${r.note ? ' · note from the person: ' + r.note : ''}`;
   };
   const prompt = ds => [
     'You are a friendly, practical travel planner helping a family check the trip plan THEY made themselves. They choose the places and times; you only advise.',
@@ -799,15 +804,20 @@ function planReviewRun_(req) {
     p.note ? 'Other wishes: ' + s(p.note) : '',
     'Bookings:', bookingLines_(c.items),
     'The plan, day by day, in the order they will do it (times are when each starts; "–" gives when they leave):',
-    ds.map(d => `Day ${d.date}${d.weather ? ' (forecast: ' + d.weather + ')' : ''}${fill[d.date] ? ' [MOSTLY FREE]' : ''}:\n` + (d.rows.length ? d.rows.map(line).join('\n') : '  (nothing planned)')).join('\n'),
+    ds.map(d => `Day ${d.date}${d.weather ? ' (forecast: ' + d.weather + ')' : ''}${fill[d.date] ? ' [MOSTLY FREE]' : ''}:\n` + (d.rows.length ? d.rows.map(r => line(r, d.date)).join('\n') : '  (nothing planned)')).join('\n'),
     'Saved places not yet in the plan (can be suggested for a day):',
     ideas.map(i => `  ideaId=${i.id} · ${s((i.data || {}).kind) || 'ที่เที่ยว'} · "${s(i.title)}"${i.sub ? ' · note: ' + s(i.sub) : ''}`).join('\n') || '  none',
     'TRIP>>>',
     'Review every day listed. For each day give 0-5 tips, most important first.',
     'First review what they planned (too packed, too loose, times that will not work, order, meals). Only where a day is really still open do you plan it for them.',
     ds.some(d => fill[d.date]) ? `Days marked [MOSTLY FREE] have little or nothing planned. If such a day still has real free time (not just a flight or a long transfer), put FIRST a tip of kind "plan" whose "fix" adds ${stops} stops in a sensible route order with start times (fewer if the day already has a flight, check-in or other plans, keeping them; work around booked times). Match what they like (${likes.join(', ') || 'a good mix'}), prefer their saved places by ideaId when one fits, otherwise real, well-known places by their usual English or local name. Keep the stops close together and near the hotel or the area of that day, include a real restaurant for lunch (and dinner if the day is long), and suit children or older people when there are any. Its "text" is one Thai line about the theme of the day (e.g. "วันธรรมชาติแถวฮาโกเน่ เดินไม่เยอะ เหมาะกับเด็ก"). Never suggest a place already in the plan on another day. On a day with a full program already (e.g. a theme park visit, or mostly travelling) do not add a "plan" tip.` : '',
+    'How to judge a day (follow this, it matters more than any habit):',
+    '- Estimate a realistic visit length for each stop from what it is: a small shrine, temple, viewpoint, street or shop 20-45 min; a museum, garden or market 1-2 h; a zoo, aquarium or big park 2-3 h; a theme park most of the day. Add the travel between stops (the given travel durations, or the distance shown: under about 1 km is a short walk).',
+    '- Stops close together (under about 1 km, or a few minutes apart) are one area: they go one after another in the same morning or afternoon. Never split them across the day just to have one place in the morning and one in the afternoon, and never apply a fixed pattern like "one place per half day".',
+    '- A day is too packed ONLY if those visit lengths plus travel plus meals do not fit between the first start and a sensible end (about 19:00-20:00 with young children, later for adults). If it fits, it is not too packed, even with several stops.',
+    '- Suggest a change only for a real problem: a time that cannot work, back-tracking, a missing meal, or more than the day can hold. Moving times around for balance or taste is not a problem; then say what is good instead.',
     'Look for:',
-    '- too packed for this group and style (suggest what to drop or move to a lighter day), or too empty (suggest a saved place, or a real nearby place, that fits);',
+    '- too packed by the rule above (suggest what to drop or move to a lighter day), or too empty (suggest a saved place, or a real nearby place, that fits);',
     '- times that cannot work: compare each start time with the time before it plus the time spent there and the travel duration; check opening hours you know; on a departure day the group should reach the airport about 3 hours before an international flight; on an arrival day allow time after landing;',
     '- order that back-tracks across the city, places far apart on one day, missing meals around lunch and dinner, and too much walking with children or older people;',
     '- where a day has a forecast with rain or strong cold, say so and suggest an indoor swap or warm clothes for the child (kind "tip");',
@@ -1450,18 +1460,25 @@ ACTIONS.travelTimetable = req => travelLookup_(req, false);
 ACTIONS.travelAdvice = req => travelLookup_(req, true);
 function travelPoint_(tripId, id, name) {
   const row=find_(ITEMS,String(id));if(!row||row.tripId!==tripId)throw new Error('travel_place_missing');
-  const it=row.obj,d=it.data||{};
+  const it=row.obj,d=it.data||{},ok=(a,b)=>a!=null&&b!=null&&a!==''&&b!==''&&isFinite(Number(a))&&isFinite(Number(b))&&Math.abs(Number(a))<=90&&Math.abs(Number(b))<=180;
   if(it.type==='flight'){
-    const names=[[d.from,d.fromCity],[d.to,d.toCity]].map(a=>a.filter(Boolean).join(' '));
-    if(names.indexOf(name)<0)throw new Error('travel_place_missing');return name;
+    const sides=[['from',[d.from,d.fromCity]],['to',[d.to,d.toCity]]],side=sides.find(x=>x[1].filter(Boolean).join(' ')===name);
+    if(!side)throw new Error('travel_place_missing');
+    const k=side[0];if(ok(d[k+'Lat'],d[k+'Lon']))return Number(d[k+'Lat'])+','+Number(d[k+'Lon']);
+    const code=String(d[k]||'').trim().toUpperCase();return /^[A-Z]{3}$/.test(code)?code+' airport':name;
   }
   if(!['place','stay'].includes(it.type))throw new Error('travel_place_missing');
-  const lat=Number(d.lat),lon=Number(d.lon);
-  if(d.lat!=null&&d.lon!=null&&d.lat!==''&&d.lon!==''&&isFinite(lat)&&isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180)return lat+','+lon;
-  return [it.title,d.address].filter(Boolean).join(' ').slice(0,400);
+  if(ok(d.lat,d.lon))return Number(d.lat)+','+Number(d.lon);
+  if(d.placeId&&/^[A-Za-z0-9_-]{10,}$/.test(String(d.placeId)))return 'place_id:'+String(d.placeId);
+  // no pin yet: find it once (title + address, or near the trip's destination), keep it on the item, and route between pins
+  const trip=(find_(TRIPS,tripId)||{}).obj||{},q=[it.title,d.address||String(trip.destination||'')].filter(Boolean).join(', ').slice(0,300);
+  try{travelQuota_('geo');const g=Maps.newGeocoder().setLanguage('en').geocode(q),loc=g&&g.status==='OK'&&g.results&&g.results[0]&&g.results[0].geometry.location;
+    if(loc){const ll={lat:+loc.lat.toFixed(6),lon:+loc.lng.toFixed(6)};withLock_(()=>{const cur=find_(ITEMS,String(id));if(!cur)return;const o=cur.obj;o.data=Object.assign({},o.data||{},ll,{coordsFrom:'geocode'});upsert_(ITEMS,String(id),tripId,o);});return ll.lat+','+ll.lon;}}catch(e){}
+  return q;
 }
-function travelQuota_(){
-  withLock_(()=>{const p=PropertiesService.getScriptProperties(),day=Utilities.formatDate(new Date(),'Asia/Bangkok','yyyy-MM-dd'),old=JSON.parse(p.getProperty('TRAVEL_MAPS_USAGE')||'{}'),count=old.day===day?Number(old.count)||0:0;if(count>=200)throw new Error('travel_quota');p.setProperty('TRAVEL_MAPS_USAGE',JSON.stringify({day,count:count+1}));});
+function travelQuota_(kind){
+  const key=kind==='geo'?'TRAVEL_GEO_USAGE':'TRAVEL_MAPS_USAGE';
+  withLock_(()=>{const p=PropertiesService.getScriptProperties(),day=Utilities.formatDate(new Date(),'Asia/Bangkok','yyyy-MM-dd'),old=JSON.parse(p.getProperty(key)||'{}'),count=old.day===day?Number(old.count)||0:0;if(count>=900)throw new Error('travel_quota');p.setProperty(key,JSON.stringify({day,count:count+1}));});
 }
 function travelRoutes_(raw, tz, date, requested){
   const text=x=>String(x||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
@@ -1470,7 +1487,7 @@ function travelRoutes_(raw, tz, date, requested){
     const leg=(route.legs||[])[0];if(!leg)return null;
     const transit=(leg.steps||[]).filter(s=>s.travel_mode==='TRANSIT'&&s.transit_details),dep=leg.departure_time||transit[0]?.transit_details.departure_time;
     if(dep?.value&&Utilities.formatDate(new Date(dep.value*1000),dep.time_zone||tz,'yyyy-MM-dd')!==date)return null;
-    if(transit.length&&requested){const earliest=requested.getTime()-60000,latest=requested.getTime()+48*3600000;const times=[dep,...transit.map(s=>s.transit_details.departure_time)];if(times.some(x=>!x?.value||x.value*1000<earliest||x.value*1000>latest))return null;}
+    if(transit.length&&requested){const earliest=requested.getTime()-60000,latest=requested.getTime()+48*3600000;const times=[dep,...transit.map(s=>s.transit_details.departure_time)].filter(x=>x&&x.value);if(times.some(x=>x.value*1000<earliest||x.value*1000>latest))return null;}
     const steps=(leg.steps||[]).slice(0,20).map(s=>{const t=s.transit_details||{},line=t.line||{};return {mode:s.travel_mode,line:line.short_name||line.name||'',vehicle:line.vehicle?.type||'',instruction:text(s.html_instructions),minutes:Math.ceil((s.duration?.value||0)/60),from:t.departure_stop?.name||'',to:t.arrival_stop?.name||'',departure:clock(t.departure_time),arrival:clock(t.arrival_time),departureAt:t.departure_time?.value?new Date(t.departure_time.value*1000).toISOString():''};});
     const ll=x=>x&&x.lat!=null?[+x.lat.toFixed(5),+x.lng.toFixed(5)]:null;   // the route's line and ends, for the day map
     return {poly:String(route.overview_polyline?.points||'').slice(0,12000),a:ll(leg.start_location),b:ll(leg.end_location),departureAt:dep?.value?new Date(dep.value*1000).toISOString():'',arrivalAt:leg.arrival_time?.value?new Date(leg.arrival_time.value*1000).toISOString():'',minutes:Math.ceil(((leg.duration_in_traffic||leg.duration)?.value||0)/60),departure:clock(leg.departure_time),arrival:clock(leg.arrival_time),scheduled:transit.length>0&&transit.every(s=>!!s.transit_details.departure_time?.value),steps,copyright:text(route.copyrights),warnings:(route.warnings||[]).map(text).slice(0,3)};
@@ -1487,10 +1504,10 @@ function travelLookup_(req, ai){
   const cache=CacheService.getScriptCache(),key='travel3:'+planRevision_([{id:tripId,from,to,date,time,tz,mode}]);
   let result=cache.get(key);result=result?JSON.parse(result):null;
   if(!result){
-    travelQuota_();
+    travelQuota_('dir');
     let raw;try{raw=Maps.newDirectionFinder().setOrigin(from).setDestination(to).setMode(Maps.DirectionFinder.Mode[mode]).setDepart(depart).setAlternatives(true).setLanguage('th').getDirections();}catch(e){throw new Error('travel_maps_unavailable');}
     result={source:'Google Maps',date,time,timezone:tz,checkedAt:new Date().toISOString(),requestedDepartureAt:depart.toISOString(),routes:travelRoutes_(raw,tz,date,depart),status:raw.status||'UNKNOWN'};
-    try{cache.put(key,JSON.stringify(result),21600);}catch(e){}   // 6 h: the same leg asked again (other phone, map) costs no Maps call
+    if(result.routes.length)try{cache.put(key,JSON.stringify(result),21600);}catch(e){}   // 6 h: the same leg asked again (other phone, map) costs no Maps call
   }
   if(ai)travelAdviceFor_(req,result);
   return result;
@@ -1518,14 +1535,14 @@ ACTIONS.placeCoords=req=>{
         if(d.airV===2&&d[k+'Lat']!=null&&d[k+'Lat']!==''){ends[k+'Lat']=Number(d[k+'Lat']);ends[k+'Lon']=Number(d[k+'Lon']);continue;}
         const code=String(d[k]||'').trim().toUpperCase();   // an IATA code alone finds the right airport (BKK is Suvarnabhumi, not Don Mueang)
         const q=(/^[A-Z]{3}$/.test(code)?code+' airport':[d[k],'airport',d[k+'City']].filter(Boolean).join(' ')).slice(0,200);if(!d[k]&&!d[k+'City'])continue;
-        let g;try{travelQuota_();g=Maps.newGeocoder().setLanguage('en').geocode(q);}catch(e){stop=String(e.message).indexOf('travel_quota')>=0;break;}
+        let g;try{travelQuota_('geo');g=Maps.newGeocoder().setLanguage('en').geocode(q);}catch(e){stop=String(e.message).indexOf('travel_quota')>=0;break;}
         const loc=g&&g.status==='OK'&&g.results&&g.results[0]&&g.results[0].geometry.location;if(loc){ends[k+'Lat']=+loc.lat.toFixed(6);ends[k+'Lon']=+loc.lng.toFixed(6);}
       }
       if(Object.keys(ends).length){ends.airV=2;out[id]=ends;withLock_(()=>{const cur=find_(ITEMS,id);if(!cur)return;const o=cur.obj;o.data=Object.assign({},o.data||{},ends);upsert_(ITEMS,id,tripId,o);});}
       if(stop)break;continue;
     }if(d.lat!=null&&d.lat!==''&&isFinite(Number(d.lat))){out[id]={lat:Number(d.lat),lon:Number(d.lon)};continue;}
     const q=[it.title,d.address||near].filter(Boolean).join(', ').slice(0,300);if(!q)continue;
-    let g;try{travelQuota_();g=Maps.newGeocoder().setLanguage('en').geocode(q);}catch(e){if(String(e.message).indexOf('travel_quota')>=0)break;continue;}
+    let g;try{travelQuota_('geo');g=Maps.newGeocoder().setLanguage('en').geocode(q);}catch(e){if(String(e.message).indexOf('travel_quota')>=0)break;continue;}
     const loc=g&&g.status==='OK'&&g.results&&g.results[0]&&g.results[0].geometry.location;if(!loc)continue;
     const ll={lat:+loc.lat.toFixed(6),lon:+loc.lng.toFixed(6)};out[id]=ll;
     withLock_(()=>{const cur=find_(ITEMS,id);if(!cur)return;const o=cur.obj;o.data=Object.assign({},o.data||{},ll,{coordsFrom:'geocode'});upsert_(ITEMS,id,tripId,o);});
@@ -1559,6 +1576,7 @@ function travelCompare_(req,ai){
     });
     candidates.sort((a,b)=>a.minutes-b.minutes||a.transfers-b.transfers);if(candidates[0])routes.push(candidates[0]);
   }
+  if(!routes.length){if(errors.indexOf('travel_quota')>=0)throw new Error('travel_quota');if(errors.length&&errors.every(e=>e==='travel_maps_unavailable'))throw new Error('travel_maps_unavailable');}
   const result={source:'Google Maps',date:req.date,time:req.time,timezone:req.timezone,checkedAt,routes:travelRankOptions_(routes),approximate:true,referencedDates:[...new Set(referencedDates)],errors};
   if(ai){if(result.routes.length){travelAdviceFor_(req,result);if(result.advice){result.advice.mode=result.routes[0].method;result.advice.minutes=result.routes[0].minutes;}}else result.adviceError='ยังไม่มีข้อมูลเส้นทางพอให้ AI เปรียบเทียบ';}
   return result;
