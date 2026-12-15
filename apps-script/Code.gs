@@ -769,7 +769,7 @@ function planReviewRun_(req) {
   const days = (Array.isArray(req.days) ? req.days : []).slice(0, 31).filter(d => d && c.all.indexOf(String(d.date)) >= 0).map(d => ({
     date: String(d.date), weather: t(d.weather).slice(0, 80),
     rows: (Array.isArray(d.rows) ? d.rows : []).slice(0, 40).filter(r => r && byId[String(r.id)]).map(r => ({
-      id: String(r.id), type: byId[String(r.id)].type, phase: t(r.phase).slice(0, 4), time: hm(r.time), until: hm(r.until), title: s(r.title),
+      id: String(r.id), type: byId[String(r.id)].type, phase: t(r.phase).slice(0, 6), time: hm(r.time), until: hm(r.until), title: s(r.title),
       kind: s(r.kind), note: s(r.note), mode: s(r.mode), minutes: Math.max(0, Math.min(1440, Number(r.minutes) || 0))
     }))
   }));
@@ -787,11 +787,18 @@ function planReviewRun_(req) {
   const km_ = (a, b) => { const r = x => x * Math.PI / 180, h = Math.pow(Math.sin(r(b[0] - a[0]) / 2), 2) + Math.cos(r(a[0])) * Math.cos(r(b[0])) * Math.pow(Math.sin(r(b[1] - a[1]) / 2), 2); return 12742 * Math.asin(Math.min(1, Math.sqrt(h))); };
   const away = {}; days.forEach(d => { let prev = null; d.rows.forEach(r => { const it = byId[r.id]; if (r.type !== 'place' && r.type !== 'stay') return; const ll = llOf_(it); if (ll && prev && r.type === 'place') away[d.date + '|' + r.id] = km_(prev, ll); if (ll) prev = ll; }); });
   const distTxt = (date, id) => { const k = away[date + '|' + id]; return k == null ? '' : k < 1 ? ' · ' + Math.max(50, Math.round(k * 1000 / 50) * 50) + ' m from the stop before' : ' · ' + k.toFixed(1) + ' km from the stop before'; };
+  const sleep_ = date => { const st = c.items.filter(i => i.type === 'stay' && i.date && i.endDate && i.date <= date && date < i.endDate).map(i => '"' + s(i.title) + '"');
+    const prev = c.items.filter(i => i.type === 'stay' && i.date && i.endDate && i.date < date && date <= i.endDate).map(i => '"' + s(i.title) + '"');
+    if (!st.length) return '';
+    return ' [sleeps tonight at ' + st.join(' / ') + (prev.length && prev.join() === st.join() ? ', the same hotel as last night' : '') + ']'; };
   const line = (r, date) => {
     const when = (r.time || '--:--') + (r.until ? '–' + r.until : '');
     if (r.type === 'move') return `  id=${r.id} ${when} travel "${r.title}"${r.mode ? ' by ' + r.mode : ''}${r.minutes ? ' · ' + r.minutes + ' min' : ' · duration unknown'}`;
     if (r.type === 'flight') return `  ${when} flight ${r.title} (booking, cannot change)`;
-    if (r.type === 'stay') return `  ${when} ${r.phase === 'out' ? 'check-out' : 'check-in'} ${r.title} (booking, cannot change)`;
+    // a stay row is a real check-in or check-out only on those dates; the row that opens other days just means leaving the hotel they slept in, and they come back to it
+    if (r.type === 'stay') return r.phase === 'out' ? `  ${when} check-out ${r.title} (booking, cannot change)`
+      : r.phase === 'in' ? `  ${when} check-in ${r.title} (booking, cannot change)`
+      : `  ${when} leave the hotel for the day (NOT a check-out: they slept here and stay here again tonight unless a check-out is listed) "${r.title}"`;
     return `  id=${r.id} ${when} place "${r.title}"${r.kind ? ' (' + r.kind + ')' : ''}${distTxt(date, r.id)}${r.note ? ' · note from the person: ' + r.note : ''}`;
   };
   const prompt = ds => [
@@ -804,7 +811,8 @@ function planReviewRun_(req) {
     p.note ? 'Other wishes: ' + s(p.note) : '',
     'Bookings:', bookingLines_(c.items),
     'The plan, day by day, in the order they will do it (times are when each starts; "–" gives when they leave):',
-    ds.map(d => `Day ${d.date}${d.weather ? ' (forecast: ' + d.weather + ')' : ''}${fill[d.date] ? ' [MOSTLY FREE]' : ''}:\n` + (d.rows.length ? d.rows.map(r => line(r, d.date)).join('\n') : '  (nothing planned)')).join('\n'),
+    ds.map(d => `Day ${d.date}${d.weather ? ' (forecast: ' + d.weather + ')' : ''}${fill[d.date] ? ' [MOSTLY FREE]' : ''}${sleep_(d.date)}:\n` + (d.rows.length ? d.rows.map(r => line(r, d.date)).join('\n') : '  (nothing planned)')).join('\n'),
+    'A hotel stay covers every night from its check-in date to its check-out date: on the days in between they go out from that hotel and come back to it. Only a listed check-out or check-in means changing hotels.',
     'Saved places not yet in the plan (can be suggested for a day):',
     ideas.map(i => `  ideaId=${i.id} · ${s((i.data || {}).kind) || 'ที่เที่ยว'} · "${s(i.title)}"${i.sub ? ' · note: ' + s(i.sub) : ''}`).join('\n') || '  none',
     'TRIP>>>',
