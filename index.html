@@ -768,6 +768,8 @@ html.kb .idea-compose-sheet:not(.steady){padding-top:12px;padding-bottom:12px;ga
 html.kb .tabbar{display:none}
 /* iPhone (iOS 26) can leave its visible area shifted after the keyboard closes, so bars fixed to the bottom drift up the screen; --vvfix puts them back (see vvFix) */
 .tabbar,.dock,.toast{translate:0 var(--vvfix,0px)}
+/* no page bounce at the top or bottom: the app has its own pull-to-refresh, and on iOS 26 the bounce drags bars fixed to the bottom along */
+html,body{overscroll-behavior-y:none}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .tabbar{--tab-cut:#251F1B;background:linear-gradient(180deg,rgba(60,50,44,.55),rgba(37,31,27,.35));border-color:rgba(255,255,255,.12);box-shadow:0 12px 32px rgba(0,0,0,.45),inset 0 1px 1px rgba(255,255,255,.12)}:root:not([data-theme="light"]) .tab-pill{background:linear-gradient(180deg,rgba(255,255,255,.2),rgba(255,255,255,.06));border-color:rgba(255,255,255,.22)}}
 @media (prefers-reduced-motion:reduce){.tab-pill{transition:none}}
 .page .planner-picker,.page .compact-picker{overflow:visible!important;max-height:none}
@@ -4524,10 +4526,14 @@ document.addEventListener("mousedown", e => { if(e.target.closest?.(".exp-sheet 
   };
   /* vvFix: where the bottom bar really is against where the visible area ends; any difference (the iOS 26 bug) is moved back.
      On a phone without the bug the two agree and nothing moves. */
-  let fixed = 0, fixRaf = 0;
+  let fixed = 0, fixRaf = 0, typedOnce = false;
+  document.addEventListener("focusin", e => { if(/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "")) typedOnce = true; });
   const vvFix = () => { fixRaf = 0;
     const r = document.documentElement, set = v => { if(Math.abs(v - fixed) < 1) return; fixed = v; r.style.setProperty("--vvfix", Math.round(v) + "px"); };
-    if(r.classList.contains("kb") || Math.abs((vv.scale || 1) - 1) > .01) return set(0);
+    // only after the keyboard has been used (that is when iOS 26 goes wrong), and never while the page is stretched past its top or bottom
+    // (pull-to-refresh and the bounce move the visible area on purpose; following it made the bar jump up)
+    const sy = window.scrollY, max = document.documentElement.scrollHeight - window.innerHeight;
+    if(!typedOnce || r.classList.contains("kb") || Math.abs((vv.scale || 1) - 1) > .01 || sy < 0 || sy > max + 1 || vv.offsetTop < 0 || document.querySelector("main.screen")?.style.transform) return set(0);
     const bar = document.querySelector(".tabbar") || document.querySelector(".dock"); if(!bar) return set(0);
     const gap = parseFloat(getComputedStyle(bar).bottom) || 0, at = bar.getBoundingClientRect().bottom - fixed;   // where it would be with no fix
     const want = vv.offsetTop + vv.height - gap, d = want - at;
