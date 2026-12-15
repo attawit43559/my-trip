@@ -14,8 +14,14 @@ async function gemini(history, search) {
   const key = process.env.GEMINI_API_KEY; // may be absent when the proxy injects x-goog-api-key (network secret)
   const body = { systemInstruction: { parts: [{ text: SYSTEM }] }, contents: history.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }] })) };
   if (search) body.tools = [{ google_search: {} }];
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', ...(key ? { 'x-goog-api-key': key } : {}) }, body: JSON.stringify(body) });
-  const j = await r.json(); if (!r.ok) throw new Error(JSON.stringify(j).slice(0, 500));
+  let r, j;
+  for (let t = 0; t < 6; t++) {
+  r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', ...(key ? { 'x-goog-api-key': key } : {}) }, body: JSON.stringify(body) });
+  j = await r.json();
+  if (r.ok || ![429, 500, 503].includes(r.status)) break;
+  await new Promise(res => setTimeout(res, 20000 * (t + 1)));
+  }
+  if (!r.ok) throw new Error(JSON.stringify(j).slice(0, 500));
   const c = j.candidates?.[0];
   const text = (c?.content?.parts || []).map(p => p.text || '').join('');
   const sources = (c?.groundingMetadata?.groundingChunks || []).map(g => g.web?.title + ' ' + g.web?.uri);
@@ -39,6 +45,8 @@ fs.mkdirSync(here + 'results', { recursive: true });
 for (const sc of JSON.parse(fs.readFileSync(here + 'scenarios.json', 'utf8'))) {
   if (only && sc.id !== only) continue;
   const out = [`# ${provider} · ${sc.id}`, `model: ${provider.startsWith('gemini') ? GEMINI_MODEL : CLAUDE_MODEL} · run ${new Date().toISOString()}`, '', `> ${sc.note}`, ''];
+  const model = provider.startsWith('gemini') ? GEMINI_MODEL : CLAUDE_MODEL;
+  const file = here + `results/${provider}-${model}-${sc.id}.md`;
   const history = []; let facts = '';
   for (const [i, t] of sc.turns.entries()) {
     if (t.facts) { const [start, end, ...countries] = t.facts; facts = await buildContext({ start, end, countries }); }
@@ -52,6 +60,6 @@ for (const sc of JSON.parse(fs.readFileSync(here + 'scenarios.json', 'utf8'))) {
     if (res.sources?.length) out.push('<details><summary>web sources</summary>', '', ...res.sources.map(s => '- ' + s), '</details>', '');
     if (res.usage) out.push(`<sub>usage: ${JSON.stringify(res.usage)}</sub>`, '');
     console.error(`${sc.id} turn ${i + 1}: ${secs}s`);
+    fs.writeFileSync(file, out.join('\n'));
   }
-  fs.writeFileSync(here + `results/${provider}-${sc.id}.md`, out.join('\n'));
 }
