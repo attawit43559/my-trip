@@ -5,6 +5,7 @@ import { Intent } from './types';
 import { loadJSON, saveJSON } from './storage';
 import { placesNear } from './places';
 import th from '../data/th-holidays-2027.json';
+import events from '../data/events.json';
 
 type Holiday = { date: string; name: string };
 
@@ -96,6 +97,13 @@ export async function buildFactSheet(intent: Intent): Promise<string | null> {
       lines.push(s);
     } catch { lines.push(`- ${c.name}: climate data unavailable`); }
   }
+  // Verified events overlapping the window (±7 days) in the destination countries
+  const ev = events.events.filter(e => intent.countries.includes(e.country) && e.end >= shift(start, -7) && e.start <= shift(end, 7));
+  if (ev.length) {
+    lines.push('', '## Verified events (dates checked on official pages; you may cite the link)');
+    for (const e of ev) lines.push(`- ${e.name}, ${e.city}: ${e.start} to ${e.end}${e.kids ? ' (family-friendly)' : ''} · ${e.source}`);
+  }
+
   // Real places near the top two candidate cities (OpenStreetMap). Skipped quietly if the service is slow.
   const near = await Promise.all(intent.cities.slice(0, 2).map(c => placesNear(c.lat, c.lon).catch(() => [])));
   for (const [i, c] of intent.cities.slice(0, 2).entries()) {

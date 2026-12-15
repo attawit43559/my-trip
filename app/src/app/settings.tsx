@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { clearApiKey, getApiKey, setApiKey } from '../lib/storage';
 import { emptyProfile, K, usePersisted } from '../lib/state';
@@ -33,6 +33,13 @@ export default function Settings() {
           </Pressable>
         </>
       )}
+      <View style={[s.row, { marginTop: 16 }]}>
+        <View style={{ flex: 1, paddingRight: 12 }}>
+          <Text style={s.h}>ให้ AI ค้นเว็บด้วย</Text>
+          <Text style={s.p}>ได้ข้อมูลเทศกาลและสถานที่สดกว่า แต่ต้องเปิดการชำระเงินใน Google AI Studio ก่อน ถ้าใช้ไม่ได้แอปจะตอบแบบไม่ค้นเว็บแทน</Text>
+        </View>
+        <Switch value={!!profile.webSearch} onValueChange={v => setProfile({ ...profile, webSearch: v })} />
+      </View>
     </ScrollView>
   );
 }

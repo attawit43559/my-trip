@@ -19,7 +19,7 @@ export type Itinerary = {
   days: ItineraryDay[];
 };
 
-export type Profile = { travelers: string; style: string };
+export type Profile = { travelers: string; style: string; webSearch?: boolean };
 
 export type Intent = {
   start: string | null;

@@ -61,7 +61,7 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
   onStage?.('กำลังคิดคำตอบ');
   const turns = toTurns(history);
   if (facts) turns[turns.length - 1] = { role: 'user', text: facts + '\n\n---\n' + turns[turns.length - 1].text };
-  const { text, model } = await generate(apiKey, ANSWER_SYSTEM(profile), turns, { timeoutMs: 90000 });
+  const { text, model } = await generate(apiKey, ANSWER_SYSTEM(profile), turns, { timeoutMs: 90000, search: !!profile.webSearch });
   return { text, model, facts, intent, itinerary: parseItinerary(text) };
 }
 

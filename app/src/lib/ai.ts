@@ -8,9 +8,11 @@ export class AiError extends Error {
   constructor(message: string, public status?: number) { super(message); }
 }
 
-export async function generate(apiKey: string, system: string, turns: Turn[], opts: { json?: boolean; timeoutMs?: number } = {}) {
+export async function generate(apiKey: string, system: string, turns: Turn[], opts: { json?: boolean; timeoutMs?: number; search?: boolean } = {}) {
   let lastErr: AiError | null = null;
-  for (const model of MODELS) {
+  // With search on, try Google Search grounding first (needs a billing-enabled key); without it, plain calls.
+  const attempts = MODELS.flatMap(m => (opts.search && !opts.json ? [{ model: m, search: true }, { model: m, search: false }] : [{ model: m, search: false }]));
+  for (const { model, search } of attempts) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 45000);
     try {
@@ -22,6 +24,7 @@ export async function generate(apiKey: string, system: string, turns: Turn[], op
           systemInstruction: { parts: [{ text: system }] },
           contents: turns.map(t => ({ role: t.role, parts: [{ text: t.text }] })),
           ...(opts.json ? { generationConfig: { responseMimeType: 'application/json' } } : {}),
+          ...(search ? { tools: [{ google_search: {} }] } : {}),
         }),
       });
       const j = await r.json();
@@ -31,7 +34,7 @@ export async function generate(apiKey: string, system: string, turns: Turn[], op
         continue;
       }
       const text: string = (j.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('');
-      return { text, model };
+      return { text, model, searched: search };
     } catch (e) {
       if (e instanceof AiError && e.status && e.status < 500 && e.status !== 429) throw e;
       lastErr = e instanceof AiError ? e : new AiError(String((e as Error)?.message ?? e));
