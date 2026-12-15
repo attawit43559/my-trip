@@ -3,6 +3,7 @@ import { Itinerary, K, usePersisted } from '../../lib/state';
 import { mapsLink } from '../../lib/planner';
 import { C } from '../../lib/theme';
 import { thaiDate } from '../../lib/dates';
+import PlanMap from '../../lib/PlanMap';
 
 const ICON: Record<string, string> = { transport: '🚆', sight: '📍', food: '🍜', rest: '😴', hotel: '🏨' };
 
@@ -36,6 +37,7 @@ export default function Plan() {
               <Text style={s.h}>{thaiDate(d.date)} · {d.theme}</Text>
               {route && <Pressable onPress={() => Linking.openURL(route)}><Text style={s.link}>เส้นทางวันนี้</Text></Pressable>}
             </View>
+            <PlanMap items={d.items.filter(i => i.type !== 'rest')} />
             {d.items.map((it, i) => (
               <Pressable key={i} style={s.row} onPress={() => it.place_query && Linking.openURL(mapsLink(it.place_query))}>
                 <Text style={s.time}>{it.time ?? ''}</Text>

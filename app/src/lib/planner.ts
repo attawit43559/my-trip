@@ -18,10 +18,12 @@ export const ANSWER_SYSTEM = (profile: Profile) => `คุณคือผู้�
 - ตัวเลขวันหยุด อุณหภูมิ ช่วงดอกไม้บาน ใช้จาก fact sheet เท่านั้น ถ้าไม่มีให้บอกว่าต้องเช็ก อย่าเดา
 - วันจัดเทศกาล เวลาเปิดปิด ที่ไม่อยู่ใน fact sheet ให้เขียนว่า "ควรเช็กอีกครั้ง"
 - มีแผนสำรองวันฝนตก และเวลาพักสำหรับเด็ก ถ้ามีเด็ก
+- เมื่อเสนอตัวเลือกปลายทาง ให้ใส่บล็อก \`\`\`options ท้ายคำตอบ เป็น JSON array ไม่เกิน 3 รายการ (ตัวหลักก่อน):
+[{"title":str,"base":str,"country":alpha-2,"lat":number,"lon":number,"weather":str,"why":str,"tradeoff":str}]
 - เมื่อผู้ใช้ขอแผนรายวัน หรือขอแก้แผนรายวัน ให้ใส่บล็อก \`\`\`json ท้ายคำตอบ ตาม schema:
 {"title":str,"start":"YYYY-MM-DD","end":"YYYY-MM-DD","stays":[{"name":str,"area":str,"nights":[date]}],
- "days":[{"date":date,"theme":str,"items":[{"time":"HH:MM"|null,"name":str,"place_query":str,"type":"transport|sight|food|rest|hotel","note":str,"rain_alt":str|null}]}]}
-place_query ต้องค้นใน Google Maps เจอ (ชื่ออังกฤษ + เมือง + ประเทศ)`;
+ "days":[{"date":date,"theme":str,"items":[{"time":"HH:MM"|null,"name":str,"place_query":str,"type":"transport|sight|food|rest|hotel","note":str,"rain_alt":str|null,"lat":number|null,"lon":number|null}]}]}
+place_query ต้องค้นใน Google Maps เจอ (ชื่ออังกฤษ + เมือง + ประเทศ) ถ้าสถานที่อยู่ในรายการ Real places ให้ใช้ชื่อและพิกัดจากรายการนั้น`;
 
 function toTurns(history: ChatMsg[]): Turn[] {
   return history.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', text: m.text }));
@@ -33,6 +35,14 @@ export async function extractIntent(apiKey: string, history: ChatMsg[]): Promise
   const j = JSON.parse(text);
   return { start: j.start ?? null, end: j.end ?? null, countries: j.countries ?? [], cities: (j.cities ?? []).filter((c: { lat?: number }) => typeof c.lat === 'number') };
 }
+
+export type Option = { title: string; base: string; country: string; lat: number; lon: number; weather: string; why: string; tradeoff: string };
+export function parseOptions(text: string): Option[] {
+  const m = text.match(/```options\s*([\s\S]*?)```/);
+  if (!m) return [];
+  try { const j = JSON.parse(m[1]); return Array.isArray(j) ? j.slice(0, 3) : []; } catch { return []; }
+}
+export const stripBlocks = (t: string) => t.replace(/```(json|options)[\s\S]*?```/g, '').trim();
 
 export function parseItinerary(text: string): Itinerary | null {
   const m = text.match(/```json\s*([\s\S]*?)```/);

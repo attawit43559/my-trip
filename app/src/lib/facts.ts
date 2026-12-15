@@ -3,6 +3,7 @@
 // Sakura: JMA full-bloom table (Japan only).
 import { Intent } from './types';
 import { loadJSON, saveJSON } from './storage';
+import { placesNear } from './places';
 import th from '../data/th-holidays-2027.json';
 
 type Holiday = { date: string; name: string };
@@ -29,20 +30,26 @@ async function holidays(cc: string, year: number): Promise<Holiday[] | null> {
   } catch { return null; }
 }
 
-type Daily = { time: string[]; temperature_2m_min: number[]; temperature_2m_max: number[]; precipitation_sum: (number | null)[] };
+type Daily = { temperature_2m_min: number[]; temperature_2m_max: number[]; precipitation_sum: (number | null)[] };
+// Same calendar window in each of the last 10 full years. Small requests keep us under Open-Meteo's
+// weighted rate limit (one 10-year request counts as many calls).
 async function climate(lat: number, lon: number, start: string, end: string) {
-  const key = `clim-${lat.toFixed(1)}-${lon.toFixed(1)}`;
-  const d = await cached<Daily>(key, async () => {
-    const r = await fetch(`https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=2015-01-01&end_date=2024-12-31&daily=temperature_2m_min,temperature_2m_max,precipitation_sum&timezone=auto`);
-    if (!r.ok) throw new Error(String(r.status));
-    return (await r.json()).daily;
-  });
   const s = start.slice(5), e = end.slice(5);
-  const inWin = (md: string) => (s <= e ? md >= s && md <= e : md >= s || md <= e);
-  const mins: number[] = [], maxs: number[] = []; let rainy = 0, n = 0;
-  d.time.forEach((t, i) => { if (inWin(t.slice(5))) { mins.push(d.temperature_2m_min[i]); maxs.push(d.temperature_2m_max[i]); n++; if ((d.precipitation_sum[i] ?? 0) >= 1) rainy++; } });
-  const avg = (a: number[]) => Math.round(a.reduce((x, y) => x + y, 0) / a.length);
-  return { min: avg(mins), max: avg(maxs), rainyPct: Math.round((100 * rainy) / n) };
+  return cached(`clim-${lat.toFixed(1)}-${lon.toFixed(1)}-${s}-${e}`, async () => {
+    const years = Array.from({ length: 10 }, (_, i) => 2015 + i);
+    const res = await Promise.all(years.map(async y => {
+      const ys = `${y}-${s}`, ye = `${s <= e ? y : y + 1}-${e}`;
+      const r = await fetch(`https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${ys}&end_date=${ye}&daily=temperature_2m_min,temperature_2m_max,precipitation_sum&timezone=auto`);
+      if (!r.ok) return null;
+      return (await r.json()).daily as Daily;
+    }));
+    const ok = res.filter((d): d is Daily => !!d);
+    if (ok.length < 5) throw new Error('climate unavailable');
+    const mins = ok.flatMap(d => d.temperature_2m_min), maxs = ok.flatMap(d => d.temperature_2m_max);
+    const rain = ok.flatMap(d => d.precipitation_sum.map(p => ((p ?? 0) >= 1 ? 1 : 0)));
+    const avg = (a: number[]) => Math.round(a.reduce((x, y) => x + y, 0) / a.length);
+    return { min: avg(mins), max: avg(maxs), rainyPct: Math.round((100 * rain.reduce<number>((x, y) => x + y, 0)) / rain.length), years: ok.length };
+  });
 }
 
 const JMA: Record<string, string> = { sapporo: '札幌', hakodate: '函館', sendai: '仙台', tokyo: '東京', yokohama: '横浜', nagoya: '名古屋', kanazawa: '金沢', fukui: '福井', kyoto: '京都', osaka: '大阪', kobe: '神戸', nara: '奈良', hiroshima: '広島', fukuoka: '福岡', naha: '那覇', okinawa: '那覇', nagano: '長野', kumamoto: '熊本', kagoshima: '鹿児島', takamatsu: '高松', matsuyama: '松山' };
@@ -77,15 +84,28 @@ export async function buildFactSheet(intent: Intent): Promise<string | null> {
   for (const cc of ccs) if (!hol[cc]) lines.push(`- (no holiday data for ${cc}; say it must be checked)`);
   lines.push('', '## Climate in this window (10-year average 2015-2024)');
   const sak = intent.countries.includes('JP') ? await sakura().catch(() => ({} as Awaited<ReturnType<typeof sakura>>)) : {};
-  for (const c of intent.cities.slice(0, 8)) {
+  const cities = intent.cities.slice(0, 8);
+  const clims = await Promise.all(cities.map(c => climate(c.lat, c.lon, start, end).catch(() => null)));
+  for (const [i, c] of cities.entries()) {
     try {
-      const cl = await climate(c.lat, c.lon, start, end);
+      const cl = clims[i]; if (!cl) throw new Error('no climate');
       let s = `- ${c.name} (${c.country}): ${cl.min}–${cl.max}°C, rain on ${cl.rainyPct}% of days`;
       const j = JMA[c.name.toLowerCase().split(/[\s(,]/)[0]];
       const sk = j ? sak[j] : undefined;
       if (sk) s += `; sakura full bloom (JMA): normal ${sk.normal ?? '-'}, 2021-2026: ${sk.recent.map(x => x ?? '-').join(', ')}`;
       lines.push(s);
     } catch { lines.push(`- ${c.name}: climate data unavailable`); }
+  }
+  // Real places near the top two candidate cities (OpenStreetMap). Skipped quietly if the service is slow.
+  const near = await Promise.all(intent.cities.slice(0, 2).map(c => placesNear(c.lat, c.lon).catch(() => [])));
+  for (const [i, c] of intent.cities.slice(0, 2).entries()) {
+    try {
+      const ps = near[i];
+      if (ps.length) {
+        lines.push('', `## Real places near ${c.name} (OpenStreetMap; prefer these and copy their lat/lon)`);
+        for (const p of ps) lines.push(`- ${p.name} [${p.kind}] ${p.lat},${p.lon}`);
+      }
+    } catch { /* no places list */ }
   }
   return lines.join('\n');
 }

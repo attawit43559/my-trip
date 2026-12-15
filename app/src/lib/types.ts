@@ -7,6 +7,8 @@ export type ItineraryItem = {
   type: 'transport' | 'sight' | 'food' | 'rest' | 'hotel';
   note?: string;
   rain_alt?: string | null;
+  lat?: number | null;
+  lon?: number | null;
 };
 export type ItineraryDay = { date: string; theme: string; items: ItineraryItem[] };
 export type Itinerary = {

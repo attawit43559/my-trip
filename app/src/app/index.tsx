@@ -4,7 +4,8 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import { router, Stack, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { getApiKey } from '../lib/storage';
-import { planTurn } from '../lib/planner';
+import { parseOptions, planTurn, stripBlocks } from '../lib/planner';
+import OptionCards from '../lib/OptionCards';
 import { ChatMsg, emptyProfile, Itinerary, K, usePersisted } from '../lib/state';
 import { C } from '../lib/theme';
 import Markdown from '../lib/Markdown';
@@ -66,7 +67,10 @@ export default function Ideas() {
           <View key={i} style={[s.bubble, m.role === 'user' ? s.me : s.ai]}>
             {m.role === 'user'
               ? <Text style={s.meT}>{m.text}</Text>
-              : <Markdown text={m.text.replace(/```json[\s\S]*?```/g, '').trim()} />}
+              : <Markdown text={stripBlocks(m.text)} />}
+            {m.role === 'assistant' && i === chat.length - 1 && (
+              <OptionCards options={parseOptions(m.text)} disabled={!!stage} onPick={o => send(`เลือก ${o.title} (พักที่ ${o.base}) จัดแผนรายวันให้หน่อย`)} />
+            )}
             {m.role === 'assistant' && /```json/.test(m.text) && (
               <Pressable style={s.planBtn} onPress={() => router.push('/plan')}><Text style={s.planBtnT}>ดูแผนรายวันและแผนที่</Text></Pressable>
             )}
