@@ -1,0 +1,167 @@
+[
+ {
+  "name": "Sapporo",
+  "country": "JP",
+  "jma": "札幌",
+  "lat": 43.06,
+  "lon": 141.35
+ },
+ {
+  "name": "Hakodate",
+  "country": "JP",
+  "jma": "函館",
+  "lat": 41.77,
+  "lon": 140.73
+ },
+ {
+  "name": "Sendai",
+  "country": "JP",
+  "jma": "仙台",
+  "lat": 38.27,
+  "lon": 140.87
+ },
+ {
+  "name": "Tokyo",
+  "country": "JP",
+  "jma": "東京",
+  "lat": 35.68,
+  "lon": 139.69
+ },
+ {
+  "name": "Yokohama",
+  "country": "JP",
+  "jma": "横浜",
+  "lat": 35.44,
+  "lon": 139.64
+ },
+ {
+  "name": "Nagoya",
+  "country": "JP",
+  "jma": "名古屋",
+  "lat": 35.18,
+  "lon": 136.91
+ },
+ {
+  "name": "Kanazawa",
+  "country": "JP",
+  "jma": "金沢",
+  "lat": 36.56,
+  "lon": 136.66
+ },
+ {
+  "name": "Fukui",
+  "country": "JP",
+  "jma": "福井",
+  "lat": 36.06,
+  "lon": 136.22
+ },
+ {
+  "name": "Kyoto",
+  "country": "JP",
+  "jma": "京都",
+  "lat": 35.01,
+  "lon": 135.77
+ },
+ {
+  "name": "Osaka",
+  "country": "JP",
+  "jma": "大阪",
+  "lat": 34.69,
+  "lon": 135.5
+ },
+ {
+  "name": "Kobe",
+  "country": "JP",
+  "jma": "神戸",
+  "lat": 34.69,
+  "lon": 135.19
+ },
+ {
+  "name": "Nara",
+  "country": "JP",
+  "jma": "奈良",
+  "lat": 34.69,
+  "lon": 135.8
+ },
+ {
+  "name": "Hiroshima",
+  "country": "JP",
+  "jma": "広島",
+  "lat": 34.39,
+  "lon": 132.46
+ },
+ {
+  "name": "Fukuoka",
+  "country": "JP",
+  "jma": "福岡",
+  "lat": 33.59,
+  "lon": 130.4
+ },
+ {
+  "name": "Naha (Okinawa)",
+  "country": "JP",
+  "jma": "那覇",
+  "lat": 26.21,
+  "lon": 127.68
+ },
+ {
+  "name": "Seoul",
+  "country": "KR",
+  "lat": 37.57,
+  "lon": 126.98
+ },
+ {
+  "name": "Kunming",
+  "country": "CN",
+  "lat": 25.04,
+  "lon": 102.71
+ },
+ {
+  "name": "Taipei",
+  "country": "TW",
+  "lat": 25.03,
+  "lon": 121.57
+ },
+ {
+  "name": "Busan",
+  "country": "KR",
+  "lat": 35.18,
+  "lon": 129.08
+ },
+ {
+  "name": "Jeju",
+  "country": "KR",
+  "lat": 33.5,
+  "lon": 126.53
+ },
+ {
+  "name": "Zurich",
+  "country": "CH",
+  "lat": 47.37,
+  "lon": 8.54
+ },
+ {
+  "name": "Lucerne",
+  "country": "CH",
+  "lat": 47.05,
+  "lon": 8.31
+ },
+ {
+  "name": "Munich",
+  "country": "DE",
+  "lat": 48.14,
+  "lon": 11.58
+ },
+ {
+  "name": "Salzburg",
+  "country": "AT",
+  "lat": 47.8,
+  "lon": 13.04
+ },
+ {
+  "name": "Paris",
+  "country": "FR",
+  "lat": 48.86,
+  "lon": 2.35
+ }
+]
