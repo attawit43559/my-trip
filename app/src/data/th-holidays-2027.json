@@ -1,0 +1,11 @@
+{
+  "source": "Bank of Thailand 2570 bank holidays via https://www.wongnai.com/trips/thai-holidays-2570 (government list not yet confirmed by Cabinet as of 2026-12-15)",
+  "holidays": [
+    ["2027-01-01","New Year's Day"],["2027-02-22","Makha Bucha (substitute)"],["2027-04-06","Chakri Day"],
+    ["2027-04-13","Songkran"],["2027-04-14","Songkran"],["2027-04-15","Songkran"],
+    ["2027-05-03","Labour Day (substitute)"],["2027-05-04","Coronation Day"],["2027-05-20","Visakha Bucha"],
+    ["2027-06-03","Queen's Birthday"],["2027-07-19","Asanha Bucha (substitute)"],["2027-07-28","King's Birthday"],
+    ["2027-08-12","Mother's Day"],["2027-10-13","King Bhumibol Memorial Day"],["2027-10-25","Chulalongkorn Day (substitute)"],
+    ["2027-12-06","Father's Day (substitute)"],["2027-12-10","Constitution Day"],["2027-12-31","New Year's Eve"]
+  ]
+}
