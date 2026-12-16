@@ -1,6 +1,9 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { C } from '../lib/theme';
+import { startSync } from '../lib/sync';
+
+startSync();
 
 export default function RootLayout() {
   return (
@@ -15,6 +18,8 @@ export default function RootLayout() {
         <Stack.Screen name="trip/new" options={{ title: 'สร้างทริป' }} />
         <Stack.Screen name="trip/edit" options={{ title: 'แก้ไขทริป' }} />
         <Stack.Screen name="trip/item" options={{ title: 'รายการ' }} />
+        <Stack.Screen name="account" options={{ title: 'บัญชี' }} />
+        <Stack.Screen name="join" options={{ title: 'เข้าร่วมทริป' }} />
       </Stack>
     </>
   );

@@ -29,10 +29,38 @@ function load() {
   loading ??= loadJSON<Trip[]>(KEY, []).then(t => (trips = t));
   return loading;
 }
-function commit(next: Trip[]) {
+const localSubs = new Set<() => void>();
+/** Called after every edit made on this device (the sync module listens). */
+export function onLocalChange(f: () => void) { localSubs.add(f); return () => { localSubs.delete(f); }; }
+
+function commit(next: Trip[], local = true) {
   trips = next;
   saveJSON(KEY, next);
   subs.forEach(f => f(next));
+  if (local) localSubs.forEach(f => f());
+}
+
+// ids deleted on this device, so the next sync can delete them on the server too
+const DEL_KEY = 'trips:deleted';
+export const deletedIds = {
+  get: () => loadJSON<string[]>(DEL_KEY, []),
+  add: async (id: string) => saveJSON(DEL_KEY, [...new Set([...(await loadJSON<string[]>(DEL_KEY, [])), id])]),
+  clear: (ids: string[]) => loadJSON<string[]>(DEL_KEY, []).then(l => saveJSON(DEL_KEY, l.filter(x => !ids.includes(x)))),
+};
+
+export async function allTrips() { return load(); }
+
+/** Apply trips from the server: newer copy wins; server deletions remove local copies. */
+export async function applyRemote(remote: { trip: Trip; deleted: boolean }[]) {
+  const all = await load();
+  const byId = new Map(all.map(t => [t.id, t]));
+  let changed = false;
+  for (const r of remote) {
+    const mine = byId.get(r.trip.id);
+    if (r.deleted) { if (mine && mine.updatedAt <= r.trip.updatedAt) { byId.delete(r.trip.id); changed = true; } continue; }
+    if (!mine || mine.updatedAt < r.trip.updatedAt) { byId.set(r.trip.id, r.trip); changed = true; }
+  }
+  if (changed) commit([...byId.values()].sort((a, b) => b.createdAt - a.createdAt), false);
 }
 
 export function useTrips() {
@@ -92,6 +120,7 @@ export async function updateTrip(id: string, fn: (t: Trip) => Trip) {
 }
 export async function deleteTrip(id: string) {
   const all = await load();
+  await deletedIds.add(id);
   commit(all.filter(t => t.id !== id));
 }
 

@@ -26,6 +26,10 @@
       "expo-status-bar",
       "expo-secure-store"
     ],
-    "scheme": "mytrip"
+    "scheme": "mytrip",
+    "extra": {
+      "supabaseUrl": "",
+      "supabaseKey": ""
+    }
   }
 }

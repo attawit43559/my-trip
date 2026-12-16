@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { supabase } from '../../lib/supabase';
+import { createInvite, useSession } from '../../lib/sync';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { shiftItem, updateTrip, useTrip } from '../../lib/trips';
 import DayCard from '../../lib/DayCard';
@@ -13,15 +15,38 @@ export default function TripScreen() {
   const { ready, trip } = useTrip(id);
   const [tab, setTab] = useState<(typeof TABS)[number][0]>('plan');
   const [newPack, setNewPack] = useState('');
+  const { session } = useSession();
+  const [invite, setInvite] = useState<{ code?: string; err?: string; busy?: boolean } | null>(null);
   if (!ready) return null;
   if (!trip) return <View style={s.empty}><Text style={s.muted}>ไม่พบทริปนี้</Text></View>;
   const done = trip.packing.filter(p => p.done).length;
+  const name = trip.name;
+
+  async function invitePress() {
+    if (!session) { router.push('/account'); return; }
+    setInvite({ busy: true });
+    try {
+      const code = await createInvite(id);
+      setInvite({ code });
+      Share.share({ message: `ชวนเข้าทริป "${name}" ในแอป My Trip\nรหัสชวน: ${code}\nเปิดแอป > เข้าร่วมทริป > ใส่รหัสนี้ (ใช้ได้ 14 วัน)` }).catch(() => {});
+    } catch (e) { setInvite({ err: (e as Error).message }); }
+  }
 
   return (
     <View style={{ flex: 1 }}>
       <Stack.Screen options={{ title: trip.name, headerRight: () => (
-        <Pressable style={{ paddingRight: 14 }} onPress={() => router.push({ pathname: '/trip/edit', params: { id } })}><Text style={s.head}>แก้ไขทริป</Text></Pressable>) }} />
+        <View style={{ flexDirection: 'row', gap: 16, paddingRight: 14 }}>
+          {supabase && <Pressable onPress={invitePress}><Text style={s.head}>ชวนเพื่อน</Text></Pressable>}
+          <Pressable onPress={() => router.push({ pathname: '/trip/edit', params: { id } })}><Text style={s.head}>แก้ไข</Text></Pressable>
+        </View>) }} />
       <View style={s.top}>
+        {invite && (
+          <View style={s.invite}>
+            <Text style={s.item}>{invite.busy ? 'กำลังสร้างรหัสชวน…' : invite.err ? `สร้างรหัสไม่ได้: ${invite.err}` : `รหัสชวน: ${invite.code}`}</Text>
+            {!!invite.code && <Text style={s.muted}>ส่งรหัสนี้ให้เพื่อน เพื่อนเปิดแอป แล้วกด "เข้าร่วมทริป" (ใช้ได้ 14 วัน)</Text>}
+            <Pressable onPress={() => setInvite(null)}><Text style={s.head}>ปิด</Text></Pressable>
+          </View>
+        )}
         <Text style={s.muted}>{thaiDate(trip.start)} – {thaiDate(trip.end)} · {trip.days.length} วัน</Text>
         <View style={s.tabs}>
           {TABS.map(([k, label]) => (
@@ -88,6 +113,7 @@ const s = StyleSheet.create({
   head: { color: C.accent, fontSize: 15 },
   empty: { flex: 1, padding: 24, justifyContent: 'center' },
   top: { paddingHorizontal: 16, paddingTop: 4 },
+  invite: { backgroundColor: C.accentSoft, borderRadius: 12, padding: 12, marginBottom: 10, gap: 4 },
   tabs: { flexDirection: 'row', backgroundColor: C.line, borderRadius: 12, padding: 3, marginBottom: 6 },
   tab: { flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 10 },
   tabOn: { backgroundColor: C.card },
