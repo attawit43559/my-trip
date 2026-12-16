@@ -8,13 +8,25 @@ export class AiError extends Error {
   constructor(message: string, public status?: number) { super(message); }
 }
 
-export async function generate(apiKey: string, system: string, turns: Turn[], opts: { json?: boolean; timeoutMs?: number; search?: boolean } = {}) {
+// Learned during this app session so later calls skip what failed: the model that last answered,
+// and whether this key may use Google Search grounding (free keys get 429).
+let preferred: string | null = null;
+let searchBlocked = false;
+
+type Opts = { json?: boolean; timeoutMs?: number; search?: boolean; models?: string[] };
+
+export async function generate(apiKey: string, system: string, turns: Turn[], opts: Opts = {}) {
   let lastErr: AiError | null = null;
+  const base = opts.models ?? MODELS;
+  const order = preferred && base.includes(preferred) ? [preferred, ...base.filter(m => m !== preferred)] : base;
   // With search on, try Google Search grounding first (needs a billing-enabled key); without it, plain calls.
-  const attempts = MODELS.flatMap(m => (opts.search && !opts.json ? [{ model: m, search: true }, { model: m, search: false }] : [{ model: m, search: false }]));
-  for (const { model, search } of attempts) {
+  const useSearch = opts.search && !opts.json && !searchBlocked;
+  const attempts = order.flatMap(m => (useSearch ? [{ model: m, search: true }, { model: m, search: false }] : [{ model: m, search: false }]));
+  for (const [i, { model, search }] of attempts.entries()) {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 45000);
+    // the first try gets a short leash: an overloaded free model can hang for minutes
+    const limit = opts.timeoutMs ?? 45000;
+    const timer = setTimeout(() => ctrl.abort(), i === 0 && attempts.length > 1 ? Math.min(limit, 20000) : limit);
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: 'POST',
@@ -30,10 +42,12 @@ export async function generate(apiKey: string, system: string, turns: Turn[], op
       const j = await r.json();
       if (!r.ok) {
         lastErr = new AiError(j?.error?.message ?? `HTTP ${r.status}`, r.status);
+        if (search && (r.status === 429 || r.status === 403 || r.status === 400)) { searchBlocked = true; continue; }
         if (r.status === 400 || r.status === 401 || r.status === 403) throw lastErr; // bad key: don't try other models
         continue;
       }
       const text: string = (j.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('');
+      if (!opts.models) preferred = model;
       return { text, model, searched: search };
     } catch (e) {
       if (e instanceof AiError && e.status && e.status < 500 && e.status !== 429) throw e;

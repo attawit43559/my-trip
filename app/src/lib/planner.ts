@@ -31,7 +31,7 @@ function toTurns(history: ChatMsg[]): Turn[] {
 
 export async function extractIntent(apiKey: string, history: ChatMsg[]): Promise<Intent> {
   const convo = history.map(m => `${m.role}: ${m.text.replace(/```json[\s\S]*?```/g, '[itinerary]')}`).join('\n');
-  const { text } = await generate(apiKey, INTENT_SYSTEM, [{ role: 'user', text: `today: ${today()}\n\n${convo}` }], { json: true, timeoutMs: 30000 });
+  const { text } = await generate(apiKey, INTENT_SYSTEM, [{ role: 'user', text: `today: ${today()}\n\n${convo}` }], { json: true, timeoutMs: 30000, models: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'] });
   const j = JSON.parse(text);
   return { start: j.start ?? null, end: j.end ?? null, countries: j.countries ?? [], cities: (j.cities ?? []).filter((c: { lat?: number }) => typeof c.lat === 'number') };
 }
