@@ -1,118 +1,65 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ScrollViewInstance } from 'react-native';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { router, Stack, useFocusEffect } from 'expo-router';
-import { useCallback } from 'react';
-import { getApiKey } from '../lib/storage';
-import { parseOptions, planTurn, stripBlocks } from '../lib/planner';
-import OptionCards from '../lib/OptionCards';
-import { ChatMsg, emptyProfile, Itinerary, K, usePersisted } from '../lib/state';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router, Stack } from 'expo-router';
+import { Trip, tripStatus, useTrips } from '../lib/trips';
+import { thaiDate } from '../lib/dates';
 import { C } from '../lib/theme';
-import Markdown from '../lib/Markdown';
 
-const STARTERS = ['เมษายน อยากไปที่อากาศเย็น ๆ ไม่ไกลจากไทย เที่ยวกับลูกเล็ก', 'ปลายปีอยากไปญี่ปุ่น 6 วัน ไปโซนไหนดี', 'กรกฎาคม อยากไปยุโรป 9 วัน เน้นธรรมชาติ'];
+function daysUntil(iso: string) {
+  const today = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
+  return Math.round((+new Date(iso + 'T00:00:00Z') - +today) / 86400000);
+}
 
-export default function Ideas() {
-  const [chat, setChat] = usePersisted<ChatMsg[]>(K.chat, []);
-  const [profile] = usePersisted(K.profile, emptyProfile);
-  const [plan, setPlan] = usePersisted<Itinerary | null>(K.plan, null);
-  const [input, setInput] = useState('');
-  const [stage, setStage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [hasKey, setHasKey] = useState<boolean | null>(null);
-  const scroll = useRef<ScrollViewInstance>(null);
-
-  useFocusEffect(useCallback(() => { getApiKey().then(k => setHasKey(!!k)); }, []));
-  useEffect(() => { setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50); }, [chat.length, stage]);
-
-  async function send(text: string) {
-    const key = await getApiKey();
-    if (!key) { router.push('/settings'); return; }
-    const t = text.trim(); if (!t || stage) return;
-    const next: ChatMsg[] = [...chat, { role: 'user', text: t, at: Date.now() }];
-    setChat(next); setInput(''); setError(null);
-    try {
-      const res = await planTurn(key, profile, next, setStage);
-      setChat([...next, { role: 'assistant', text: res.text, at: Date.now() }]);
-      if (res.itinerary) setPlan(res.itinerary);
-    } catch (e) {
-      setError(`AI ตอบไม่ได้ตอนนี้: ${(e as Error).message}`);
-    } finally { setStage(null); }
-  }
-
+function TripRow({ t }: { t: Trip }) {
+  const st = tripStatus(t), n = daysUntil(t.start);
+  const items = t.days.reduce((a, d) => a + d.items.length, 0);
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
-      <Stack.Screen options={{ headerRight: () => (
-        <View style={{ flexDirection: 'row', gap: 16, paddingRight: 14 }}>
-          {chat.length > 0 && <Pressable onPress={() => { setChat([]); setPlan(null); }}><Text style={s.head}>เริ่มใหม่</Text></Pressable>}
-          <Pressable onPress={() => router.push('/settings')}><Text style={s.head}>ตั้งค่า</Text></Pressable>
-        </View>) }} />
-      <ScrollView ref={scroll} contentContainerStyle={s.list}>
-        {hasKey === false && (
-          <Pressable style={s.notice} onPress={() => router.push('/settings')}>
-            <Text style={s.noticeT}>ใส่ Gemini API key ของคุณก่อนเริ่ม (ฟรี) แตะที่นี่</Text>
-          </Pressable>
-        )}
-        {chat.length === 0 && (
-          <View>
-            <Text style={s.title}>อยากไปเที่ยวไหนดี</Text>
-            <Text style={s.sub}>บอกแค่ช่วงเวลา โซน และสไตล์ที่ชอบ แอปจะดูวันหยุด อากาศ และช่วงฤดูจริงให้ แล้วเสนอตัวเลือก</Text>
-            {(profile.travelers || profile.style) ? <Text style={s.profile}>ผู้เดินทาง: {profile.travelers} {profile.style ? `· ${profile.style}` : ''}</Text> : null}
-            {STARTERS.map(q => (
-              <Pressable key={q} style={s.starter} onPress={() => send(q)}><Text style={s.starterT}>{q}</Text></Pressable>
-            ))}
-          </View>
-        )}
-        {chat.map((m, i) => (
-          <View key={i} style={[s.bubble, m.role === 'user' ? s.me : s.ai]}>
-            {m.role === 'user'
-              ? <Text style={s.meT}>{m.text}</Text>
-              : <Markdown text={stripBlocks(m.text)} />}
-            {m.role === 'assistant' && i === chat.length - 1 && (
-              <OptionCards options={parseOptions(m.text)} disabled={!!stage} onPick={o => send(`เลือก ${o.title} (พักที่ ${o.base}) จัดแผนรายวันให้หน่อย`)} />
-            )}
-            {m.role === 'assistant' && /```json/.test(m.text) && (
-              <Pressable style={s.planBtn} onPress={() => router.push('/plan')}><Text style={s.planBtnT}>ดูแผนรายวันและแผนที่</Text></Pressable>
-            )}
-          </View>
-        ))}
-        {stage && <View style={s.stage}><ActivityIndicator color={C.accent} /><Text style={s.stageT}>{stage}</Text></View>}
-        {error && <Text style={s.err}>{error}</Text>}
-        {plan && chat.length > 0 && !stage && <Text style={s.hint}>พิมพ์แก้แผนได้เลย เช่น "ตัดวันที่ 2 ออก" หรือ "อยากพักแค่ที่เดียว"</Text>}
-      </ScrollView>
-      <View style={s.bar}>
-        <TextInput style={s.input} value={input} onChangeText={setInput} placeholder="เช่น 3-10 เมษา ไปญี่ปุ่นโซนไหนดี" multiline />
-        <Pressable style={[s.send, (!input.trim() || !!stage) && { opacity: 0.4 }]} disabled={!input.trim() || !!stage} onPress={() => send(input)}>
-          <Text style={s.sendT}>ถาม</Text>
-        </Pressable>
+    <Pressable style={s.trip} onPress={() => router.push(`/trip/${t.id}`)}>
+      <View style={{ flex: 1 }}>
+        <Text style={s.tripName}>{t.name}</Text>
+        <Text style={s.muted}>{thaiDate(t.start)} – {thaiDate(t.end)} · {t.days.length} วัน · {items} รายการ</Text>
       </View>
-    </KeyboardAvoidingView>
+      {st === 'now' && <Text style={[s.badge, s.badgeNow]}>กำลังเที่ยว</Text>}
+      {st === 'upcoming' && <Text style={s.badge}>อีก {n} วัน</Text>}
+    </Pressable>
+  );
+}
+
+export default function Home() {
+  const trips = useTrips();
+  const sorted = [...(trips ?? [])].sort((a, b) => a.start.localeCompare(b.start));
+  const active = sorted.filter(t => tripStatus(t) !== 'past');
+  const past = sorted.filter(t => tripStatus(t) === 'past').reverse();
+  return (
+    <ScrollView contentContainerStyle={s.wrap}>
+      <Stack.Screen options={{ headerRight: () => (
+        <Pressable style={{ paddingRight: 14 }} onPress={() => router.push('/settings')}><Text style={s.head}>ตั้งค่า</Text></Pressable>) }} />
+      <Pressable style={s.ai} onPress={() => router.push('/ideas')}>
+        <Text style={s.aiT}>✨ วางแผนทริปใหม่กับ AI</Text>
+        <Text style={s.aiSub}>บอกช่วงเวลา โซน และสไตล์ แอปดูวันหยุด อากาศ เทศกาล แล้วจัดแผนให้</Text>
+      </Pressable>
+      <Pressable style={s.manual} onPress={() => router.push('/trip/new')}><Text style={s.link}>+ สร้างทริปเอง</Text></Pressable>
+
+      {trips && trips.length === 0 && <Text style={[s.muted, { marginTop: 20 }]}>ยังไม่มีทริป ลองวางแผนกับ AI หรือสร้างทริปเองได้เลย</Text>}
+      {active.length > 0 && <Text style={s.section}>กำลังจะถึง</Text>}
+      {active.map(t => <TripRow key={t.id} t={t} />)}
+      {past.length > 0 && <Text style={s.section}>ทริปที่ผ่านมา</Text>}
+      {past.map(t => <TripRow key={t.id} t={t} />)}
+    </ScrollView>
   );
 }
 
 const s = StyleSheet.create({
+  wrap: { padding: 16, paddingBottom: 40 },
   head: { color: C.accent, fontSize: 15 },
-  list: { padding: 16, paddingBottom: 24 },
-  title: { fontSize: 26, fontWeight: '800', color: C.ink, marginTop: 8 },
-  sub: { fontSize: 15, color: C.muted, lineHeight: 22, marginTop: 8, marginBottom: 16 },
-  profile: { fontSize: 13, color: C.accent, marginBottom: 12 },
-  starter: { backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14, padding: 14, marginBottom: 8 },
-  starterT: { fontSize: 15, color: C.ink },
-  notice: { backgroundColor: C.accentSoft, borderRadius: 12, padding: 14, marginBottom: 16 },
-  noticeT: { color: C.accent, fontWeight: '600' },
-  bubble: { borderRadius: 16, padding: 14, marginBottom: 10, maxWidth: '92%' },
-  me: { backgroundColor: C.user, alignSelf: 'flex-end' },
-  ai: { backgroundColor: C.card, alignSelf: 'flex-start', borderWidth: 1, borderColor: C.line },
-  meT: { color: '#fff', fontSize: 15, lineHeight: 22 },
-  aiT: { color: C.ink, fontSize: 15, lineHeight: 23 },
-  planBtn: { marginTop: 12, backgroundColor: C.accent, borderRadius: 10, padding: 12, alignItems: 'center' },
-  planBtnT: { color: '#fff', fontWeight: '700' },
-  stage: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8 },
-  stageT: { color: C.muted },
-  err: { color: C.danger, marginTop: 8 },
-  hint: { color: C.muted, fontSize: 13, marginTop: 4 },
-  bar: { flexDirection: 'row', padding: 10, gap: 8, borderTopWidth: 1, borderColor: C.line, backgroundColor: C.bg, alignItems: 'flex-end' },
-  input: { flex: 1, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, maxHeight: 120, color: C.ink },
-  send: { backgroundColor: C.accent, borderRadius: 14, paddingHorizontal: 18, paddingVertical: 12 },
-  sendT: { color: '#fff', fontWeight: '700' },
+  ai: { backgroundColor: C.accent, borderRadius: 18, padding: 18 },
+  aiT: { color: '#fff', fontSize: 18, fontWeight: '800' },
+  aiSub: { color: '#DDEFEA', fontSize: 14, marginTop: 6, lineHeight: 20 },
+  manual: { padding: 14, alignItems: 'center' },
+  link: { color: C.accent, fontWeight: '600', fontSize: 15 },
+  section: { fontSize: 17, fontWeight: '800', color: C.ink, marginTop: 16, marginBottom: 8 },
+  trip: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14, padding: 14, marginBottom: 8 },
+  tripName: { fontSize: 16, fontWeight: '700', color: C.ink },
+  muted: { color: C.muted, fontSize: 13, marginTop: 3 },
+  badge: { backgroundColor: C.accentSoft, color: C.accent, fontWeight: '700', fontSize: 12, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20, overflow: 'hidden' },
+  badgeNow: { backgroundColor: C.accent, color: '#fff' },
 });

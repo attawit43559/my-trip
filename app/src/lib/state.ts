@@ -10,6 +10,6 @@ export function usePersisted<T>(key: string, initial: T) {
   return [value, set, ready] as const;
 }
 
-export const K = { chat: 'ideas:chat', profile: 'profile', plan: 'ideas:plan' };
+export const K = { chat: 'ideas:chat', profile: 'profile', plan: 'ideas:plan', savedPlan: 'ideas:savedPlan' };
 export const emptyProfile: Profile = { travelers: '', style: '' };
 export type { ChatMsg, Itinerary, Profile };
