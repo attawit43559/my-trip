@@ -78,3 +78,11 @@ create or replace function public.touch_trip() returns trigger
 language plpgsql as $$ begin new.updated_at := now(); return new; end $$;
 drop trigger if exists trips_touch on public.trips;
 create trigger trips_touch before insert or update on public.trips for each row execute function public.touch_trip();
+
+-- explicit access for signed-in users (needed when "automatically expose new tables" is off)
+grant usage on schema public to authenticated;
+grant select, insert, update on public.trips to authenticated;
+grant select, delete on public.trip_members to authenticated;
+grant select, insert on public.trip_invites to authenticated;
+grant execute on function public.join_trip(text) to authenticated;
+grant execute on function public.is_member(text) to authenticated;
