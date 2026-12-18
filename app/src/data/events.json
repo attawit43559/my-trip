@@ -1,0 +1,8 @@
+{
+  "note": "Curated events with dates checked on the organiser's or tourism board's page. Add rows as they are verified.",
+  "events": [
+    {"name": "Sapporo Snow Festival (Odori, Tsudome, Susukino)", "country": "JP", "city": "Sapporo", "lat": 43.06, "lon": 141.35, "start": "2027-02-04", "end": "2027-02-11", "kids": true, "source": "https://www.snowfes.com/news/948.html", "checked": "2026-12-15"},
+    {"name": "Otaru Snow Light Path", "country": "JP", "city": "Otaru", "lat": 43.20, "lon": 141.00, "start": "2027-02-06", "end": "2027-02-13", "kids": true, "source": "https://otaru.gr.jp/event/yukiakari2027", "checked": "2026-12-15"},
+    {"name": "Nakijin Cherry Blossom Festival (Nakijin Castle Ruins)", "country": "JP", "city": "Nakijin, Okinawa", "lat": 26.69, "lon": 127.93, "start": "2027-01-30", "end": "2027-02-07", "kids": true, "source": "https://visitokinawajapan.com/discover/events/nakijin-cherry-blossom-festival/", "checked": "2026-12-15"}
+  ]
+}
