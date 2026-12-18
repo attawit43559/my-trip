@@ -9,8 +9,8 @@ export default function Account() {
   const { session, ready } = useSession();
   const sync = useSyncStatus();
   const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
-  const [sent, setSent] = useState(false);
+  const [password, setPassword] = useState('');
+  const [mode, setMode] = useState<'in' | 'up'>('in');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -19,18 +19,25 @@ export default function Account() {
   );
   if (!ready) return <ActivityIndicator style={{ marginTop: 40 }} color={C.accent} />;
 
-  async function sendCode() {
-    setBusy(true); setErr(null);
-    const { error } = await supabase!.auth.signInWithOtp({ email: email.trim() });
-    setBusy(false);
-    if (error) setErr(error.message); else setSent(true);
+  function thai(msg: string) {
+    if (/Invalid login credentials/i.test(msg)) return 'อีเมลหรือรหัสผ่านไม่ถูกต้อง';
+    if (/already registered|already exists/i.test(msg)) return 'อีเมลนี้มีบัญชีแล้ว ลองกด "มีบัญชีแล้ว" เพื่อเข้าสู่ระบบ';
+    if (/Password should be|weak/i.test(msg)) return 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัว';
+    if (/Email not confirmed/i.test(msg)) return 'บัญชียังไม่ได้ยืนยันอีเมล (ผู้ดูแลต้องปิด Confirm email ใน Supabase)';
+    return msg;
   }
-  async function verify() {
+  async function submit() {
     setBusy(true); setErr(null);
-    const { error } = await supabase!.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'email' });
+    const creds = { email: email.trim(), password };
+    const { data, error } = mode === 'in'
+      ? await supabase!.auth.signInWithPassword(creds)
+      : await supabase!.auth.signUp(creds);
     setBusy(false);
-    if (error) setErr('รหัสไม่ถูกต้องหรือหมดอายุ ลองขอรหัสใหม่'); else router.back();
+    if (error) { setErr(thai(error.message)); return; }
+    if (mode === 'up' && !data.session) { setErr('สมัครแล้ว แต่ระบบต้องให้ยืนยันอีเมลก่อน (ผู้ดูแลต้องปิด Confirm email ใน Supabase)'); return; }
+    router.back();
   }
+  const ok = /\S+@\S+\.\S+/.test(email) && password.length >= 8 && !busy;
 
   if (session) return (
     <ScrollView contentContainerStyle={s.wrap}>
@@ -50,20 +57,21 @@ export default function Account() {
   return (
     <ScrollView contentContainerStyle={s.wrap} keyboardShouldPersistTaps="handled">
       <Text style={s.muted}>เข้าสู่ระบบเพื่อเก็บทริปไว้ในบัญชี ใช้ได้หลายเครื่อง และชวนเพื่อนมาดูหรือแก้ทริปด้วยกัน</Text>
+      <View style={s.tabs}>
+        {([['in', 'มีบัญชีแล้ว'], ['up', 'สมัครใหม่']] as const).map(([k, label]) => (
+          <Pressable key={k} style={[s.tab, mode === k && s.tabOn]} onPress={() => { setMode(k); setErr(null); }}>
+            <Text style={[s.tabT, mode === k && s.tabTOn]}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
       <Text style={s.label}>อีเมล</Text>
-      <TextInput style={s.input} value={email} onChangeText={setEmail} placeholder="you@example.com" autoCapitalize="none" keyboardType="email-address" autoComplete="email" editable={!sent} />
-      {!sent ? (
-        <Pressable style={[s.btn, (!/\S+@\S+\.\S+/.test(email) || busy) && { opacity: 0.4 }]} disabled={!/\S+@\S+\.\S+/.test(email) || busy} onPress={sendCode}>
-          <Text style={s.btnT}>ส่งรหัสเข้าอีเมล</Text>
-        </Pressable>
-      ) : (<>
-        <Text style={s.label}>รหัส 6 หลักจากอีเมล</Text>
-        <TextInput style={s.input} value={code} onChangeText={setCode} placeholder="123456" keyboardType="number-pad" maxLength={8} autoComplete="one-time-code" />
-        <Pressable style={[s.btn, (code.trim().length < 6 || busy) && { opacity: 0.4 }]} disabled={code.trim().length < 6 || busy} onPress={verify}>
-          <Text style={s.btnT}>เข้าสู่ระบบ</Text>
-        </Pressable>
-        <Pressable style={s.del} onPress={() => { setSent(false); setCode(''); }}><Text style={s.link}>เปลี่ยนอีเมล / ขอรหัสใหม่</Text></Pressable>
-      </>)}
+      <TextInput style={s.input} value={email} onChangeText={setEmail} placeholder="you@example.com" autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
+      <Text style={s.label}>รหัสผ่าน {mode === 'up' ? '(อย่างน้อย 8 ตัว)' : ''}</Text>
+      <TextInput style={s.input} value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none"
+        autoComplete={mode === 'up' ? 'new-password' : 'current-password'} onSubmitEditing={() => ok && submit()} />
+      <Pressable style={[s.btn, !ok && { opacity: 0.4 }]} disabled={!ok} onPress={submit}>
+        <Text style={s.btnT}>{mode === 'in' ? 'เข้าสู่ระบบ' : 'สมัครและเข้าสู่ระบบ'}</Text>
+      </Pressable>
       {busy && <ActivityIndicator color={C.accent} style={{ marginTop: 10 }} />}
       {err && <Text style={s.err}>{err}</Text>}
     </ScrollView>
@@ -83,6 +91,11 @@ const s = StyleSheet.create({
   btnAlt: { backgroundColor: C.accentSoft, borderRadius: 10, padding: 10, alignItems: 'center' },
   link: { color: C.accent, fontWeight: '600' },
   err: { color: C.danger, marginTop: 10 },
+  tabs: { flexDirection: 'row', backgroundColor: C.line, borderRadius: 12, padding: 3, marginBottom: 8 },
+  tab: { flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 10 },
+  tabOn: { backgroundColor: C.card },
+  tabT: { color: C.muted, fontWeight: '600' },
+  tabTOn: { color: C.ink },
   del: { padding: 14, alignItems: 'center', marginTop: 6 },
   delT: { color: C.danger, fontWeight: '600' },
 });
