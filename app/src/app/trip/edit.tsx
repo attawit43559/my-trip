@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { router, useLocalSearchParams } from 'expo-router';
 import DateField from '../../lib/DateField';
 import { deleteTrip, retime, Trip, updateTrip, useTrip } from '../../lib/trips';
-import { C } from '../../lib/theme';
+import { C, F } from '../../lib/theme';
 
 function Form({ trip }: { trip: Trip }) {
   const [name, setName] = useState(trip.name);
@@ -44,11 +44,11 @@ export default function EditTrip() {
 
 const s = StyleSheet.create({
   wrap: { padding: 16 },
-  label: { fontSize: 14, fontWeight: '700', color: C.ink, marginBottom: 6 },
-  input: { backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, fontSize: 16, color: C.ink, marginBottom: 14 },
+  label: { fontSize: 14, fontFamily: F.bold, color: C.ink, marginBottom: 6 },
+  input: { fontFamily: F.body, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, fontSize: 16, color: C.ink, marginBottom: 14 },
   warn: { color: C.danger, marginBottom: 10 },
-  btn: { backgroundColor: C.accent, borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 6 },
-  btnT: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  btn: { backgroundColor: C.accent, borderRadius: 26, padding: 14, alignItems: 'center', marginTop: 6 },
+  btnT: { color: '#fff', fontFamily: F.bold, fontSize: 16 },
   del: { padding: 14, alignItems: 'center', marginTop: 10 },
-  delT: { color: C.danger, fontWeight: '600' },
+  delT: { color: C.danger, fontFamily: F.medium },
 });

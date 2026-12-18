@@ -5,7 +5,7 @@ import { Expense, Trip, uid, updateTrip, useTrip } from '../../lib/trips';
 import { CURRENCIES, fmt, toTHB, useRates } from '../../lib/money';
 import { loadJSON, saveJSON } from '../../lib/storage';
 import { peopleOf } from '../../lib/Expenses';
-import { C } from '../../lib/theme';
+import { C, F } from '../../lib/theme';
 import { useEffect } from 'react';
 
 function Form({ trip, init }: { trip: Trip; init: Expense | null }) {
@@ -76,17 +76,17 @@ export default function ExpenseScreen() {
 
 const s = StyleSheet.create({
   wrap: { padding: 16, paddingBottom: 40 },
-  label: { fontSize: 14, fontWeight: '700', color: C.ink, marginBottom: 6, marginTop: 8 },
-  input: { backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, fontSize: 16, color: C.ink, marginBottom: 8 },
-  big: { fontSize: 28, fontWeight: '700' },
-  hint: { fontSize: 13, color: C.muted, marginBottom: 4 },
+  label: { fontSize: 14, fontFamily: F.bold, color: C.ink, marginBottom: 6, marginTop: 8 },
+  input: { fontFamily: F.body, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, fontSize: 16, color: C.ink, marginBottom: 8 },
+  big: { fontSize: 28, fontFamily: F.bold },
+  hint: { fontFamily: F.body, fontSize: 13, color: C.muted, marginBottom: 4 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 6 },
   chip: { borderWidth: 1, borderColor: C.line, backgroundColor: C.card, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7 },
   chipOn: { backgroundColor: C.accent, borderColor: C.accent },
   chipT: { color: C.ink },
-  chipTOn: { color: '#fff', fontWeight: '700' },
-  btn: { backgroundColor: C.accent, borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 14 },
-  btnT: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  chipTOn: { color: '#fff', fontFamily: F.bold },
+  btn: { backgroundColor: C.accent, borderRadius: 26, padding: 14, alignItems: 'center', marginTop: 14 },
+  btnT: { color: '#fff', fontFamily: F.bold, fontSize: 16 },
   del: { padding: 14, alignItems: 'center', marginTop: 6 },
-  delT: { color: C.danger, fontWeight: '600' },
+  delT: { color: C.danger, fontFamily: F.medium },
 });

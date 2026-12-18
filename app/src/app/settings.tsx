@@ -3,7 +3,7 @@ import { Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, Vi
 import { router } from 'expo-router';
 import { clearApiKey, getApiKey, setApiKey } from '../lib/storage';
 import { emptyProfile, K, usePersisted } from '../lib/state';
-import { C } from '../lib/theme';
+import { C, F } from '../lib/theme';
 
 export default function Settings() {
   const [key, setKey] = useState('');
@@ -46,13 +46,13 @@ export default function Settings() {
 
 const s = StyleSheet.create({
   wrap: { padding: 20 },
-  h: { fontSize: 15, fontWeight: '700', color: C.ink, marginBottom: 10 },
-  p: { fontSize: 14, color: C.muted, lineHeight: 21 },
-  link: { color: C.accent, fontSize: 14, marginVertical: 10 },
-  input: { backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, fontSize: 15, marginBottom: 10, color: C.ink },
-  btn: { backgroundColor: C.accent, borderRadius: 12, padding: 14, alignItems: 'center' },
-  btnT: { color: '#fff', fontWeight: '700', fontSize: 15 },
+  h: { fontSize: 15, fontFamily: F.bold, color: C.ink, marginBottom: 10 },
+  p: { fontFamily: F.body, fontSize: 14, color: C.muted, lineHeight: 21 },
+  link: { fontFamily: F.body, color: C.accent, fontSize: 14, marginVertical: 10 },
+  input: { fontFamily: F.body, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, fontSize: 15, marginBottom: 10, color: C.ink },
+  btn: { backgroundColor: C.accent, borderRadius: 26, padding: 14, alignItems: 'center' },
+  btnT: { color: '#fff', fontFamily: F.bold, fontSize: 15 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: C.card, borderRadius: 12, padding: 14, borderWidth: 1, borderColor: C.line },
-  ok: { color: C.accent, fontWeight: '600' },
+  ok: { color: C.accent, fontFamily: F.medium },
   danger: { color: C.danger },
 });

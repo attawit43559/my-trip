@@ -7,7 +7,7 @@ import { getApiKey } from '../lib/storage';
 import { parseOptions, planTurn, stripBlocks } from '../lib/planner';
 import OptionCards from '../lib/OptionCards';
 import { ChatMsg, emptyProfile, Itinerary, K, usePersisted } from '../lib/state';
-import { C } from '../lib/theme';
+import { C, F } from '../lib/theme';
 import Markdown from '../lib/Markdown';
 
 const STARTERS = ['เมษายน อยากไปที่อากาศเย็น ๆ ไม่ไกลจากไทย เที่ยวกับลูกเล็ก', 'ปลายปีอยากไปญี่ปุ่น 6 วัน ไปโซนไหนดี', 'กรกฎาคม อยากไปยุโรป 9 วัน เน้นธรรมชาติ'];
@@ -91,28 +91,28 @@ export default function Ideas() {
 }
 
 const s = StyleSheet.create({
-  head: { color: C.accent, fontSize: 15 },
+  head: { fontFamily: F.body, color: C.accent, fontSize: 15 },
   list: { padding: 16, paddingBottom: 24 },
-  title: { fontSize: 26, fontWeight: '800', color: C.ink, marginTop: 8 },
-  sub: { fontSize: 15, color: C.muted, lineHeight: 22, marginTop: 8, marginBottom: 16 },
-  profile: { fontSize: 13, color: C.accent, marginBottom: 12 },
+  title: { fontSize: 26, fontFamily: F.displayBold, color: C.ink, marginTop: 8 },
+  sub: { fontFamily: F.body, fontSize: 15, color: C.muted, lineHeight: 22, marginTop: 8, marginBottom: 16 },
+  profile: { fontFamily: F.body, fontSize: 13, color: C.accent, marginBottom: 12 },
   starter: { backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14, padding: 14, marginBottom: 8 },
-  starterT: { fontSize: 15, color: C.ink },
+  starterT: { fontFamily: F.body, fontSize: 15, color: C.ink },
   notice: { backgroundColor: C.accentSoft, borderRadius: 12, padding: 14, marginBottom: 16 },
-  noticeT: { color: C.accent, fontWeight: '600' },
+  noticeT: { color: C.accent, fontFamily: F.medium },
   bubble: { borderRadius: 16, padding: 14, marginBottom: 10, maxWidth: '92%' },
   me: { backgroundColor: C.user, alignSelf: 'flex-end' },
   ai: { backgroundColor: C.card, alignSelf: 'flex-start', borderWidth: 1, borderColor: C.line },
-  meT: { color: '#fff', fontSize: 15, lineHeight: 22 },
-  aiT: { color: C.ink, fontSize: 15, lineHeight: 23 },
+  meT: { fontFamily: F.body, color: '#fff', fontSize: 15, lineHeight: 22 },
+  aiT: { fontFamily: F.body, color: C.ink, fontSize: 15, lineHeight: 23 },
   planBtn: { marginTop: 12, backgroundColor: C.accent, borderRadius: 10, padding: 12, alignItems: 'center' },
-  planBtnT: { color: '#fff', fontWeight: '700' },
+  planBtnT: { color: '#fff', fontFamily: F.bold },
   stage: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8 },
   stageT: { color: C.muted },
   err: { color: C.danger, marginTop: 8 },
-  hint: { color: C.muted, fontSize: 13, marginTop: 4 },
+  hint: { fontFamily: F.body, color: C.muted, fontSize: 13, marginTop: 4 },
   bar: { flexDirection: 'row', padding: 10, gap: 8, borderTopWidth: 1, borderColor: C.line, backgroundColor: C.bg, alignItems: 'flex-end' },
-  input: { flex: 1, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, maxHeight: 120, color: C.ink },
+  input: { fontFamily: F.body, flex: 1, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, maxHeight: 120, color: C.ink },
   send: { backgroundColor: C.accent, borderRadius: 14, paddingHorizontal: 18, paddingVertical: 12 },
-  sendT: { color: '#fff', fontWeight: '700' },
+  sendT: { color: '#fff', fontFamily: F.bold },
 });

@@ -3,9 +3,9 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { moveItem, removeItem, setItem, updateTrip, useTrip } from '../../lib/trips';
 import { ItineraryItem } from '../../lib/types';
-import { ICON } from '../../lib/DayCard';
+import Icon from '../../lib/Icon';
 import { thaiDate } from '../../lib/dates';
-import { C } from '../../lib/theme';
+import { C, CAT, F } from '../../lib/theme';
 
 const TYPES: [ItineraryItem['type'], string][] = [['sight', 'เที่ยว'], ['food', 'กิน'], ['transport', 'เดินทาง'], ['hotel', 'ที่พัก'], ['rest', 'พัก']];
 
@@ -39,8 +39,9 @@ function Editor({ id, day, idx, init, dates }: { id: string; day: number; idx: n
       <Text style={s.label}>ประเภท</Text>
       <View style={s.chips}>
         {TYPES.map(([k, label]) => (
-          <Pressable key={k} style={[s.chip, it.type === k && s.chipOn]} onPress={() => setIt({ ...it, type: k })}>
-            <Text style={[s.chipT, it.type === k && s.chipTOn]}>{ICON[k]} {label}</Text>
+          <Pressable key={k} style={[s.chip, s.typeChip, it.type === k && { backgroundColor: CAT[k].c, borderColor: CAT[k].c }]} onPress={() => setIt({ ...it, type: k })}>
+            <Icon name={k} size={18} color={it.type === k ? '#fff' : CAT[k].c} />
+            <Text style={[s.chipT, it.type === k && s.chipTOn]}>{label}</Text>
           </Pressable>
         ))}
       </View>
@@ -86,15 +87,16 @@ export default function ItemScreen() {
 
 const s = StyleSheet.create({
   wrap: { padding: 16, paddingBottom: 40 },
-  label: { fontSize: 14, fontWeight: '700', color: C.ink, marginBottom: 6, marginTop: 4 },
-  input: { backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, fontSize: 15, color: C.ink, marginBottom: 12 },
+  label: { fontSize: 14, fontFamily: F.bold, color: C.ink, marginBottom: 6, marginTop: 4 },
+  input: { fontFamily: F.body, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, fontSize: 15, color: C.ink, marginBottom: 12 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
   chip: { borderWidth: 1, borderColor: C.line, backgroundColor: C.card, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7 },
+  typeChip: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   chipOn: { backgroundColor: C.accent, borderColor: C.accent },
   chipT: { color: C.ink },
-  chipTOn: { color: '#fff', fontWeight: '700' },
-  btn: { backgroundColor: C.accent, borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 6 },
-  btnT: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  chipTOn: { color: '#fff', fontFamily: F.bold },
+  btn: { backgroundColor: C.accent, borderRadius: 26, padding: 14, alignItems: 'center', marginTop: 6 },
+  btnT: { color: '#fff', fontFamily: F.bold, fontSize: 16 },
   del: { padding: 14, alignItems: 'center', marginTop: 6 },
-  delT: { color: C.danger, fontWeight: '600' },
+  delT: { color: C.danger, fontFamily: F.medium },
 });

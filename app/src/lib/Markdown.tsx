@@ -1,7 +1,7 @@
 // Minimal markdown for chat answers: headings, bullets, numbered items, **bold**. Enough for AI replies on mobile.
 import { Fragment } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { C } from './theme';
+import { C, F } from './theme';
 
 function inline(s: string, key: string) {
   const parts = s.split(/(\*\*[^*]+\*\*)/g);
@@ -37,11 +37,11 @@ export default function Markdown({ text }: { text: string }) {
 }
 
 const st = StyleSheet.create({
-  t: { color: C.ink, fontSize: 15, lineHeight: 23, flexShrink: 1 },
-  b: { fontWeight: '700' },
-  h: { color: C.ink, fontSize: 16, fontWeight: '800', marginTop: 6, marginBottom: 2 },
+  t: { fontFamily: F.body, color: C.ink, fontSize: 15, lineHeight: 23, flexShrink: 1 },
+  b: { fontFamily: F.bold },
+  h: { color: C.ink, fontSize: 16, fontFamily: F.displayBold, marginTop: 6, marginBottom: 2 },
   row: { flexDirection: 'row', gap: 6, marginVertical: 1 },
-  dot: { color: C.accent, fontSize: 15, lineHeight: 23 },
-  num: { color: C.accent, fontSize: 15, lineHeight: 23, fontWeight: '700' },
+  dot: { fontFamily: F.body, color: C.accent, fontSize: 15, lineHeight: 23 },
+  num: { color: C.accent, fontSize: 15, lineHeight: 23, fontFamily: F.bold },
   hr: { height: 1, backgroundColor: C.line, marginVertical: 8 },
 });

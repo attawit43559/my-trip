@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Itinerary, K, usePersisted } from '../../lib/state';
-import { C } from '../../lib/theme';
+import { C, F } from '../../lib/theme';
 import { thaiDate } from '../../lib/dates';
 import DayCard from '../../lib/DayCard';
 import { createFromItinerary, useTrips } from '../../lib/trips';
@@ -32,7 +32,7 @@ export default function Plan() {
         {plan.stays?.length > 0 && (
           <View style={s.card}>
             <Text style={s.h}>ที่พัก {plan.stays.length} แห่ง</Text>
-            {plan.stays.map(st => <Text key={st.name} style={s.item}>🏨 {st.name} · {st.area} · {st.nights.length} คืน</Text>)}
+            {plan.stays.map(st => <Text key={st.name} style={s.item}>{st.name} · {st.area} · {st.nights.length} คืน</Text>)}
           </View>
         )}
         {plan.days.map((d, i) => <DayCard key={d.date} day={d} n={i + 1} />)}
@@ -49,13 +49,13 @@ export default function Plan() {
 const s = StyleSheet.create({
   wrap: { padding: 16, paddingBottom: 24 },
   empty: { flex: 1, padding: 24, justifyContent: 'center' },
-  title: { fontSize: 22, fontWeight: '800', color: C.ink },
-  muted: { color: C.muted, fontSize: 14, marginBottom: 12 },
+  title: { fontSize: 22, fontFamily: F.displayBold, color: C.ink },
+  muted: { fontFamily: F.body, color: C.muted, fontSize: 14, marginBottom: 12 },
   card: { backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 14, marginBottom: 12 },
-  h: { fontSize: 15, fontWeight: '700', color: C.ink },
-  item: { fontSize: 15, color: C.ink, marginTop: 4 },
+  h: { fontSize: 15, fontFamily: F.bold, color: C.ink },
+  item: { fontFamily: F.body, fontSize: 15, color: C.ink, marginTop: 4 },
   bar: { padding: 12, borderTopWidth: 1, borderColor: C.line, backgroundColor: C.bg },
-  btn: { backgroundColor: C.accent, borderRadius: 12, padding: 14, alignItems: 'center' },
+  btn: { backgroundColor: C.accent, borderRadius: 26, padding: 14, alignItems: 'center' },
   btnAlt: { backgroundColor: C.accentSoft },
-  btnT: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  btnT: { color: '#fff', fontFamily: F.bold, fontSize: 16 },
 });

@@ -1,6 +1,6 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Option } from './planner';
-import { C } from './theme';
+import { C, F } from './theme';
 
 export default function OptionCards({ options, onPick, disabled }: { options: Option[]; onPick: (o: Option) => void; disabled?: boolean }) {
   if (!options.length) return null;
@@ -27,12 +27,12 @@ const s = StyleSheet.create({
   row: { gap: 10, paddingVertical: 4, paddingRight: 16 },
   card: { width: 260, backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 14 },
   main: { borderColor: C.accent, borderWidth: 2 },
-  tag: { fontSize: 12, color: C.accent, fontWeight: '700', marginBottom: 4 },
-  title: { fontSize: 17, fontWeight: '800', color: C.ink },
-  base: { fontSize: 13, color: C.muted, marginTop: 2 },
-  weather: { fontSize: 13, color: C.ink, marginTop: 8, backgroundColor: C.accentSoft, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
-  why: { fontSize: 14, color: C.ink, lineHeight: 20, marginTop: 8 },
-  trade: { fontSize: 13, color: C.muted, lineHeight: 19, marginTop: 6 },
-  btn: { marginTop: 12, backgroundColor: C.accent, borderRadius: 10, padding: 10, alignItems: 'center' },
-  btnT: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  tag: { fontSize: 12, color: C.accent, fontFamily: F.bold, marginBottom: 4 },
+  title: { fontSize: 17, fontFamily: F.displayBold, color: C.ink },
+  base: { fontFamily: F.body, fontSize: 13, color: C.muted, marginTop: 2 },
+  weather: { fontFamily: F.body, fontSize: 13, color: C.ink, marginTop: 8, backgroundColor: C.accentSoft, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
+  why: { fontFamily: F.body, fontSize: 14, color: C.ink, lineHeight: 20, marginTop: 8 },
+  trade: { fontFamily: F.body, fontSize: 13, color: C.muted, lineHeight: 19, marginTop: 6 },
+  btn: { marginTop: 12, backgroundColor: C.accent, borderRadius: 26, padding: 10, alignItems: 'center' },
+  btnT: { color: '#fff', fontFamily: F.bold, fontSize: 14 },
 });

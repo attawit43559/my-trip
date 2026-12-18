@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native
 import { router } from 'expo-router';
 import DateField, { addDays } from '../../lib/DateField';
 import { createTrip } from '../../lib/trips';
-import { C } from '../../lib/theme';
+import { C, F } from '../../lib/theme';
 
 export default function NewTrip() {
   const first = addDays(new Date().toISOString().slice(0, 10), 30);
@@ -29,9 +29,9 @@ export default function NewTrip() {
 
 const s = StyleSheet.create({
   wrap: { padding: 16 },
-  label: { fontSize: 14, fontWeight: '700', color: C.ink, marginBottom: 6 },
-  input: { backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, fontSize: 16, color: C.ink, marginBottom: 14 },
+  label: { fontSize: 14, fontFamily: F.bold, color: C.ink, marginBottom: 6 },
+  input: { fontFamily: F.body, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, fontSize: 16, color: C.ink, marginBottom: 14 },
   err: { color: C.danger, marginBottom: 10 },
-  btn: { backgroundColor: C.accent, borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 6 },
-  btnT: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  btn: { backgroundColor: C.accent, borderRadius: 26, padding: 14, alignItems: 'center', marginTop: 6 },
+  btnT: { color: '#fff', fontFamily: F.bold, fontSize: 16 },
 });

@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { router } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { syncNow, useSession, useSyncStatus } from '../lib/sync';
-import { C } from '../lib/theme';
+import { C, F } from '../lib/theme';
 
 export default function Account() {
   const { session, ready } = useSession();
@@ -80,22 +80,22 @@ export default function Account() {
 
 const s = StyleSheet.create({
   wrap: { padding: 16 },
-  label: { fontSize: 14, fontWeight: '700', color: C.ink, marginBottom: 6, marginTop: 6 },
-  big: { fontSize: 18, fontWeight: '700', color: C.ink, marginBottom: 12 },
-  muted: { color: C.muted, fontSize: 14, lineHeight: 21, marginBottom: 12 },
-  input: { backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, fontSize: 16, color: C.ink, marginBottom: 12 },
+  label: { fontSize: 14, fontFamily: F.bold, color: C.ink, marginBottom: 6, marginTop: 6 },
+  big: { fontSize: 18, fontFamily: F.bold, color: C.ink, marginBottom: 12 },
+  muted: { fontFamily: F.body, color: C.muted, fontSize: 14, lineHeight: 21, marginBottom: 12 },
+  input: { fontFamily: F.body, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, fontSize: 16, color: C.ink, marginBottom: 12 },
   card: { backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 14, marginBottom: 12, gap: 10 },
-  item: { fontSize: 15, color: C.ink },
-  btn: { backgroundColor: C.accent, borderRadius: 12, padding: 14, alignItems: 'center' },
-  btnT: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  item: { fontFamily: F.body, fontSize: 15, color: C.ink },
+  btn: { backgroundColor: C.accent, borderRadius: 26, padding: 14, alignItems: 'center' },
+  btnT: { color: '#fff', fontFamily: F.bold, fontSize: 16 },
   btnAlt: { backgroundColor: C.accentSoft, borderRadius: 10, padding: 10, alignItems: 'center' },
-  link: { color: C.accent, fontWeight: '600' },
+  link: { color: C.accent, fontFamily: F.medium },
   err: { color: C.danger, marginTop: 10 },
   tabs: { flexDirection: 'row', backgroundColor: C.line, borderRadius: 12, padding: 3, marginBottom: 8 },
   tab: { flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 10 },
   tabOn: { backgroundColor: C.card },
-  tabT: { color: C.muted, fontWeight: '600' },
+  tabT: { color: C.muted, fontFamily: F.medium },
   tabTOn: { color: C.ink },
   del: { padding: 14, alignItems: 'center', marginTop: 6 },
-  delT: { color: C.danger, fontWeight: '600' },
+  delT: { color: C.danger, fontFamily: F.medium },
 });

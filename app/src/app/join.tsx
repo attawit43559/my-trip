@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { joinTrip, useSession } from '../lib/sync';
-import { C } from '../lib/theme';
+import { C, F } from '../lib/theme';
 
 export default function Join() {
   const p = useLocalSearchParams<{ code?: string }>();
@@ -32,9 +32,9 @@ export default function Join() {
 
 const s = StyleSheet.create({
   wrap: { padding: 16 },
-  muted: { color: C.muted, fontSize: 14, lineHeight: 21, marginBottom: 12 },
-  input: { backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 14, fontSize: 22, letterSpacing: 4, textAlign: 'center', color: C.ink, marginBottom: 12 },
-  btn: { backgroundColor: C.accent, borderRadius: 12, padding: 14, alignItems: 'center' },
-  btnT: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  muted: { fontFamily: F.body, color: C.muted, fontSize: 14, lineHeight: 21, marginBottom: 12 },
+  input: { fontFamily: F.body, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 14, fontSize: 22, letterSpacing: 4, textAlign: 'center', color: C.ink, marginBottom: 12 },
+  btn: { backgroundColor: C.accent, borderRadius: 26, padding: 14, alignItems: 'center' },
+  btnT: { color: '#fff', fontFamily: F.bold, fontSize: 16 },
   err: { color: C.danger, marginTop: 10 },
 });
