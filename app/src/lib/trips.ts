@@ -5,6 +5,7 @@ import { loadJSON, saveJSON } from './storage';
 import { Itinerary, ItineraryDay, ItineraryItem } from './types';
 
 export type PackItem = { text: string; done: boolean };
+export type Expense = { id: string; title: string; amount: number; cur: string; by: string; split: string[] | null; at: number };
 export type Trip = {
   id: string;
   name: string;
@@ -14,6 +15,8 @@ export type Trip = {
   days: ItineraryDay[];
   packing: PackItem[];
   notes: string;
+  people?: string[];
+  expenses?: Expense[];
   source: 'ai' | 'manual';
   createdAt: number;
   updatedAt: number;
@@ -77,7 +80,7 @@ export function useTrip(id: string | undefined) {
   return { ready: list !== null, trip: list?.find(t => t.id === id) ?? null };
 }
 
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 export function datesBetween(start: string, end: string): string[] {
   const out: string[] = [];

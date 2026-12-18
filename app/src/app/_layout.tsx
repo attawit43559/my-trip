@@ -18,6 +18,7 @@ export default function RootLayout() {
         <Stack.Screen name="trip/new" options={{ title: 'สร้างทริป' }} />
         <Stack.Screen name="trip/edit" options={{ title: 'แก้ไขทริป' }} />
         <Stack.Screen name="trip/item" options={{ title: 'รายการ' }} />
+        <Stack.Screen name="trip/expense" options={{ title: 'ค่าใช้จ่าย' }} />
         <Stack.Screen name="account" options={{ title: 'บัญชี' }} />
         <Stack.Screen name="join" options={{ title: 'เข้าร่วมทริป' }} />
       </Stack>

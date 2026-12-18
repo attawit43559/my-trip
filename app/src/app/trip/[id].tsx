@@ -5,10 +5,11 @@ import { createInvite, useSession } from '../../lib/sync';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { shiftItem, updateTrip, useTrip } from '../../lib/trips';
 import DayCard from '../../lib/DayCard';
+import Expenses from '../../lib/Expenses';
 import { thaiDate } from '../../lib/dates';
 import { C } from '../../lib/theme';
 
-const TABS = [['plan', 'แผนรายวัน'], ['pack', 'เตรียมของ'], ['notes', 'โน้ต']] as const;
+const TABS = [['plan', 'แผน'], ['money', 'ค่าใช้จ่าย'], ['pack', 'เตรียมของ'], ['notes', 'โน้ต']] as const;
 
 export default function TripScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -91,6 +92,8 @@ export default function TripScreen() {
             </View>
           </View>
         )}
+
+        {tab === 'money' && <Expenses trip={trip} />}
 
         {tab === 'notes' && <Notes id={id} initial={trip.notes} />}
       </ScrollView>
