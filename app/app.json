@@ -28,8 +28,8 @@
     ],
     "scheme": "mytrip",
     "extra": {
-      "supabaseUrl": "",
-      "supabaseKey": ""
+      "supabaseUrl": "https://emgxoxjehlvajvpirger.supabase.co",
+      "supabaseKey": "sb_publishable_hX0qAfCzsDCL5vYydgIE_g_e_lr24f7"
     }
   }
 }
