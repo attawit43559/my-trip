@@ -57,11 +57,11 @@ alter table public.trip_members enable row level security;
 alter table public.trip_invites enable row level security;
 
 drop policy if exists "members read trips" on public.trips;
-create policy "members read trips" on public.trips for select using (public.is_member(id));
+create policy "members read trips" on public.trips for select using (owner_id = auth.uid() or public.is_member(id));
 drop policy if exists "users create own trips" on public.trips;
 create policy "users create own trips" on public.trips for insert with check (owner_id = auth.uid());
 drop policy if exists "members update trips" on public.trips;
-create policy "members update trips" on public.trips for update using (public.is_member(id));
+create policy "members update trips" on public.trips for update using (owner_id = auth.uid() or public.is_member(id));
 
 drop policy if exists "members see members" on public.trip_members;
 create policy "members see members" on public.trip_members for select using (public.is_member(trip_id));
