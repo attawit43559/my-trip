@@ -9,7 +9,7 @@ import { daysUntil, thaiMonthYear, thaiRange, todayISO } from '../lib/dates';
 import { C, F } from '../lib/theme';
 import { supabase } from '../lib/supabase';
 import { useSession, useSyncStatus } from '../lib/sync';
-import { HeroArt, MarkArt } from '../lib/LineArt';
+import { HeroArt, MarkArt, tripArtText } from '../lib/LineArt';
 import Glass from '../lib/Glass';
 import Icon from '../lib/Icon';
 
@@ -30,7 +30,7 @@ function NextTrip({ t }: { t: Trip }) {
   return (
     <Pressable onPress={() => open(t)} accessibilityRole="button" accessibilityLabel={`เปิดทริป ${t.name}`}>
       <View style={s.art}>
-        <HeroArt text={t.name} height={200} />
+        <HeroArt text={tripArtText(t)} height={172} />
         <Glass style={s.chip}><Text style={s.chipT}>{chipText(t)}</Text></Glass>
         <Glass style={s.arrow}><Icon name="arrowUpRight" size={18} /></Glass>
       </View>
@@ -44,7 +44,7 @@ function PastCard({ t }: { t: Trip }) {
   return (
     <Pressable style={{ width: 140, gap: 10 }} onPress={() => open(t)}>
       <View style={s.pastBox}>
-        <MarkArt text={t.name} />
+        <MarkArt text={tripArtText(t)} />
         <Text style={s.badge}>{t.days.length} วัน</Text>
       </View>
       <View>
@@ -58,7 +58,7 @@ function PastCard({ t }: { t: Trip }) {
 function PastRow({ t }: { t: Trip }) {
   return (
     <Pressable style={s.row} onPress={() => open(t)}>
-      <View style={s.rowArt}><MarkArt text={t.name} size={30} /></View>
+      <View style={s.rowArt}><MarkArt text={tripArtText(t)} size={20} /></View>
       <View style={{ flex: 1 }}>
         <Text style={s.pastName} numberOfLines={1}>{t.name}</Text>
         <Text style={s.small}>{thaiRange(t.start, t.end)} · {t.days.length} วัน</Text>
