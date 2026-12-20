@@ -4,8 +4,11 @@
 // POST { from: 'YYYY-MM-DD', to: 'YYYY-MM-DD', countries: ['TH','JP'], cities: [{ name, country, lat, lon }] }
 //
 // Holidays and events come from tables loaded by facts-seed.sql. Climate normals are read from
-// climate_monthly; a city seen for the first time is fetched from NASA POWER (free, allowed for
-// commercial use), averaged per month over 2015-2024 and stored, so later requests are instant.
+// climate_monthly; a place seen for the first time is fetched from NASA POWER (free, CC BY 4.0, commercial
+// use allowed), averaged per month over 2015-2024, corrected for altitude and stored, so later requests are instant.
+// NASA's grid is about 50 km wide, so its ground height can be far from the town's (Interlaken: grid 1,854 m,
+// town 566 m, 8 °C too cold). Temperatures are shifted by 6.5 °C per 1,000 m between the two heights,
+// with the town's height from Open Topo Data (Mapzen DEM).
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
@@ -17,13 +20,14 @@ const CORS = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 const YEARS = [2015, 2024];
-const CLIMATE_SOURCE = 'NASA POWER (MERRA-2), https://power.larc.nasa.gov';
+const CLIMATE_SOURCE = 'NASA POWER (MERRA-2), altitude-corrected, https://power.larc.nasa.gov';
+const LAPSE = 0.0065; // deg C per metre
 
 type City = { name: string; country: string; lat: number; lon: number };
-type Month = { month: number; tmin: number; tmax: number; rainy_pct: number };
+type Month = { month: number; tmin: number; tmax: number; rainy_pct: number; rain_mm: number };
 
 const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
-const cellOf = (lat: number, lon: number) => `${Math.floor(lat * 2) / 2},${Math.floor(lon * 2) / 2}`;
+const cellOf = (lat: number, lon: number) => `${(Math.round(lat * 10) / 10).toFixed(1)},${(Math.round(lon * 10) / 10).toFixed(1)}`; // ~10 km
 
 async function holidays(countries: string[], from: string, to: string) {
   const [{ data: rows, error }, { data: cov, error: e2 }] = await Promise.all([
@@ -45,38 +49,59 @@ async function holidays(countries: string[], from: string, to: string) {
   return out;
 }
 
-async function fetchClimate(lat: number, lon: number): Promise<Month[]> {
+async function siteElevation(lat: number, lon: number): Promise<number | null> {
+  try {
+    const r = await fetch(`https://api.opentopodata.org/v1/mapzen?locations=${lat.toFixed(4)},${lon.toFixed(4)}`, { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return null;
+    const e = (await r.json()).results?.[0]?.elevation;
+    return Number.isFinite(e) ? Math.max(0, e) : null; // sea level for coast points that land in water
+  } catch { return null; }
+}
+
+export async function fetchClimate(lat: number, lon: number): Promise<{ months: Month[]; elev: number | null; grid_elev: number | null }> {
   const url = `https://power.larc.nasa.gov/api/temporal/daily/point?parameters=T2M_MAX,T2M_MIN,PRECTOTCORR&community=RE` +
     `&latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&start=${YEARS[0]}0101&end=${YEARS[1]}1231&format=JSON`;
-  const r = await fetch(url, { signal: AbortSignal.timeout(25000) });
+  const [r, elev] = await Promise.all([fetch(url, { signal: AbortSignal.timeout(25000) }), siteElevation(lat, lon)]);
   if (!r.ok) throw new Error(`NASA POWER ${r.status}`);
-  const p = (await r.json()).properties.parameter as Record<'T2M_MAX' | 'T2M_MIN' | 'PRECTOTCORR', Record<string, number>>;
-  const acc = Array.from({ length: 12 }, () => ({ min: 0, max: 0, rain: 0, n: 0 }));
+  const j = await r.json();
+  const p = j.properties.parameter as Record<'T2M_MAX' | 'T2M_MIN' | 'PRECTOTCORR', Record<string, number>>;
+  const grid = j.geometry?.coordinates?.[2];
+  const gridElev = Number.isFinite(grid) ? (grid as number) : null;
+  const shift = elev != null && gridElev != null ? LAPSE * (gridElev - elev) : 0;
+  const acc = Array.from({ length: 12 }, () => ({ min: 0, max: 0, rain: 0, mm: 0, n: 0 }));
   for (const [day, tmax] of Object.entries(p.T2M_MAX)) {
     const tmin = p.T2M_MIN[day], pr = p.PRECTOTCORR[day];
     if (tmax <= -999 || tmin <= -999 || pr <= -999) continue; // fill values
     const a = acc[+day.slice(4, 6) - 1];
-    a.min += tmin; a.max += tmax; a.rain += pr >= 1 ? 1 : 0; a.n++;
+    a.min += tmin; a.max += tmax; a.rain += pr >= 1 ? 1 : 0; a.mm += pr; a.n++;
   }
   if (acc.some(a => a.n < 100)) throw new Error('NASA POWER: too few days');
-  return acc.map((a, i) => ({ month: i + 1, tmin: +(a.min / a.n).toFixed(1), tmax: +(a.max / a.n).toFixed(1), rainy_pct: Math.round((100 * a.rain) / a.n) }));
+  const months = acc.map((a, i) => ({
+    month: i + 1,
+    tmin: +(a.min / a.n + shift).toFixed(1),
+    tmax: +(a.max / a.n + shift).toFixed(1),
+    rainy_pct: Math.round((100 * a.rain) / a.n),
+    rain_mm: Math.round((a.mm / a.n) * new Date(Date.UTC(2023, i + 1, 0)).getUTCDate()), // per month
+  }));
+  return { months, elev, grid_elev: gridElev };
 }
 
 async function climate(cities: City[]) {
   const cells = [...new Set(cities.map(c => cellOf(c.lat, c.lon)))];
-  const { data, error } = await db.from('climate_monthly').select('cell, month, tmin, tmax, rainy_pct').in('cell', cells);
+  const { data, error } = await db.from('climate_monthly').select('cell, month, tmin, tmax, rainy_pct, rain_mm').in('cell', cells);
   if (error) throw error;
   const have = new Map<string, Month[]>();
-  for (const r of data ?? []) have.set(r.cell, [...(have.get(r.cell) ?? []), { month: r.month, tmin: r.tmin, tmax: r.tmax, rainy_pct: r.rainy_pct }]);
+  for (const r of data ?? []) have.set(r.cell, [...(have.get(r.cell) ?? []), { month: r.month, tmin: r.tmin, tmax: r.tmax, rainy_pct: r.rainy_pct, rain_mm: r.rain_mm }]);
   return Promise.all(cities.map(async c => {
     const cell = cellOf(c.lat, c.lon);
     try {
       let months = have.get(cell);
       if (!months || months.length < 12) {
-        months = await fetchClimate(c.lat, c.lon);
+        const got = await fetchClimate(c.lat, c.lon);
+        months = got.months;
         have.set(cell, months);
         const years = `${YEARS[0]}-${YEARS[1]}`;
-        await db.from('climate_monthly').upsert(months.map(m => ({ cell, ...m, years, source: CLIMATE_SOURCE })));
+        await db.from('climate_monthly').upsert(months.map(m => ({ cell, ...m, years, elev: got.elev, grid_elev: got.grid_elev, source: CLIMATE_SOURCE })));
       }
       return { name: c.name, country: c.country, months: months.sort((a, b) => a.month - b.month), years: `${YEARS[0]}-${YEARS[1]}`, source: CLIMATE_SOURCE };
     } catch (e) {

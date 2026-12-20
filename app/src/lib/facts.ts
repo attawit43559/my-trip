@@ -50,7 +50,7 @@ async function sakura(): Promise<Record<string, { normal: string | null; recent:
   });
 }
 
-type Month = { month: number; tmin: number; tmax: number; rainy_pct: number };
+type Month = { month: number; tmin: number; tmax: number; rainy_pct: number; rain_mm: number };
 type ServerFacts = {
   holidays: Record<string, { covered: boolean; notes: string[]; list: { date: string; name: string; name_local: string | null; source: string }[] }>;
   climate: ({ name: string; country: string; months: Month[]; years: string; source: string } | { name: string; country: string; error: string })[];
@@ -73,9 +73,9 @@ async function serverFacts(intent: Intent, from: string, to: string, countries: 
 export function windowClimate(months: Month[], start: string, end: string) {
   const w = new Map<number, number>();
   for (const d of days(start, end)) { const m = +d.slice(5, 7); w.set(m, (w.get(m) ?? 0) + 1); }
-  let n = 0, mn = 0, mx = 0, rn = 0;
-  for (const [m, k] of w) { const x = months.find(v => v.month === m); if (!x) continue; n += k; mn += k * x.tmin; mx += k * x.tmax; rn += k * x.rainy_pct; }
-  return n ? { min: Math.round(mn / n), max: Math.round(mx / n), rainyPct: Math.round(rn / n) } : null;
+  let n = 0, mn = 0, mx = 0, rn = 0, mm = 0;
+  for (const [m, k] of w) { const x = months.find(v => v.month === m); if (!x) continue; n += k; mn += k * x.tmin; mx += k * x.tmax; rn += k * x.rainy_pct; mm += k * x.rain_mm; }
+  return n ? { min: Math.round(mn / n), max: Math.round(mx / n), rainyPct: Math.round(rn / n), rainMm: Math.round(mm / n) } : null;
 }
 
 export async function buildFactSheet(intent: Intent): Promise<string | null> {
@@ -112,7 +112,7 @@ export async function buildFactSheet(intent: Intent): Promise<string | null> {
   for (const c of cities) {
     const sc = srv?.climate.find(x => x.name === c.name && x.country === c.country);
     const cl = sc && 'months' in sc ? windowClimate(sc.months, start, end) : null;
-    let s = cl ? `- ${c.name} (${c.country}): ${cl.min}–${cl.max}°C, rain on ${cl.rainyPct}% of days` : `- ${c.name}: climate data unavailable; say it must be checked`;
+    let s = cl ? `- ${c.name} (${c.country}): ${cl.min}–${cl.max}°C, about ${cl.rainMm} mm rain per month, rain on ~${cl.rainyPct}% of days` : `- ${c.name}: climate data unavailable; say it must be checked`;
     const j = JMA[c.name.toLowerCase().split(/[\s(,]/)[0]];
     const sk = j ? sak[j] : undefined;
     if (sk) s += `; sakura full bloom (JMA): normal ${sk.normal ?? '-'}, 2021-2026: ${sk.recent.map(x => x ?? '-').join(', ')}`;

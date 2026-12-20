@@ -36,7 +36,7 @@ Nager.Date holidays + the bundled Thai list and events, with no climate.
   (`src/data/th-holidays-2027.json`). Re-run the script each year and paste the new `facts-seed.sql`.
   `holiday_coverage` records which country-years are loaded, so "no holiday" and "no data" differ.
 - Climate: NASA POWER daily data 2015-2024 (CC BY 4.0, commercial use allowed with credit), averaged per month and
-  stored per 0.5° cell in `climate_monthly` on the first request for a city. About 50 km resolution: fine for
-  "how warm / how rainy is this month", not for mountain-top vs valley differences.
+  stored per ~10 km cell in `climate_monthly` on the first request for a city. NASA's grid is ~50 km, so temperatures
+  are corrected by 6.5 °C per 1,000 m between the grid's height and the town's (Open Topo Data, Mapzen DEM).
 - Events: `events` table (`status = 'verified'` only is visible). Add rows in Table Editor with the official source URL.
 - `fact_reports`: signed-in users can report a wrong fact; read them in Table Editor.

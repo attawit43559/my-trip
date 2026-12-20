@@ -23,14 +23,17 @@ create table if not exists public.holiday_coverage (
   primary key (country, year)
 );
 
--- Monthly climate normals per ~0.5 degree grid cell (filled on first request by the trip-facts function).
+-- Monthly climate normals per ~10 km cell around a city (filled on first request by the trip-facts function).
 create table if not exists public.climate_monthly (
-  cell text not null,               -- e.g. '35.5,139.5' (lat,lon rounded down to 0.5 degree)
+  cell text not null,               -- e.g. '35.7,139.7' (lat,lon rounded to 0.1 degree)
   month int not null check (month between 1 and 12),
   tmin real not null,               -- average daily low, deg C
   tmax real not null,               -- average daily high, deg C
-  rainy_pct int not null,           -- % of days with >= 1 mm rain
+  rainy_pct int not null,           -- % of days with >= 1 mm rain (reanalysis; can run high in hilly areas)
+  rain_mm int not null,             -- average rain per month, mm
   years text not null,              -- e.g. '2015-2024'
+  elev real,                        -- the town's height (m) used for the altitude correction
+  grid_elev real,                   -- height (m) of NASA's ~50 km grid cell
   source text not null,             -- 'NASA POWER (MERRA-2)'
   fetched_at timestamptz not null default now(),
   primary key (cell, month)
