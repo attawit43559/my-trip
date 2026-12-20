@@ -1,11 +1,13 @@
-// "Fact sheet": real data the app fetches so the AI doesn't have to guess.
-// Holidays: Nager.Date (no TH/TW coverage -> static Thai file). Climate: Open-Meteo archive, 10-year average.
-// Sakura: JMA full-bloom table (Japan only).
+// "Fact sheet": real data the app gathers so the AI doesn't have to guess.
+// Main path: one call to our Supabase function trip-facts (holidays, climate normals, verified events, with sources).
+// If it can't be reached: holidays from Nager.Date (+ bundled Thai list), events from the bundled file, no climate.
+// Sakura: JMA full-bloom table (Japan only). Places: OpenStreetMap (places.ts).
 import { Intent } from './types';
 import { loadJSON, saveJSON } from './storage';
 import { placesNear } from './places';
+import { supabase } from './supabase';
 import th from '../data/th-holidays-2027.json';
-import events from '../data/events.json';
+import bundledEvents from '../data/events.json';
 
 type Holiday = { date: string; name: string };
 
@@ -31,28 +33,6 @@ async function holidays(cc: string, year: number): Promise<Holiday[] | null> {
   } catch { return null; }
 }
 
-type Daily = { temperature_2m_min: number[]; temperature_2m_max: number[]; precipitation_sum: (number | null)[] };
-// Same calendar window in each of the last 10 full years. Small requests keep us under Open-Meteo's
-// weighted rate limit (one 10-year request counts as many calls).
-async function climate(lat: number, lon: number, start: string, end: string) {
-  const s = start.slice(5), e = end.slice(5);
-  return cached(`clim-${lat.toFixed(1)}-${lon.toFixed(1)}-${s}-${e}`, async () => {
-    const years = Array.from({ length: 10 }, (_, i) => 2015 + i);
-    const res = await Promise.all(years.map(async y => {
-      const ys = `${y}-${s}`, ye = `${s <= e ? y : y + 1}-${e}`;
-      const r = await fetch(`https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${ys}&end_date=${ye}&daily=temperature_2m_min,temperature_2m_max,precipitation_sum&timezone=auto`);
-      if (!r.ok) return null;
-      return (await r.json()).daily as Daily;
-    }));
-    const ok = res.filter((d): d is Daily => !!d);
-    if (ok.length < 5) throw new Error('climate unavailable');
-    const mins = ok.flatMap(d => d.temperature_2m_min), maxs = ok.flatMap(d => d.temperature_2m_max);
-    const rain = ok.flatMap(d => d.precipitation_sum.map(p => ((p ?? 0) >= 1 ? 1 : 0)));
-    const avg = (a: number[]) => Math.round(a.reduce((x, y) => x + y, 0) / a.length);
-    return { min: avg(mins), max: avg(maxs), rainyPct: Math.round((100 * rain.reduce<number>((x, y) => x + y, 0)) / rain.length), years: ok.length };
-  });
-}
-
 const JMA: Record<string, string> = { sapporo: '札幌', hakodate: '函館', sendai: '仙台', tokyo: '東京', yokohama: '横浜', nagoya: '名古屋', kanazawa: '金沢', fukui: '福井', kyoto: '京都', osaka: '大阪', kobe: '神戸', nara: '奈良', hiroshima: '広島', fukuoka: '福岡', naha: '那覇', okinawa: '那覇', nagano: '長野', kumamoto: '熊本', kagoshima: '鹿児島', takamatsu: '高松', matsuyama: '松山' };
 async function sakura(): Promise<Record<string, { normal: string | null; recent: (string | null)[] }>> {
   return cached('sakura-jma', async () => {
@@ -70,35 +50,78 @@ async function sakura(): Promise<Record<string, { normal: string | null; recent:
   });
 }
 
+type Month = { month: number; tmin: number; tmax: number; rainy_pct: number };
+type ServerFacts = {
+  holidays: Record<string, { covered: boolean; notes: string[]; list: { date: string; name: string; name_local: string | null; source: string }[] }>;
+  climate: ({ name: string; country: string; months: Month[]; years: string; source: string } | { name: string; country: string; error: string })[];
+  events: { name: string; country: string; city: string; start_date: string; end_date: string; kids: boolean; source_url: string }[];
+};
+
+// One request for everything; 20 s covers the first visit to a new city (the server fetches and stores its climate).
+async function serverFacts(intent: Intent, from: string, to: string, countries: string[]): Promise<ServerFacts | null> {
+  if (!supabase) return null;
+  try {
+    const call = supabase.functions.invoke<ServerFacts>('trip-facts', { body: { from, to, countries, cities: intent.cities.slice(0, 8) } });
+    const timeout = new Promise<null>(r => setTimeout(() => r(null), 20000));
+    const res = await Promise.race([call, timeout]);
+    if (!res || res.error || !res.data || !res.data.holidays) return null;
+    return res.data;
+  } catch { return null; }
+}
+
+// Climate for the trip window: monthly normals weighted by how many trip days fall in each month.
+export function windowClimate(months: Month[], start: string, end: string) {
+  const w = new Map<number, number>();
+  for (const d of days(start, end)) { const m = +d.slice(5, 7); w.set(m, (w.get(m) ?? 0) + 1); }
+  let n = 0, mn = 0, mx = 0, rn = 0;
+  for (const [m, k] of w) { const x = months.find(v => v.month === m); if (!x) continue; n += k; mn += k * x.tmin; mx += k * x.tmax; rn += k * x.rainy_pct; }
+  return n ? { min: Math.round(mn / n), max: Math.round(mx / n), rainyPct: Math.round(rn / n) } : null;
+}
+
 export async function buildFactSheet(intent: Intent): Promise<string | null> {
   if (!intent.start || !intent.end) return null;
   const { start, end } = intent;
-  const year = +start.slice(0, 4);
+  const from = shift(start, -7), to = shift(end, 7);
   const lines = [`# Fact sheet ${start} to ${end} (live data prepared by the app; use these numbers, do not invent others)`, '', '## Calendar (±3 days)'];
   const ccs = ['TH', ...intent.countries.filter(c => c !== 'TH')];
+  const srv = await serverFacts(intent, from, to, ccs);
   const hol: Record<string, Holiday[] | null> = {};
-  await Promise.all(ccs.map(async cc => { hol[cc] = await holidays(cc, year); }));
+  if (srv) {
+    for (const cc of ccs) {
+      const h = srv.holidays[cc];
+      hol[cc] = h && (h.covered || h.list.length) ? h.list.map(x => ({ date: x.date, name: x.name_local && cc === 'TH' ? `${x.name} (${x.name_local})` : x.name })) : null;
+    }
+  } else {
+    const years = [...new Set([+start.slice(0, 4), +end.slice(0, 4)])];
+    await Promise.all(ccs.map(async cc => {
+      const parts = await Promise.all(years.map(y => holidays(cc, y)));
+      hol[cc] = parts.some(p => p) ? parts.flatMap(p => p ?? []) : null;
+    }));
+  }
   for (const d of days(shift(start, -3), shift(end, 3))) {
     const tags = ccs.flatMap(cc => (hol[cc] ?? []).filter(h => h.date === d).map(h => `${cc} holiday: ${h.name}`));
     lines.push(`- ${d} ${dow(d)}${d >= start && d <= end ? ' [trip]' : ''}${tags.length ? ' — ' + tags.join('; ') : ''}`);
   }
   for (const cc of ccs) if (!hol[cc]) lines.push(`- (no holiday data for ${cc}; say it must be checked)`);
-  lines.push('', '## Climate in this window (10-year average 2015-2024)');
+  for (const cc of ccs) for (const n of srv?.holidays[cc]?.notes ?? []) lines.push(`- (${cc}: ${n})`);
+
   const sak = intent.countries.includes('JP') ? await sakura().catch(() => ({} as Awaited<ReturnType<typeof sakura>>)) : {};
   const cities = intent.cities.slice(0, 8);
-  const clims = await Promise.all(cities.map(c => climate(c.lat, c.lon, start, end).catch(() => null)));
-  for (const [i, c] of cities.entries()) {
-    try {
-      const cl = clims[i]; if (!cl) throw new Error('no climate');
-      let s = `- ${c.name} (${c.country}): ${cl.min}–${cl.max}°C, rain on ${cl.rainyPct}% of days`;
-      const j = JMA[c.name.toLowerCase().split(/[\s(,]/)[0]];
-      const sk = j ? sak[j] : undefined;
-      if (sk) s += `; sakura full bloom (JMA): normal ${sk.normal ?? '-'}, 2021-2026: ${sk.recent.map(x => x ?? '-').join(', ')}`;
-      lines.push(s);
-    } catch { lines.push(`- ${c.name}: climate data unavailable`); }
+  const src = srv?.climate.find(c => 'months' in c);
+  lines.push('', `## Climate in this window (${src && 'years' in src ? `average ${src.years}, ${src.source}` : 'no data'})`);
+  for (const c of cities) {
+    const sc = srv?.climate.find(x => x.name === c.name && x.country === c.country);
+    const cl = sc && 'months' in sc ? windowClimate(sc.months, start, end) : null;
+    let s = cl ? `- ${c.name} (${c.country}): ${cl.min}–${cl.max}°C, rain on ${cl.rainyPct}% of days` : `- ${c.name}: climate data unavailable; say it must be checked`;
+    const j = JMA[c.name.toLowerCase().split(/[\s(,]/)[0]];
+    const sk = j ? sak[j] : undefined;
+    if (sk) s += `; sakura full bloom (JMA): normal ${sk.normal ?? '-'}, 2021-2026: ${sk.recent.map(x => x ?? '-').join(', ')}`;
+    lines.push(s);
   }
   // Verified events overlapping the window (±7 days) in the destination countries
-  const ev = events.events.filter(e => intent.countries.includes(e.country) && e.end >= shift(start, -7) && e.start <= shift(end, 7));
+  const ev = srv
+    ? srv.events.map(e => ({ name: e.name, city: e.city, start: e.start_date, end: e.end_date, kids: e.kids, source: e.source_url }))
+    : bundledEvents.events.filter(e => intent.countries.includes(e.country) && e.end >= from && e.start <= to);
   if (ev.length) {
     lines.push('', '## Verified events (dates checked on official pages; you may cite the link)');
     for (const e of ev) lines.push(`- ${e.name}, ${e.city}: ${e.start} to ${e.end}${e.kids ? ' (family-friendly)' : ''} · ${e.source}`);
