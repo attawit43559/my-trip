@@ -86,3 +86,24 @@ grant select, delete on public.trip_members to authenticated;
 grant select, insert on public.trip_invites to authenticated;
 grant execute on function public.join_trip(text) to authenticated;
 grant execute on function public.is_member(text) to authenticated;
+
+-- Account deletion (called by the delete-account function with the server key, before the auth user is removed).
+-- In one transaction: trips this user owns that friends joined go to the friend who joined first, and the ids
+-- of every trip that now belongs to someone else (handed over or only joined) are returned so the app can
+-- remove its copies.
+create or replace function public.hand_over_trips(uid uuid) returns text[]
+language plpgsql security definer set search_path = public as $$
+declare r record; heir uuid;
+begin
+  for r in select id from trips where owner_id = uid loop
+    select user_id into heir from trip_members where trip_id = r.id and user_id <> uid order by joined_at limit 1;
+    if heir is not null then
+      update trips set owner_id = heir where id = r.id;
+      update trip_members set role = 'owner' where trip_id = r.id and user_id = heir;
+    end if;
+  end loop;
+  return coalesce((select array_agg(m.trip_id) from trip_members m join trips t on t.id = m.trip_id
+                   where m.user_id = uid and t.owner_id <> uid), '{}');
+end $$;
+revoke execute on function public.hand_over_trips(uuid) from public, anon, authenticated;
+grant execute on function public.hand_over_trips(uuid) to service_role;

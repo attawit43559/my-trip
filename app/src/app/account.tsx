@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { supabase } from '../lib/supabase';
-import { syncNow, useSession, useSyncStatus } from '../lib/sync';
+import { deleteAccount, syncNow, useSession, useSyncStatus } from '../lib/sync';
 import { C, F } from '../lib/theme';
 
 export default function Account() {
@@ -13,6 +13,7 @@ export default function Account() {
   const [mode, setMode] = useState<'in' | 'up'>('in');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   if (!supabase) return (
     <View style={s.wrap}><Text style={s.muted}>แอปรุ่นนี้ยังไม่ได้เชื่อมระบบบัญชี ทริปจะเก็บไว้ในเครื่องนี้เท่านั้น</Text></View>
@@ -37,6 +38,18 @@ export default function Account() {
     if (mode === 'up' && !data.session) { setErr('สมัครแล้ว แต่ระบบต้องให้ยืนยันอีเมลก่อน (ผู้ดูแลต้องปิด Confirm email ใน Supabase)'); return; }
     router.back();
   }
+  async function doDelete() {
+    setBusy(true); setErr(null); setNotice(null);
+    const r = await deleteAccount();
+    setBusy(false);
+    if (r.ok) setNotice('ลบบัญชีเรียบร้อยแล้ว'); else setErr('ลบบัญชีไม่สำเร็จ: ' + r.error);
+  }
+  function confirmDelete() {
+    const title = 'ลบบัญชีนี้ถาวร?';
+    const body = 'ทริปในบัญชีจะถูกลบจากเซิร์ฟเวอร์ ทริปที่มีเพื่อนร่วมจะยกให้เพื่อนดูแลต่อ ส่วนทริปของคุณที่อยู่ในมือถือเครื่องนี้ยังอยู่ ลบแล้วกู้คืนไม่ได้';
+    if (Platform.OS === 'web') { if (window.confirm(`${title}\n\n${body}`)) doDelete(); return; }
+    Alert.alert(title, body, [{ text: 'ยกเลิก', style: 'cancel' }, { text: 'ลบบัญชี', style: 'destructive', onPress: doDelete }]);
+  }
   const ok = /\S+@\S+\.\S+/.test(email) && password.length >= 8 && !busy;
 
   if (session) return (
@@ -50,12 +63,16 @@ export default function Account() {
         <Pressable style={s.btnAlt} onPress={syncNow}><Text style={s.link}>ซิงก์ตอนนี้</Text></Pressable>
       </View>
       <Text style={s.muted}>ทริปทั้งหมดจะถูกเก็บในบัญชีนี้ เปิดจากมือถือเครื่องอื่นด้วยอีเมลเดียวกันก็เห็นทริปเดียวกัน</Text>
-      <Pressable style={s.del} onPress={() => supabase!.auth.signOut()}><Text style={s.delT}>ออกจากระบบ</Text></Pressable>
+      <Pressable style={s.del} disabled={busy} onPress={() => supabase!.auth.signOut()}><Text style={s.delT}>ออกจากระบบ</Text></Pressable>
+      <Pressable style={s.del} disabled={busy} onPress={confirmDelete}><Text style={[s.muted, { textDecorationLine: 'underline' }]}>ลบบัญชี</Text></Pressable>
+      {busy && <ActivityIndicator color={C.accent} />}
+      {err && <Text style={s.err}>{err}</Text>}
     </ScrollView>
   );
 
   return (
     <ScrollView contentContainerStyle={s.wrap} keyboardShouldPersistTaps="handled">
+      {notice && <Text style={s.item}>{notice}</Text>}
       <Text style={s.muted}>เข้าสู่ระบบเพื่อเก็บทริปไว้ในบัญชี ใช้ได้หลายเครื่อง และชวนเพื่อนมาดูหรือแก้ทริปด้วยกัน</Text>
       <View style={s.tabs}>
         {([['in', 'มีบัญชีแล้ว'], ['up', 'สมัครใหม่']] as const).map(([k, label]) => (

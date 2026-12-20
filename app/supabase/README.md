@@ -12,6 +12,12 @@ email + password, trips sync across devices, and a trip can be shared with frien
    `expo.extra.supabaseUrl` / `supabaseKey`, or set `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_KEY`.
    Both are public values; access is protected by the row-level security rules in `schema.sql`.
 
+## Delete account (App Store rule)
+- Account screen > ลบบัญชี calls the Edge Function `delete-account` (deploy it like `trip-facts`, **Verify JWT off**:
+  it checks the session token itself). It runs `hand_over_trips()` from `schema.sql` (one transaction: shared trips
+  go to the friend who joined first), then deletes the auth user; the database cascades the rest.
+- The app removes its copies of trips that now belong to friends and keeps the user's own trips on the phone.
+
 ## How sync works (`src/lib/sync.ts`)
 - One row per trip in `trips` (`data` = the whole trip JSON). Per trip, the copy with the newer `updatedAt` wins.
 - Pull rows changed since the last sync (server clock, 5-minute overlap), then push local trips newer than the server copy.

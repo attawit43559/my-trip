@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './supabase';
-import { allTrips, applyRemote, deletedIds, onLocalChange, Trip } from './trips';
+import { allTrips, applyRemote, deletedIds, forgetLocal, onLocalChange, Trip } from './trips';
 import { loadJSON, saveJSON } from './storage';
 
 type Status = { state: 'off' | 'idle' | 'syncing' | 'error'; at?: number; error?: string };
@@ -107,4 +107,21 @@ export async function joinTrip(code: string): Promise<string> {
   await saveJSON(LAST, '1970-01-01T00:00:00Z'); // pull everything so the new trip arrives
   await syncNow();
   return data as string;
+}
+
+// Deletes the signed-in user's account on the server (Edge Function delete-account), then signs out here.
+// Trips that friends joined are handed to them and their copies leave this phone; the user's own trips stay here.
+export async function deleteAccount(): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!supabase) return { ok: false, error: 'no account system' };
+  await syncNow().catch(() => {}); // finish any sync first so it can't put trips back afterwards
+  const { data, error } = await supabase.functions.invoke<{ deleted?: boolean; friends_trips?: string[]; error?: string }>('delete-account', { method: 'POST' });
+  if (error || !data?.deleted) {
+    const body = await (error as { context?: Response } | null)?.context?.json?.().catch(() => null);
+    return { ok: false, error: body?.error ?? data?.error ?? error?.message ?? 'delete failed' };
+  }
+  await forgetLocal(data.friends_trips ?? []);
+  await deletedIds.clear(await deletedIds.get()); // pending deletions belonged to this account
+  await saveJSON(LAST, '1970-01-01T00:00:00Z'); // a later account starts a fresh sync
+  await supabase.auth.signOut({ scope: 'local' });
+  return { ok: true };
 }
