@@ -18,3 +18,26 @@ email + password, trips sync across devices, and a trip can be shared with frien
 - Deleting marks the row `deleted = true`, so other devices remove it too.
 - Sharing: `trip_invites` code (14 days) → `join_trip(code)` adds the user to `trip_members`. Members can read and edit.
 - Free email sending on Supabase is rate-limited (a few emails per hour); add your own SMTP before a public launch.
+
+# Trip facts (holidays, climate, events)
+
+Real data the planner shows and gives to the user's own AI, each fact with its source.
+The app calls one Edge Function, `trip-facts`; if it can't be reached, the app falls back to
+Nager.Date holidays + the bundled Thai list and events, with no climate.
+
+## One-time setup
+1. SQL Editor > New query > paste `facts.sql` > Run (tables + read-only rules).
+2. SQL Editor > New query > paste `facts-seed.sql` > Run (≈2,700 holidays for 62 countries, 2026-2028, and the verified events).
+3. Edge Functions > Deploy a new function > Via Editor: name it `trip-facts`, paste `functions/trip-facts/index.ts`, Deploy.
+   Turn **Verify JWT off** for this function: the app may call it before sign-in, and the publishable key is not a JWT.
+   It only serves public data. With the CLI instead: `supabase functions deploy trip-facts --no-verify-jwt`.
+
+## Sources
+- Holidays: python-holidays (`scripts/build_seed.py`), Thai 2027 from the hand-checked Bank of Thailand list
+  (`src/data/th-holidays-2027.json`). Re-run the script each year and paste the new `facts-seed.sql`.
+  `holiday_coverage` records which country-years are loaded, so "no holiday" and "no data" differ.
+- Climate: NASA POWER daily data 2015-2024 (CC BY 4.0, commercial use allowed with credit), averaged per month and
+  stored per ~10 km cell in `climate_monthly` on the first request for a city. NASA's grid is ~50 km, so temperatures
+  are corrected by 6.5 °C per 1,000 m between the grid's height and the town's (Open Topo Data, Mapzen DEM).
+- Events: `events` table (`status = 'verified'` only is visible). Add rows in Table Editor with the official source URL.
+- `fact_reports`: signed-in users can report a wrong fact; read them in Table Editor.
