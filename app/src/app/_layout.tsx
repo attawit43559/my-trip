@@ -19,7 +19,7 @@ export default function RootLayout() {
         contentStyle: { backgroundColor: C.bg },
       }}>
         <Stack.Screen name="index" options={{ title: 'ทริปของฉัน', headerShown: false }} />
-        <Stack.Screen name="ideas" options={{ title: 'วางทริปกับ AI' }} />
+        <Stack.Screen name="ideas" options={{ title: 'วางทริปกับ AI', headerShown: false }} />
         <Stack.Screen name="settings" options={{ title: 'ตั้งค่า' }} />
         <Stack.Screen name="plan/index" options={{ title: 'แผนจาก AI' }} />
         <Stack.Screen name="trip/[id]" options={{ title: 'ทริป', headerShown: false }} />

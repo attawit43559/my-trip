@@ -39,7 +39,8 @@ const now = {
 const past = { ...now, id: 'past', name: 'ทะเลกระบี่', start: '2026-06-10', end: '2026-06-12', days: now.days.slice(0, 3).map((d, i) => ({ ...d, date: `2026-06-1${i}` })) };
 const next = { ...now, id: 'next', name: 'โซล เกาหลี', start: plus(40), end: plus(45), days: now.days.slice(0, 6).map((d, i) => ({ ...d, date: plus(40 + i) })) };
 
-const SIZES = [['iPhone-SE', 375, 667], ['iPhone-15', 393, 852], ['iPhone-ProMax', 430, 932]];
+const SIZES = [['iPhone-SE', 375, 667], ['iPhone-15', 393, 852], ['iPhone-ProMax', 430, 932]].filter(x => !process.env.ONLY || x[0] === process.env.ONLY);
+const ONLY_FLOWS = !!process.env.FLOWS;
 const SCREENS = [
   ['home', '/', [now, next, past]], ['home-past-only', '/', [past]], ['home-first', '/', []],
   ['create', '/create', []], ['new-trip', '/trip/new', []], ['ai-chat', '/ideas', []], ['settings', '/settings', []],
@@ -75,6 +76,40 @@ function audit() {
   return [...new Map(out.map(o => [o.join('|'), o])).values()];
 }
 
+// ---- canned AI answers so the planning screens can be checked without a real key ----
+const fence = (name, v) => '```' + name + '\n' + JSON.stringify(v) + '\n```';
+const OPTIONS = [
+  { title: 'โตเกียว + ฟูจิ', base: 'ชินจูกุ', country: 'JP', lat: 35.69, lon: 139.7, weather: '10–17° · ซากุระเต็มที่', why: 'ซากุระบานพอดี เดินทางง่าย มีดิสนีย์ให้ลูก', tradeoff: 'คนเยอะ', tags: ['เดินน้อย', 'ดิสนีย์', 'วิวฟูจิ'] },
+  { title: 'โอซาก้า + เกียวโต', base: 'นัมบะ', country: 'JP', lat: 34.67, lon: 135.5, weather: '11–19° · ซากุระเริ่มโรย', why: 'ของกินเยอะ มี USJ', tradeoff: 'ซากุระอาจโรย', tags: ['USJ', 'วัด'] },
+  { title: 'ฮอกไกโด', base: 'ซัปโปโร', country: 'JP', lat: 43.06, lon: 141.35, weather: '0–9° · ยังมีหิมะ', why: 'หนาวที่สุด คุณแม่ชอบ', tradeoff: 'ซากุระยังไม่บาน', tags: ['หนาว', 'สวนสัตว์'] },
+];
+const ASK = [
+  { id: 'stays', q: 'ที่พักกี่ที่', type: 'one', choices: [{ label: '1 ที่', hint: 'ไม่ต้องย้ายกระเป๋า' }, { label: '2 ที่', hint: 'โตเกียว 5 คืน + คาวากุจิโกะ 2 คืน' }, { label: '3 ที่', hint: 'ได้เห็นหลายที่ แต่ย้ายบ่อย' }], default: [1] },
+  { id: 'pace', q: 'จังหวะเที่ยว', type: 'one', choices: [{ label: 'สบายๆ', hint: '2–3 ที่ต่อวัน มีพักบ่าย' }, { label: 'กลางๆ' }, { label: 'เต็มวัน' }], default: [0] },
+  { id: 'must', q: 'ต้องมีในทริป', type: 'many', choices: [{ label: 'ดิสนีย์' }, { label: 'ชมซากุระ' }, { label: 'ออนเซ็น' }, { label: 'พิพิธภัณฑ์รถไฟ' }], default: [0, 1] },
+];
+const ITIN = { title: 'ญี่ปุ่น โตเกียว + ฟูจิ', start: '2027-04-03', end: '2027-04-06', stays: [{ name: 'Hotel Gracery Shinjuku', area: 'ชินจูกุ', nights: ['2027-04-03', '2027-04-04', '2027-04-05'] }],
+  days: ['2027-04-03', '2027-04-04', '2027-04-05', '2027-04-06'].map((date, i) => ({ date, theme: i === 1 ? 'อาซากุสะ – อุเอโนะ' : 'วันที่ ' + (i + 1), items: [
+    { time: '09:00', name: 'วัดเซ็นโซจิ', place_query: 'Senso-ji Tokyo', type: 'sight', note: 'ไปเช้า คนน้อย', rain_alt: null, lat: 35.7148, lon: 139.7967 },
+    { time: '10:40', name: 'รถไฟสาย Asakusa', place_query: '', type: 'transport', note: '15 นาที', rain_alt: null, lat: null, lon: null },
+    { time: '11:00', name: 'โตเกียวสกายทรี', place_query: 'Tokyo Skytree', type: 'sight', note: 'จองตั๋วล่วงหน้า', rain_alt: null, lat: 35.7101, lon: 139.8107 },
+    { time: '14:00', name: 'สวนอุเอโนะ', place_query: 'Ueno Park Tokyo', type: 'sight', note: 'ซากุระ', rain_alt: 'พิพิธภัณฑ์แห่งชาติ', lat: 35.7156, lon: 139.7745 },
+    { time: '18:00', name: 'กลับที่พัก', place_query: 'Shinjuku', type: 'hotel', note: '', rain_alt: null, lat: 35.6938, lon: 139.7034 },
+  ] })) };
+const ALTS = [{ name: 'สวนสัตว์อุเอโนะ', note: 'แพนด้า · เดิน 5 นาที', place_query: 'Ueno Zoo', type: 'sight', lat: 35.7164, lon: 139.7713 }, { name: 'teamLab Planets', note: 'ในร่ม · ถ้าฝนตก', place_query: 'teamLab Planets Tokyo', type: 'sight', lat: 35.649, lon: 139.789 }, { name: 'KidZania', note: 'เด็กเล่นได้ทั้งบ่าย', place_query: 'KidZania Tokyo', type: 'sight', lat: 35.6456, lon: 139.7856 }];
+function fakeGemini(route) {
+  const body = JSON.parse(route.request().postData() || '{}');
+  const sys = body.systemInstruction?.parts?.[0]?.text || '';
+  const lastUser = (body.contents || []).filter(c => c.role === 'user').pop()?.parts?.[0]?.text || '';
+  let text;
+  if (sys.startsWith('Extract')) text = JSON.stringify({ start: '2027-04-03', end: '2027-04-10', countries: ['JP'], cities: [] });
+  else if (sys.includes('ปรับแผนทริป')) text = JSON.stringify(ALTS);
+  else if (/จัดแผนรายวัน/.test(lastUser)) text = 'จัดแผน 4 วันให้แล้วครับ แตะปุ่มสลับข้างจุดไหนก็ได้เพื่อให้เสนอที่อื่นแทน\n' + fence('json', ITIN) + fence('quick', ['ขอวันพักผ่อนเพิ่ม', 'ย้ายดิสนีย์เป็นวันที่ 3']);
+  else if (/^.*เลือก /m.test(lastUser.split('---').pop().trim().split('\n')[0])) text = 'ขออีก 3 ข้อ แล้วจะจัดแผนรายวันให้ครับ\n' + fence('ask', ASK) + fence('quick', ['คุณแม่เดินไม่ไกล']);
+  else text = 'ช่วง **3–10 เม.ย. 2570** ซากุระบาน ไม่ชนสงกรานต์ มี 3 แบบที่เหมาะกับลูกเล็กครับ\n' + fence('options', OPTIONS) + fence('quick', ['อยากให้เย็นกว่านี้', 'บินไม่เกิน 6 ชม.', 'ขอดูที่อื่น']);
+  route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }) });
+}
+
 async function seed(pg, trips) {
   await pg.goto('http://localhost:8099/'); await pg.evaluate(t => { localStorage.clear(); localStorage.setItem('trips', JSON.stringify(t)); }, trips);
 }
@@ -85,7 +120,7 @@ async function seed(pg, trips) {
   for (const [dev, w, h] of SIZES) {
     const pg = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: 'Asia/Bangkok' });
     const errs = []; pg.on('pageerror', e => errs.push(e.message)); pg.on('console', m => m.type() === 'error' && !/Failed to load resource|tile|openstreetmap/i.test(m.text()) && errs.push(m.text()));
-    for (const [scr, url, trips] of SCREENS) {
+    for (const [scr, url, trips] of ONLY_FLOWS ? [] : SCREENS) {
       errs.length = 0;
       await seed(pg, trips); await pg.goto('http://localhost:8099' + url); await pg.waitForTimeout(1800);
       const found = await pg.evaluate(audit);
@@ -97,7 +132,7 @@ async function seed(pg, trips) {
     }
     // ---- bug flows ----
     errs.length = 0;
-    const flow = async (label, fn) => { try { await fn(); report.push({ dev, scr: 'flow:' + label, found: errs.splice(0).map(e => ['error', e]) }); } catch (e) { problems++; report.push({ dev, scr: 'flow:' + label, found: [['error', 'ขั้นตอนพัง: ' + e.message.split('\n')[0]]] }); } };
+    const flow = async (label, fn) => { try { await fn(); report.push({ dev, scr: 'flow:' + label, found: errs.splice(0).map(e => ['error', e]) }); } catch (e) { await pg.screenshot({ path: `${shots}/${dev}__FAIL-${label}.png` }).catch(() => {}); problems++; report.push({ dev, scr: 'flow:' + label, found: [['error', 'ขั้นตอนพัง: ' + e.message.split('\n')[0]], ...errs.splice(0).map(x => ['error', x])] }); } };
     await flow('สร้างทริปเอง', async () => {
       await seed(pg, []); await pg.goto('http://localhost:8099/create'); await pg.waitForTimeout(1200);
       await pg.getByText('วางแผนเอง', { exact: true }).click(); await pg.waitForTimeout(800);
@@ -121,6 +156,25 @@ async function seed(pg, trips) {
       await seed(pg, [now]); await pg.goto('http://localhost:8099/trip/expense?id=now'); await pg.waitForTimeout(1200);
       await pg.getByPlaceholder('0').fill('500'); await pg.getByPlaceholder('เช่น ราเมน, ตั๋วรถไฟ').fill('ค่าแท็กซี่');
       await pg.getByText('บันทึก', { exact: true }).click(); await pg.waitForTimeout(800);
+    });
+    await flow('วางแผนกับ AI', async () => {
+      await pg.route(/generativelanguage\.googleapis\.com/, fakeGemini);
+      await pg.route(/open-meteo|nager|jma\.go|overpass/, r => r.abort());
+      await seed(pg, []); await pg.evaluate(() => localStorage.setItem('gemini_api_key', 'test'));
+      await pg.goto('http://localhost:8099/ideas?q=' + encodeURIComponent('ญี่ปุ่นต้นเมษา 4 คน มีลูกเล็ก')); await pg.waitForSelector('text=เลือกแบบนี้', { timeout: 15000 }); await pg.waitForTimeout(600);
+      const shotAudit = async name => { const f = await pg.evaluate(audit); report.push({ dev, scr: name, found: f }); problems += f.filter(x => !['small-tap', 'tiny-text', 'truncated'].includes(x[0])).length; await pg.screenshot({ path: `${shots}/${dev}__${name}.png` }); };
+      await shotAudit('ai-1-where');
+      await pg.getByText('เลือกแบบนี้').first().click(); await pg.waitForSelector('text=ที่พักกี่ที่', { timeout: 15000 }); await pg.waitForTimeout(400);
+      await shotAudit('ai-2-style');
+      await pg.getByText('จัดแผนรายวัน', { exact: true }).first().click(); await pg.waitForSelector('text=ร่างทริป', { timeout: 15000 });
+      await pg.getByText('วัน 2', { exact: true }).click(); await pg.waitForTimeout(400);
+      await shotAudit('ai-3-days');
+      await pg.getByLabel('ให้ AI เสนอที่อื่นแทน สวนอุเอโนะ').click(); await pg.waitForSelector('text=teamLab Planets', { timeout: 15000 });
+      await shotAudit('ai-3-swap');
+      await pg.getByText('สวนสัตว์อุเอโนะ', { exact: true }).click(); await pg.waitForTimeout(300);
+      await pg.getByText('ใส่ลงทริป', { exact: true }).click(); await pg.waitForURL(/\/trip\//, { timeout: 5000 }); await pg.waitForTimeout(1800); await pg.screenshot({ path: `${shots}/${dev}__ai-4-saved.png` });
+      if (!(await pg.getByText('สวนสัตว์อุเอโนะ').count()) && !(await pg.getByText('วัดเซ็นโซจิ').count())) throw new Error('แผนไม่ถูกใส่ลงทริป');
+      await pg.unroute(/generativelanguage\.googleapis\.com/);
     });
     await pg.close();
   }

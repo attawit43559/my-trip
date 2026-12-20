@@ -23,6 +23,7 @@ const P: Record<string, string[]> = {
   umbrella: ['M3 12a9 9 0 0118 0zM12 12v7a2 2 0 01-4 0'],
   arrowUpRight: ['M7 17L17 7M9 7h8v8'],
   arrowUp: ['M12 19V5M6 11l6-6 6 6'],
+  swap: ['M7 7h11l-3-3M17 17H6l3 3'],
   more: ['M4 7h16M4 12h16M4 17h16'],
   personPlus: ['M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-3.5 3-6 7-6s7 2.5 7 6M19 8v6M16 11h6'],
   star: ['M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z'],
