@@ -1,7 +1,8 @@
 // trip-facts: one call that returns the real data a trip plan needs (holidays, climate, events),
 // each with its source. The app shows it and passes it to the user's own AI as a fact sheet.
 //
-// POST { from: 'YYYY-MM-DD', to: 'YYYY-MM-DD', countries: ['TH','JP'], cities: [{ name, country, lat, lon }] }
+// POST { from: 'YYYY-MM-DD', to: 'YYYY-MM-DD', countries: ['TH','JP'], cities: [{ name, country, lat, lon }], placesFor?: 0-3 }
+// placesFor: notable places for the first N cities (Wikidata, see Places below).
 //
 // Holidays and events come from tables loaded by facts-seed.sql. Climate normals are read from
 // climate_monthly; a place seen for the first time is fetched from NASA POWER (free, CC BY 4.0, commercial
@@ -127,6 +128,148 @@ async function events(countries: string[], from: string, to: string) {
   return data ?? [];
 }
 
+// ---- Places (B2) -------------------------------------------------------------------------------
+// Notable places near a city from Wikidata (CC0): type, Thai/English/local names, official site, and how
+// well known each is (number of Wikipedia editions). Closed places (dissolved / closure date) are left out.
+// The first request for a city starts the fetch in the background (Wikidata can take 10-30 s for a big
+// city) and answers "loading"; the app then uses its own fallback once, and later requests are instant.
+
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
+
+const PLACE_RADIUS_KM = 20;
+const PLACE_TTL_DAYS = 90;
+const MAX_PLACES = 60;
+// Wikidata class -> [kind, kids, indoor]
+const KINDS: Record<string, [string, boolean, boolean]> = {
+  Q43501: ['zoo', true, false], Q2281788: ['aquarium', true, true], Q194195: ['amusement_park', true, false],
+  Q2416723: ['theme_park', true, false], Q740326: ['water_park', true, false], Q148319: ['planetarium', true, true],
+  Q33506: ['museum', false, true], Q207694: ['art_museum', false, true], Q2087181: ['historic_house', false, true],
+  Q11315: ['shopping_mall', false, true], Q37654: ['market', false, false],
+  Q22698: ['park', true, false], Q1107656: ['garden', false, false], Q167346: ['botanical_garden', true, false],
+  Q46169: ['national_park', false, false], Q40080: ['beach', true, false], Q34038: ['waterfall', false, false],
+  Q35509: ['cave', false, false], Q1440300: ['observation_tower', true, true], Q11303: ['skyscraper', false, true],
+  Q23413: ['castle', true, false], Q16560: ['palace', false, false], Q44539: ['temple', false, false],
+  Q5393308: ['buddhist_temple', false, false], Q845945: ['shrine', false, false], Q16970: ['church', false, true],
+  Q2977: ['cathedral', false, true], Q32815: ['mosque', false, true], Q4989906: ['monument', false, false],
+  Q839954: ['archaeological_site', false, false], Q15243209: ['historic_district', false, false],
+  Q174782: ['square', false, false], Q570116: ['attraction', false, false], Q4895393: ['landmark', false, false],
+};
+const LOCAL_LANG: Record<string, string> = { JP: 'ja', KR: 'ko', CN: 'zh', TW: 'zh', HK: 'zh', MO: 'zh', VN: 'vi', FR: 'fr', DE: 'de', AT: 'de', CH: 'de', IT: 'it', ES: 'es', PT: 'pt', NL: 'nl', CZ: 'cs', GR: 'el', TR: 'tr', RU: 'ru', ID: 'id', MY: 'ms', LA: 'lo', KH: 'km', MM: 'my' };
+
+type Place = { id: string; name: string; name_th: string | null; name_local: string | null; kinds: string[]; kids: boolean; indoor: boolean; lat: number; lon: number; website: string | null; links: number };
+
+const km = (a: number, b: number, c: number, d: number) => {
+  const r = Math.PI / 180, x = (d - b) * r * Math.cos(((a + c) / 2) * r), y = (c - a) * r;
+  return 6371 * Math.sqrt(x * x + y * y);
+};
+
+async function sparql(q: string): Promise<Record<string, { value: string }>[]> {
+  const r = await fetch('https://query.wikidata.org/sparql?query=' + encodeURIComponent(q), {
+    headers: { accept: 'application/sparql-results+json', 'user-agent': 'TripPlannerApp/0.1 (https://github.com/attawit43559/my-trip)' },
+    signal: AbortSignal.timeout(65000),
+  });
+  if (!r.ok) throw new Error(`Wikidata ${r.status}`);
+  const text = await r.text(); // a query that hits Wikidata's time limit returns cut-off JSON
+  try { return JSON.parse(text).results.bindings; } catch { throw new Error('Wikidata: query timed out'); }
+}
+
+export async function fetchPlaces(c: City): Promise<{ places: Place[]; closed: string[] }> {
+  const lang = LOCAL_LANG[c.country] ?? 'en';
+  // 1) what is around, and how well known (cheap: no labels)
+  const rows = await sparql(`SELECT ?item ?type ?lat ?lon ?links WHERE {
+  hint:Query hint:optimizer "None" .
+  SERVICE wikibase:around { ?item wdt:P625 ?pt . bd:serviceParam wikibase:center "Point(${c.lon} ${c.lat})"^^geo:wktLiteral . bd:serviceParam wikibase:radius "${PLACE_RADIUS_KM}" . }
+  ?item wdt:P31 ?type .
+  VALUES ?type { ${Object.keys(KINDS).map(k => 'wd:' + k).join(' ')} }
+  ?item wikibase:sitelinks ?links . FILTER(?links >= 2)
+  BIND(geof:latitude(?pt) AS ?lat) BIND(geof:longitude(?pt) AS ?lon)
+}`);
+  const byId = new Map<string, Place>();
+  for (const b of rows) {
+    const id = b.item.value.split('/').pop()!, kind = KINDS[b.type.value.split('/').pop()!];
+    if (!kind) continue;
+    const p = byId.get(id) ?? { id, name: '', name_th: null, name_local: null, kinds: [], kids: false, indoor: false, lat: +(+b.lat.value).toFixed(5), lon: +(+b.lon.value).toFixed(5), website: null, links: +b.links.value };
+    if (!p.kinds.includes(kind[0])) p.kinds.push(kind[0]);
+    p.kids ||= kind[1]; p.indoor ||= kind[2];
+    byId.set(id, p);
+  }
+  // Best known first; keep every reasonably known kid place even if it is not in the top list.
+  const all = [...byId.values()].sort((a, b) => b.links - a.links);
+  const pick = [...all.slice(0, MAX_PLACES), ...all.slice(MAX_PLACES).filter(p => p.kids && p.links >= 3).slice(0, 20)];
+  if (!pick.length) return { places: [], closed: [] };
+  // 2) names, website and closure for the chosen few
+  const info = await sparql(`SELECT ?item ?en ?th ?loc ?site ?gone WHERE {
+  VALUES ?item { ${pick.map(p => 'wd:' + p.id).join(' ')} }
+  OPTIONAL { ?item rdfs:label ?en FILTER(lang(?en) = "en") }
+  OPTIONAL { ?item rdfs:label ?th FILTER(lang(?th) = "th") }
+  OPTIONAL { ?item rdfs:label ?loc FILTER(lang(?loc) = "${lang}") }
+  OPTIONAL { ?item wdt:P856 ?site }
+  OPTIONAL { ?item wdt:P576|wdt:P3999 ?gone }
+}`);
+  const closed = new Set<string>();
+  for (const b of info) {
+    const p = byId.get(b.item.value.split('/').pop()!);
+    if (!p) continue;
+    if (b.gone) closed.add(p.id);
+    p.name ||= b.en?.value ?? b.loc?.value ?? b.th?.value ?? '';
+    p.name_th ??= b.th?.value ?? null;
+    if (lang !== 'en') p.name_local ??= b.loc?.value ?? null;
+    p.website ??= b.site?.value ?? null;
+  }
+  return { places: pick.filter(p => p.name && !closed.has(p.id)), closed: [...closed] };
+}
+
+async function fillArea(cell: string, c: City) {
+  try {
+    const { places: ps, closed } = await fetchPlaces(c);
+    if (closed.length) await db.from('places').delete().in('id', closed); // closed since the last fetch
+    if (ps.length) {
+      const { error } = await db.from('places').upsert(ps.map(p => ({ ...p, fetched_at: new Date().toISOString() })));
+      if (error) throw error;
+    }
+    await db.from('place_areas').update({ status: 'done', count: ps.length, fetched_at: new Date().toISOString() }).eq('cell', cell);
+  } catch (e) {
+    console.error('places', cell, e);
+    await db.from('place_areas').update({ status: 'failed', fetched_at: new Date().toISOString() }).eq('cell', cell);
+  }
+}
+
+async function places(cities: City[]) {
+  return Promise.all(cities.map(c => placesFor(c).catch(e => ({ name: c.name, country: c.country, status: 'failed' as const, list: [] as Place[], error: String(e) }))));
+}
+
+async function placesFor(c: City) {
+  {
+    const cell = cellOf(c.lat, c.lon);
+    const { data: area } = await db.from('place_areas').select('status, fetched_at, count').eq('cell', cell).maybeSingle();
+    const age = area ? (Date.now() - Date.parse(area.fetched_at)) / 86400000 : Infinity;
+    const stale = !area || (area.status === 'done' && age > PLACE_TTL_DAYS) || (area.status === 'failed' && age > 1 / 24) || (area.status === 'loading' && age > 10 / 1440);
+    if (stale) {
+      // claim the fill so only one request fetches; the others see "loading"
+      const row = { cell, radius_km: PLACE_RADIUS_KM, status: 'loading', fetched_at: new Date().toISOString() };
+      const { data: claimed } = area
+        ? await db.from('place_areas').update(row).eq('cell', cell).eq('fetched_at', area.fetched_at).select('cell')
+        : await db.from('place_areas').upsert(row, { onConflict: 'cell', ignoreDuplicates: true }).select('cell');
+      if (claimed?.length) {
+        const job = fillArea(cell, c);
+        if (typeof EdgeRuntime !== 'undefined') EdgeRuntime.waitUntil(job); else await job;
+      }
+    }
+    // A refresh that is running or failed still serves the places stored last time.
+    if (!area?.count) {
+      const status = (!area || stale ? 'loading' : area.status) as 'loading' | 'failed' | 'done';
+      return { name: c.name, country: c.country, status, list: [] as Place[] };
+    }
+    const dLat = PLACE_RADIUS_KM / 111, dLon = PLACE_RADIUS_KM / (111 * Math.max(0.2, Math.cos((c.lat * Math.PI) / 180)));
+    const { data, error } = await db.from('places').select('id, name, name_th, name_local, kinds, kids, indoor, lat, lon, website, links')
+      .gte('lat', c.lat - dLat).lte('lat', c.lat + dLat).gte('lon', c.lon - dLon).lte('lon', c.lon + dLon)
+      .order('links', { ascending: false }).limit(400);
+    if (error) throw error;
+    const list = (data ?? []).filter(p => km(c.lat, c.lon, p.lat, p.lon) <= PLACE_RADIUS_KM).slice(0, MAX_PLACES + 20);
+    return { name: c.name, country: c.country, status: 'done' as const, source: 'Wikidata (CC0), https://www.wikidata.org', list };
+  }
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   const json = (body: unknown, status = 200) =>
@@ -138,12 +281,15 @@ Deno.serve(async req => {
     const cities = ((b.cities ?? []) as City[])
       .filter(c => c && typeof c.name === 'string' && Number.isFinite(c.lat) && Number.isFinite(c.lon) && Math.abs(c.lat) <= 90 && Math.abs(c.lon) <= 180)
       .slice(0, 8);
-    const [hol, clim, ev] = await Promise.all([
+    // places only for the cities asked for (the planner sends its top candidates)
+    const placeCities = cities.slice(0, Math.min(3, Math.max(0, Number(b.placesFor) || 0)));
+    const [hol, clim, ev, pl] = await Promise.all([
       holidays(countries, b.from, b.to),
       climate(cities),
       events(countries, b.from, b.to),
+      places(placeCities).catch(e => placeCities.map(c => ({ name: c.name, country: c.country, status: 'failed' as const, list: [], error: String(e) }))),
     ]);
-    return json({ holidays: hol, climate: clim, events: ev });
+    return json({ holidays: hol, climate: clim, events: ev, places: pl });
   } catch (e) {
     return json({ error: String((e as Error).message ?? e) }, 500);
   }
