@@ -270,6 +270,32 @@ async function placesFor(c: City) {
   }
 }
 
+// ---- Fares (B3-lite) ----------------------------------------------------------------------------
+// Rough round-trip economy fare ranges from Bangkok (THB), read by hand from fare sites (fares-seed.sql).
+// A city within 150 km of a checked route gets that route; otherwise the country band. Not live prices.
+async function fares(cities: City[], countries: string[]) {
+  const ccs = [...new Set([...cities.map(c => c.country), ...countries])].filter(c => c !== 'TH');
+  if (!ccs.length) return [];
+  const { data, error } = await db.from('fare_ranges')
+    .select('country, city, code, lat, lon, low_thb, high_thb, cheap_month, scope, source, checked_at')
+    .eq('origin', 'BKK').in('country', ccs);
+  if (error) throw error;
+  const rows = data ?? [];
+  const out = cities.filter(c => c.country !== 'TH').map(c => {
+    const route = rows.filter(r => r.scope === 'route' && r.country === c.country && r.lat != null && km(c.lat, c.lon, r.lat, r.lon) <= 150)
+      .sort((a, b) => km(c.lat, c.lon, a.lat, a.lon) - km(c.lat, c.lon, b.lat, b.lon))[0];
+    const band = route ?? rows.find(r => r.scope === 'country' && r.country === c.country);
+    return band ? { for: c.name, country: c.country, matched: band.scope === 'route' ? band.city : `${c.country} (country)`, low_thb: band.low_thb, high_thb: band.high_thb, cheap_month: band.cheap_month, source: band.source, checked_at: band.checked_at } : null;
+  }).filter(Boolean);
+  // countries named without a city
+  for (const cc of ccs) {
+    if (out.some(o => o!.country === cc)) continue;
+    const band = rows.find(r => r.scope === 'country' && r.country === cc);
+    if (band) out.push({ for: cc, country: cc, matched: `${cc} (country)`, low_thb: band.low_thb, high_thb: band.high_thb, cheap_month: null, source: band.source, checked_at: band.checked_at });
+  }
+  return out;
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   const json = (body: unknown, status = 200) =>
@@ -283,13 +309,14 @@ Deno.serve(async req => {
       .slice(0, 8);
     // places only for the cities asked for (the planner sends its top candidates)
     const placeCities = cities.slice(0, Math.min(3, Math.max(0, Number(b.placesFor) || 0)));
-    const [hol, clim, ev, pl] = await Promise.all([
+    const [hol, clim, ev, pl, fa] = await Promise.all([
       holidays(countries, b.from, b.to),
       climate(cities),
       events(countries, b.from, b.to),
       places(placeCities).catch(e => placeCities.map(c => ({ name: c.name, country: c.country, status: 'failed' as const, list: [], error: String(e) }))),
+      fares(cities, countries).catch(() => []), // table missing until fares-seed.sql is run
     ]);
-    return json({ holidays: hol, climate: clim, events: ev, places: pl });
+    return json({ holidays: hol, climate: clim, events: ev, places: pl, fares: fa });
   } catch (e) {
     return json({ error: String((e as Error).message ?? e) }, 500);
   }

@@ -46,3 +46,8 @@ Nager.Date holidays + the bundled Thai list and events, with no climate.
   Send `placesFor: N` to get places for the first N cities. The first request for a city starts the fetch in the
   background (10-50 s on Wikidata) and answers `status: 'loading'`; the app then asks OpenStreetMap directly once.
   Areas refresh after 90 days. Opening hours are not in Wikidata; adding them from OpenStreetMap is a later step.
+- Fares (`fare_ranges`, `fares-seed.sql` from `data/fares-bkk.json`): rough round-trip economy ranges from Bangkok in THB,
+  read by hand from Expedia route pages (Sep-Dec 2026, 33 THB/USD). 16 checked routes + country bands (some estimated
+  from nearby routes). A city within 150 km of a route uses it, otherwise its country band. Not live prices: the app
+  shows them as a range with a "check real price" link (`flightsLink` in `src/lib/facts.ts`, Google Flights).
+  Re-check every few months: edit the JSON, run `scripts/build_seed.py`, paste `fares-seed.sql`.
