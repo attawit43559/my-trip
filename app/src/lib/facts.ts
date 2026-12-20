@@ -64,7 +64,7 @@ async function serverFacts(intent: Intent, from: string, to: string, countries: 
     const call = supabase.functions.invoke<ServerFacts>('trip-facts', { body: { from, to, countries, cities: intent.cities.slice(0, 8) } });
     const timeout = new Promise<null>(r => setTimeout(() => r(null), 20000));
     const res = await Promise.race([call, timeout]);
-    if (!res || res.error || !res.data || !res.data.holidays) return null;
+    if (!res || res.error || !res.data?.holidays || !Array.isArray(res.data.climate) || !Array.isArray(res.data.events)) return null;
     return res.data;
   } catch { return null; }
 }
@@ -86,15 +86,18 @@ export async function buildFactSheet(intent: Intent): Promise<string | null> {
   const ccs = ['TH', ...intent.countries.filter(c => c !== 'TH')];
   const srv = await serverFacts(intent, from, to, ccs);
   const hol: Record<string, Holiday[] | null> = {};
+  const partial = new Set<string>(); // some years of the window have no data
   if (srv) {
     for (const cc of ccs) {
       const h = srv.holidays[cc];
+      if (h && !h.covered && h.list.length) partial.add(cc);
       hol[cc] = h && (h.covered || h.list.length) ? h.list.map(x => ({ date: x.date, name: x.name_local && cc === 'TH' ? `${x.name} (${x.name_local})` : x.name })) : null;
     }
   } else {
     const years = [...new Set([+start.slice(0, 4), +end.slice(0, 4)])];
     await Promise.all(ccs.map(async cc => {
       const parts = await Promise.all(years.map(y => holidays(cc, y)));
+      if (parts.some(p => p) && parts.some(p => !p)) partial.add(cc);
       hol[cc] = parts.some(p => p) ? parts.flatMap(p => p ?? []) : null;
     }));
   }
@@ -103,6 +106,7 @@ export async function buildFactSheet(intent: Intent): Promise<string | null> {
     lines.push(`- ${d} ${dow(d)}${d >= start && d <= end ? ' [trip]' : ''}${tags.length ? ' — ' + tags.join('; ') : ''}`);
   }
   for (const cc of ccs) if (!hol[cc]) lines.push(`- (no holiday data for ${cc}; say it must be checked)`);
+  for (const cc of partial) lines.push(`- (holiday data for ${cc} covers only part of this window; say the rest must be checked)`);
   for (const cc of ccs) for (const n of srv?.holidays[cc]?.notes ?? []) lines.push(`- (${cc}: ${n})`);
 
   const sak = intent.countries.includes('JP') ? await sakura().catch(() => ({} as Awaited<ReturnType<typeof sakura>>)) : {};
@@ -120,7 +124,7 @@ export async function buildFactSheet(intent: Intent): Promise<string | null> {
   }
   // Verified events overlapping the window (±7 days) in the destination countries
   const ev = srv
-    ? srv.events.map(e => ({ name: e.name, city: e.city, start: e.start_date, end: e.end_date, kids: e.kids, source: e.source_url }))
+    ? srv.events.filter(e => intent.countries.includes(e.country)).map(e => ({ name: e.name, city: e.city, start: e.start_date, end: e.end_date, kids: e.kids, source: e.source_url }))
     : bundledEvents.events.filter(e => intent.countries.includes(e.country) && e.end >= from && e.start <= to);
   if (ev.length) {
     lines.push('', '## Verified events (dates checked on official pages; you may cite the link)');

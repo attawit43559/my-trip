@@ -60,7 +60,7 @@ async function holidays(countries: string[], from: string, to: string) {
 
 async function siteElevation(lat: number, lon: number): Promise<number | null> {
   try {
-    const r = await fetch(`https://api.opentopodata.org/v1/mapzen?locations=${lat.toFixed(4)},${lon.toFixed(4)}`, { signal: AbortSignal.timeout(8000) });
+    const r = await fetch(`https://api.opentopodata.org/v1/mapzen?locations=${lat.toFixed(4)},${lon.toFixed(4)}`, { signal: AbortSignal.timeout(6000) });
     if (!r.ok) return null;
     const e = (await r.json()).results?.[0]?.elevation;
     return Number.isFinite(e) ? Math.max(0, e) : null; // sea level for coast points that land in water
@@ -70,7 +70,7 @@ async function siteElevation(lat: number, lon: number): Promise<number | null> {
 export async function fetchClimate(lat: number, lon: number): Promise<{ months: Month[]; elev: number | null; grid_elev: number | null }> {
   const url = `https://power.larc.nasa.gov/api/temporal/daily/point?parameters=T2M_MAX,T2M_MIN,PRECTOTCORR&community=RE` +
     `&latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&start=${YEARS[0]}0101&end=${YEARS[1]}1231&format=JSON`;
-  const [r, elev] = await Promise.all([fetch(url, { signal: AbortSignal.timeout(25000) }), siteElevation(lat, lon)]);
+  const [r, elev] = await Promise.all([fetch(url, { signal: AbortSignal.timeout(12000) }), siteElevation(lat, lon)]);
   if (!r.ok) throw new Error(`NASA POWER ${r.status}`);
   const j = await r.json();
   const p = j.properties.parameter as Record<'T2M_MAX' | 'T2M_MIN' | 'PRECTOTCORR', Record<string, number>>;
