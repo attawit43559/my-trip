@@ -124,8 +124,8 @@ export default function TripScreen() {
           <View style={s.head}>
             <Pressable style={s.round} accessibilityLabel="กลับ" onPress={back}><Icon name="back" size={20} /></Pressable>
             <View style={{ flex: 1 }}>
-              <Text style={s.h1} numberOfLines={1}>{title}</Text>
-              {!!sub && <Text style={s.small} numberOfLines={1}>{sub}</Text>}
+              <Text style={s.h1} numberOfLines={2}>{title}</Text>
+              {!!sub && <Text style={s.small} numberOfLines={2}>{sub}</Text>}
             </View>
             {tab === 'plan' && d && (
               <Pressable style={s.round} accessibilityLabel="เพิ่มรายการ" onPress={() => router.push({ pathname: '/trip/item', params: { id, day: String(di) } })}><Icon name="plus" size={20} /></Pressable>
@@ -161,11 +161,11 @@ export default function TripScreen() {
             <View>
               {trip.packing.map((p, i) => (
                 <View key={i} style={s.packRow}>
-                  <Pressable style={{ flexDirection: 'row', flex: 1, gap: 12, alignItems: 'center' }} onPress={() => updateTrip(id, t => { t.packing[i].done = !t.packing[i].done; return t; })}>
+                  <Pressable style={{ flexDirection: 'row', flex: 1, gap: 12, alignItems: 'center', minHeight: 52 }} accessibilityRole="checkbox" accessibilityState={{ checked: p.done }} onPress={() => updateTrip(id, t => { t.packing[i].done = !t.packing[i].done; return t; })}>
                     <View style={[s.box, p.done && s.boxOn]}>{p.done && <Icon name="check" size={15} color="#fff" width={2.4} />}</View>
                     <Text style={[s.packT, p.done && s.doneT]}>{p.text}</Text>
                   </Pressable>
-                  <Pressable hitSlop={10} accessibilityLabel="ลบ" onPress={() => updateTrip(id, t => { t.packing.splice(i, 1); return t; })}><Icon name="close" size={16} color={C.muted} /></Pressable>
+                  <Pressable style={s.del} accessibilityLabel={`ลบ ${p.text}`} onPress={() => updateTrip(id, t => { t.packing.splice(i, 1); return t; })}><Icon name="close" size={16} color={C.muted} /></Pressable>
                 </View>
               ))}
               <View style={s.addRow}>
@@ -212,7 +212,7 @@ const s = StyleSheet.create({
   roundSoft: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
   pill: { minHeight: 44, borderRadius: 22, paddingHorizontal: 18, justifyContent: 'center' },
   pillT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
-  h1: { fontFamily: F.displayBold, fontSize: 24, lineHeight: 32, color: C.ink },
+  h1: { fontFamily: F.displayBold, fontSize: 22, lineHeight: 30, color: C.ink },
   small: { fontFamily: F.body, fontSize: 13, lineHeight: 19, color: C.muted },
   muted: { fontFamily: F.body, color: C.muted, fontSize: 14 },
   sec: { fontFamily: F.displayBold, fontSize: 18, color: C.ink, marginTop: 6 },
@@ -231,7 +231,8 @@ const s = StyleSheet.create({
   inviteT: { fontFamily: F.bold, fontSize: 16, color: C.ink },
   btn: { flexDirection: 'row', gap: 8, backgroundColor: C.ink, minHeight: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center' },
   btnT: { fontFamily: F.bold, color: '#fff', fontSize: 15 },
-  packRow: { flexDirection: 'row', alignItems: 'center', minHeight: 50, borderBottomWidth: 1, borderColor: C.line },
+  del: { width: 44, height: 44, alignItems: 'center', justifyContent: 'flex-end', flexDirection: 'row' },
+  packRow: { flexDirection: 'row', alignItems: 'center', minHeight: 52, borderBottomWidth: 1, borderColor: C.line },
   box: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: '#C9C9CE', alignItems: 'center', justifyContent: 'center' },
   boxOn: { backgroundColor: C.ink, borderColor: C.ink },
   packT: { fontFamily: F.body, fontSize: 15, color: C.ink, flexShrink: 1 },

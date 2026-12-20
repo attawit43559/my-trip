@@ -82,7 +82,7 @@ const s = StyleSheet.create({
   card: { backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 14, marginBottom: 12, gap: 6 },
   h: { fontSize: 15, fontFamily: F.bold, color: C.ink },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { backgroundColor: C.accentSoft, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6 },
+  chip: { backgroundColor: C.soft, borderRadius: 20, paddingHorizontal: 14, minHeight: 44, justifyContent: 'center' },
   chipT: { color: C.accent, fontFamily: F.medium },
   row: { flexDirection: 'row', gap: 8, marginTop: 4 },
   input: { fontFamily: F.body, flex: 1, backgroundColor: C.bg, borderWidth: 1, borderColor: C.line, borderRadius: 10, padding: 10, fontSize: 15, color: C.ink },

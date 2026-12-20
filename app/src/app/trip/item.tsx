@@ -90,7 +90,7 @@ const s = StyleSheet.create({
   label: { fontSize: 14, fontFamily: F.bold, color: C.ink, marginBottom: 6, marginTop: 4 },
   input: { fontFamily: F.body, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, fontSize: 15, color: C.ink, marginBottom: 12 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
-  chip: { borderWidth: 1, borderColor: C.line, backgroundColor: C.card, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7 },
+  chip: { borderWidth: 1, borderColor: C.line, backgroundColor: C.card, borderRadius: 22, paddingHorizontal: 14, minHeight: 44, justifyContent: 'center' },
   typeChip: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   chipOn: { backgroundColor: C.accent, borderColor: C.accent },
   chipT: { color: C.ink },

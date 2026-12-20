@@ -81,7 +81,7 @@ const s = StyleSheet.create({
   big: { fontSize: 28, fontFamily: F.bold },
   hint: { fontFamily: F.body, fontSize: 13, color: C.muted, marginBottom: 4 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 6 },
-  chip: { borderWidth: 1, borderColor: C.line, backgroundColor: C.card, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7 },
+  chip: { borderWidth: 1, borderColor: C.line, backgroundColor: C.card, borderRadius: 22, paddingHorizontal: 14, minHeight: 44, justifyContent: 'center' },
   chipOn: { backgroundColor: C.accent, borderColor: C.accent },
   chipT: { color: C.ink },
   chipTOn: { color: '#fff', fontFamily: F.bold },

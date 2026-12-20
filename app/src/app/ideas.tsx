@@ -101,7 +101,7 @@ export default function Ideas() {
 }
 
 const s = StyleSheet.create({
-  head: { fontFamily: F.body, color: C.accent, fontSize: 15 },
+  head: { fontFamily: F.medium, color: C.ink, fontSize: 15, paddingVertical: 12, paddingHorizontal: 4 },
   list: { padding: 16, paddingBottom: 24 },
   title: { fontSize: 26, fontFamily: F.displayBold, color: C.ink, marginTop: 8 },
   sub: { fontFamily: F.body, fontSize: 15, color: C.muted, lineHeight: 22, marginTop: 8, marginBottom: 16 },

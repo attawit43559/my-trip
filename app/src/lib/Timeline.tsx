@@ -133,7 +133,7 @@ const s = StyleSheet.create({
   line: { flex: 1, width: 1, backgroundColor: C.line, minHeight: 12 },
   body: { flex: 1, paddingTop: 4, paddingBottom: 16, gap: 2 },
   name: { fontFamily: F.bold, fontSize: 16, lineHeight: 23, color: C.ink },
-  leg: { flexDirection: 'row', gap: 12, minHeight: 34 },
+  leg: { flexDirection: 'row', gap: 12, minHeight: 44 },
   legRail: { width: 32, alignItems: 'center' },
   legLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   route: { flexDirection: 'row', gap: 6, alignItems: 'center', alignSelf: 'flex-start', minHeight: 44, marginLeft: 60 },
