@@ -29,7 +29,8 @@ Nager.Date holidays + the bundled Thai list and events, with no climate.
 1. SQL Editor > New query > paste `facts.sql` > Run (tables + read-only rules).
 2. SQL Editor > New query > paste `facts-seed.sql` > Run (≈2,700 holidays for 62 countries, 2026-2028, and the verified events).
 3. Edge Functions > Deploy a new function > Via Editor: name it `trip-facts`, paste `functions/trip-facts/index.ts`, Deploy.
-   Leave "Verify JWT" on (the app sends its publishable key). With the CLI instead: `supabase functions deploy trip-facts`.
+   Turn **Verify JWT off** for this function: the app may call it before sign-in, and the publishable key is not a JWT.
+   It only serves public data. With the CLI instead: `supabase functions deploy trip-facts --no-verify-jwt`.
 
 ## Sources
 - Holidays: python-holidays (`scripts/build_seed.py`), Thai 2027 from the hand-checked Bank of Thailand list

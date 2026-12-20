@@ -11,7 +11,16 @@
 // with the town's height from Open Topo Data (Mapzen DEM).
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
-const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+// Server-side key: the legacy service role key, or the first of the new-style secret keys.
+function secretKey(): string {
+  const legacy = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? Deno.env.get('SUPABASE_SECRET_KEY');
+  if (legacy) return legacy;
+  const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}') as Record<string, string>;
+  const k = keys.default ?? Object.values(keys)[0];
+  if (!k) throw new Error('no secret key in the function environment');
+  return k;
+}
+const db = createClient(Deno.env.get('SUPABASE_URL')!, secretKey(), {
   auth: { persistSession: false },
 });
 
