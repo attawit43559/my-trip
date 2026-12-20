@@ -43,15 +43,16 @@ export function Destinations({ options, onChoose, disabled }: { options: Option[
   const { width } = useWindowDimensions();
   const [on, setOn] = useState(0);
   const ref = useRef<ScrollViewInstance>(null);
-  const cardW = Math.min(300, width - 90);
-  const go = (i: number) => { setOn(i); ref.current?.scrollTo({ x: i * (cardW + 10), animated: true }); };
+  // One card fills the content width (20pt margins like the rest of the screen); no half-cut neighbour.
+  const cardW = width - 40;
+  const go = (i: number) => { setOn(i); ref.current?.scrollTo({ x: i * (cardW + 20), animated: true }); };
   return (
     <View style={{ gap: 12 }}>
-      <View style={{ marginHorizontal: -20 }}><OptionMap options={options} on={on} onPick={go} /></View>
+      <View style={s.mapBox}><OptionMap options={options} on={on} onPick={go} /></View>
       <ScrollView
-        ref={ref} horizontal showsHorizontalScrollIndicator={false} snapToInterval={cardW + 10} decelerationRate="fast"
-        contentContainerStyle={{ gap: 10, paddingHorizontal: 20 }} style={{ marginHorizontal: -20 }}
-        onMomentumScrollEnd={e => setOn(Math.max(0, Math.min(options.length - 1, Math.round(e.nativeEvent.contentOffset.x / (cardW + 10)))))}>
+        ref={ref} horizontal showsHorizontalScrollIndicator={false} snapToInterval={cardW + 20} decelerationRate="fast"
+        contentContainerStyle={{ gap: 20, paddingHorizontal: 20 }} style={{ marginHorizontal: -20 }}
+        onMomentumScrollEnd={e => setOn(Math.max(0, Math.min(options.length - 1, Math.round(e.nativeEvent.contentOffset.x / (cardW + 20)))))}>
         {options.map((o, i) => {
           const sel = i === on;
           return (
@@ -60,7 +61,7 @@ export function Destinations({ options, onChoose, disabled }: { options: Option[
                 <View style={s.art}><MarkArt text={[o.title, o.base]} size={22} /></View>
                 <View style={{ flex: 1 }}>
                   <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <Text style={s.cardT}>{o.title}</Text>
+                    <Text style={s.cardT} numberOfLines={2}>{o.title}</Text>
                     {i === 0 && <Text style={s.rec}>แนะนำ</Text>}
                   </View>
                   {!!o.weather && <Text style={s.small} numberOfLines={1}>{o.weather}</Text>}
@@ -68,7 +69,7 @@ export function Destinations({ options, onChoose, disabled }: { options: Option[
               </View>
               {!!o.why && <Text style={s.why} numberOfLines={2}>{o.why}</Text>}
               {!!o.tags?.length && <View style={s.tags}>{o.tags.slice(0, 3).map(t => <Text key={t} style={s.tag}>{t}</Text>)}</View>}
-              <Pressable style={[s.pick, sel ? s.pickOn : null, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => (sel ? onChoose(o) : go(i))}>
+              <Pressable style={[s.pick, { marginTop: 'auto' }, sel ? s.pickOn : null, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => (sel ? onChoose(o) : go(i))}>
                 <Text style={[s.pickT, sel && { color: '#fff' }]}>{sel ? 'เลือกแบบนี้' : 'ดูแบบนี้'}</Text>
               </Pressable>
             </Pressable>
@@ -254,6 +255,7 @@ const s = StyleSheet.create({
   textBtnT: { fontFamily: F.medium, fontSize: 14, color: C.muted, textDecorationLine: 'underline' },
   stepT: { fontFamily: F.body, fontSize: 11.5, color: C.muted },
   card: { padding: 14, borderRadius: 22, borderWidth: 1, borderColor: C.line, backgroundColor: '#fff', gap: 8 },
+  mapBox: { borderRadius: 22, overflow: 'hidden', borderWidth: 1, borderColor: C.line },
   cardOn: { borderWidth: 1.5, borderColor: C.ink },
   art: { width: 48, height: 48, borderRadius: 14, backgroundColor: '#F6F5F3', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   cardT: { fontFamily: F.bold, fontSize: 16, color: C.ink },
@@ -261,7 +263,7 @@ const s = StyleSheet.create({
   why: { fontFamily: F.body, fontSize: 13.5, lineHeight: 20, color: C.ink },
   tags: { flexDirection: 'row', gap: 4, flexWrap: 'wrap' },
   tag: { fontFamily: F.body, fontSize: 12, color: C.muted, backgroundColor: C.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
-  pick: { minHeight: 44, borderRadius: 22, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
+  pick: { minHeight: 44, borderRadius: 22, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
   pickOn: { backgroundColor: C.ink },
   pickT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6 },

@@ -3,7 +3,7 @@ import { Pressable, View } from 'react-native';
 import { Option } from '../planner';
 import Pin from './Pin';
 
-export default function OptionMap({ options, on, onPick, height = 260 }: { options: Option[]; on: number; onPick: (i: number) => void; height?: number }) {
+export default function OptionMap({ options, on, onPick, height = 230 }: { options: Option[]; on: number; onPick: (i: number) => void; height?: number }) {
   const pts = options.map((o, i) => ({ o, i })).filter(p => typeof p.o.lat === 'number');
   if (!pts.length) return null;
   const lats = pts.map(p => p.o.lat), lons = pts.map(p => p.o.lon);
@@ -13,8 +13,8 @@ export default function OptionMap({ options, on, onPick, height = 260 }: { optio
   return (
     <View style={{ height, backgroundColor: '#F2F1ED' }}>
       {pts.map(({ o, i }) => (
-        <Pressable key={i} onPress={() => onPick(i)} style={{ position: 'absolute', left: `${12 + x(o.lon) * 76}%`, top: 40 + y(o.lat) * (height - 90), transform: [{ translateX: '-50%' }], zIndex: i === on ? 2 : 1 }}>
-          <Pin label={o.title} on={i === on} />
+        <Pressable key={i} onPress={() => onPick(i)} style={{ position: 'absolute', left: `${22 + x(o.lon) * 56}%`, top: 12 + y(o.lat) * (height - 70), transform: [{ translateX: '-50%' }], zIndex: i === on ? 2 : 1 }}>
+          <Pin label={o.title.split(' (')[0]} on={i === on} />
         </Pressable>
       ))}
     </View>

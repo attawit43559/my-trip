@@ -40,7 +40,17 @@ export default function PlanWithAI() {
   const asked = useRef(false);
 
   useFocusEffect(useCallback(() => { getApiKey().then(k => setHasKey(!!k)); }, []));
-  useEffect(() => { setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 80); }, [chat.length, stage]);
+  // While waiting, show the bottom (your message + spinner). When a reply lands, scroll to where the reply
+  // starts rather than the very end, so its text and cards are read from the top.
+  const replyY = useRef(0);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const lastMsg = chat[chat.length - 1];
+      if (!stage && lastMsg?.role === 'assistant') scroll.current?.scrollTo({ y: Math.max(0, replyY.current - 8), animated: true });
+      else scroll.current?.scrollToEnd({ animated: true });
+    }, 120);
+    return () => clearTimeout(t);
+  }, [chat.length, stage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Coming from the "new trip" screen: start a fresh plan with that question.
   useEffect(() => {
@@ -97,14 +107,18 @@ export default function PlanWithAI() {
   const options = last ? parseOptions(last.text) : [];
   const asks = last ? parseAsk(last.text) : [];
   const step = plan ? 2 : choice || asks.length ? 1 : 0;
-  const quick = (last && parseQuick(last.text).length ? parseQuick(last.text) : chat.length ? DEFAULT_QUICK[step] : []) ?? [];
+  const quickRaw = (last && parseQuick(last.text).length ? parseQuick(last.text) : chat.length ? DEFAULT_QUICK[step] : []) ?? [];
+  const quick = options.length && !plan ? quickRaw.filter(q => !q.startsWith('เลือก')) : quickRaw;
   const title = plan?.title || choice?.title || (chat[0]?.text ?? 'วางแผนทริปใหม่');
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView ref={scroll} contentContainerStyle={{ paddingTop: inset.top + 10, paddingHorizontal: 20, paddingBottom: dockH + 16, gap: 16 }} keyboardShouldPersistTaps="handled">
+      {/* Header stays put with a solid background, so chat never scrolls under the status bar. */}
+      <View style={[s.head, { paddingTop: inset.top + 6 }]}>
         <StepHeader title={title} step={step} onBack={back} onReset={chat.length ? reset : undefined} />
+      </View>
+      <ScrollView ref={scroll} contentContainerStyle={{ paddingTop: 16, paddingHorizontal: 20, paddingBottom: dockH + 16, gap: 16 }} keyboardShouldPersistTaps="handled">
 
         {hasKey === false && (
           <Pressable style={s.notice} onPress={() => router.push('/settings')}>
@@ -125,7 +139,7 @@ export default function PlanWithAI() {
             ? <Text key={i} style={s.picked}>✓ {m.text}</Text>
             : <View key={i} style={s.me}><Text style={s.meT}>{m.text}</Text></View>
         ) : (
-          <View key={i} style={i === lastIdx ? null : { opacity: 0.75 }}>
+          <View key={i} style={i === lastIdx ? null : { opacity: 0.75 }} onLayout={i === lastIdx ? e => { replyY.current = e.nativeEvent.layout.y; } : undefined}>
             <Markdown text={stripBlocks(m.text)} />
           </View>
         ))}
@@ -152,6 +166,7 @@ export default function PlanWithAI() {
 }
 
 const s = StyleSheet.create({
+  head: { paddingHorizontal: 20, paddingBottom: 12, backgroundColor: C.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line, zIndex: 2 },
   h1: { fontFamily: F.displayBold, fontSize: 24, lineHeight: 34, color: C.ink },
   small: { fontFamily: F.body, fontSize: 14, lineHeight: 21, color: C.muted },
   notice: { backgroundColor: C.accentSoft, borderRadius: 16, padding: 14 },
