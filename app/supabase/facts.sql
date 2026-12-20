@@ -122,3 +122,26 @@ drop policy if exists "anyone reads places" on public.places;
 create policy "anyone reads places" on public.places for select using (true);
 grant select on public.places to anon, authenticated;
 grant select, insert, update, delete on public.places, public.place_areas to service_role;
+
+-- B3-lite: rough round-trip economy fare ranges from Bangkok (THB), read by hand from fare sites.
+-- scope 'route' = checked for this city; 'country' = a band for the whole country (some estimated from nearby routes).
+create table if not exists public.fare_ranges (
+  origin text not null,             -- 'BKK'
+  country text not null,
+  city text not null,               -- '' for a country band
+  code text,                        -- city / airport code, e.g. TYO
+  lat double precision,
+  lon double precision,
+  low_thb int not null,
+  high_thb int not null,
+  cheap_month int,                  -- typically cheapest month (1-12)
+  scope text not null check (scope in ('route', 'country')),
+  source text not null,
+  checked_at date not null,
+  primary key (origin, country, city)
+);
+alter table public.fare_ranges enable row level security;
+drop policy if exists "anyone reads fares" on public.fare_ranges;
+create policy "anyone reads fares" on public.fare_ranges for select using (true);
+grant select on public.fare_ranges to anon, authenticated;
+grant select, insert, update, delete on public.fare_ranges to service_role;

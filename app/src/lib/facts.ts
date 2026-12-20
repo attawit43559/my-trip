@@ -56,7 +56,9 @@ type ServerFacts = {
   climate: ({ name: string; country: string; months: Month[]; years: string; source: string } | { name: string; country: string; error: string })[];
   events: { name: string; country: string; city: string; start_date: string; end_date: string; kids: boolean; source_url: string }[];
   places?: { name: string; country: string; status: 'done' | 'loading' | 'failed'; list: ServerPlace[] }[];
+  fares?: ServerFare[];
 };
+export type ServerFare = { for: string; country: string; matched: string; low_thb: number; high_thb: number; cheap_month: number | null; source: string; checked_at: string };
 export type ServerPlace = { id: string; name: string; name_th: string | null; name_local: string | null; kinds: string[]; kids: boolean; indoor: boolean; lat: number; lon: number; website: string | null; links: number };
 
 // One request for everything; 20 s covers the first visit to a new city (the server fetches and stores its climate).
@@ -138,6 +140,14 @@ export async function buildFactSheet(intent: Intent): Promise<string | null> {
     for (const e of ev) lines.push(`- ${e.name}, ${e.city}: ${e.start} to ${e.end}${e.kids ? ' (family-friendly)' : ''} · ${e.source}`);
   }
 
+  // Rough fares from Bangkok (hand-checked ranges, not live prices)
+  const fares = Array.isArray(srv?.fares) ? srv.fares : [];
+  if (fares.length) {
+    const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    lines.push('', `## Flight price estimate from Bangkok (round trip, economy, per person; rough ranges checked ${fares[0].checked_at}; Thai long holidays are often above the range; always quote as a range and tell the user to check live prices)`);
+    for (const f of fares) lines.push(`- ${f.for}${f.matched !== f.for ? ` (using ${f.matched})` : ''}: ${f.low_thb.toLocaleString('en-US')}–${f.high_thb.toLocaleString('en-US')} THB${f.cheap_month ? `; often cheapest in ${M[f.cheap_month - 1]}` : ''}`);
+  }
+
   // Real places near the top two candidate cities. From our server (Wikidata: notable places, closed ones removed,
   // kid / indoor tags); while the server is still fetching a new city, ask OpenStreetMap directly as before.
   const top = intent.cities.slice(0, 2);
@@ -153,4 +163,18 @@ export async function buildFactSheet(intent: Intent): Promise<string | null> {
     lines.push(...near[i].lines);
   }
   return lines.join('\n');
+}
+
+// "Check real price" link: Google Flights search from Bangkok for these dates.
+export const flightsLink = (to: string, start?: string | null, end?: string | null) =>
+  'https://www.google.com/travel/flights?q=' + encodeURIComponent(`Flights to ${to} from Bangkok${start ? ` on ${start}` : ''}${end ? ` through ${end}` : ''}`);
+
+// "This is wrong" button: saves a report for a person to check (signed-in users only).
+// kind: holiday / climate / event / place / price; ref: e.g. 'TH 2027-07-19' or a place id.
+export async function reportFact(kind: 'holiday' | 'climate' | 'event' | 'place' | 'price', ref: string, message: string): Promise<boolean> {
+  if (!supabase) return false;
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return false;
+  const { error } = await supabase.from('fact_reports').insert({ kind, ref: ref.slice(0, 200), message: message.slice(0, 1000), user_id: session.user.id });
+  return !error;
 }
