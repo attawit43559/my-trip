@@ -168,3 +168,13 @@ export async function buildFactSheet(intent: Intent): Promise<string | null> {
 // "Check real price" link: Google Flights search from Bangkok for these dates.
 export const flightsLink = (to: string, start?: string | null, end?: string | null) =>
   'https://www.google.com/travel/flights?q=' + encodeURIComponent(`Flights to ${to} from Bangkok${start ? ` on ${start}` : ''}${end ? ` through ${end}` : ''}`);
+
+// "This is wrong" button: saves a report for a person to check (signed-in users only).
+// kind: holiday / climate / event / place / price; ref: e.g. 'TH 2027-07-19' or a place id.
+export async function reportFact(kind: 'holiday' | 'climate' | 'event' | 'place' | 'price', ref: string, message: string): Promise<boolean> {
+  if (!supabase) return false;
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return false;
+  const { error } = await supabase.from('fact_reports').insert({ kind, ref: ref.slice(0, 200), message: message.slice(0, 1000), user_id: session.user.id });
+  return !error;
+}

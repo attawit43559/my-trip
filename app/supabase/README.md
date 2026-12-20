@@ -51,3 +51,7 @@ Nager.Date holidays + the bundled Thai list and events, with no climate.
   from nearby routes). A city within 150 km of a route uses it, otherwise its country band. Not live prices: the app
   shows them as a range with a "check real price" link (`flightsLink` in `src/lib/facts.ts`, Google Flights).
   Re-check every few months: edit the JSON, run `scripts/build_seed.py`, paste `fares-seed.sql`.
+- Events: `src/data/events.json` is the list (also bundled as the app's fallback). Traditional festivals with fixed
+  yearly dates are marked "same dates every year; programme not yet published". After editing, run
+  `scripts/build_seed.py` and paste `events-seed.sql`.
+- Reports: `reportFact(kind, ref, message)` in `src/lib/facts.ts` saves a "this is wrong" report (signed in only).
