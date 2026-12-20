@@ -1,15 +1,14 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
-import { Kanit_600SemiBold, Kanit_700Bold } from '@expo-google-fonts/kanit';
-import { Sarabun_400Regular, Sarabun_600SemiBold, Sarabun_700Bold } from '@expo-google-fonts/sarabun';
+import { IBMPlexSansThai_400Regular, IBMPlexSansThai_500Medium, IBMPlexSansThai_600SemiBold, IBMPlexSansThai_700Bold } from '@expo-google-fonts/ibm-plex-sans-thai';
 import { C, F } from '../lib/theme';
 import { startSync } from '../lib/sync';
 
 startSync();
 
 export default function RootLayout() {
-  const [loaded, error] = useFonts({ Kanit_600SemiBold, Kanit_700Bold, Sarabun_400Regular, Sarabun_600SemiBold, Sarabun_700Bold });
+  const [loaded, error] = useFonts({ IBMPlexSansThai_400Regular, IBMPlexSansThai_500Medium, IBMPlexSansThai_600SemiBold, IBMPlexSansThai_700Bold });
   if (!loaded && !error) return null;
   return (
     <>
@@ -24,6 +23,7 @@ export default function RootLayout() {
         <Stack.Screen name="settings" options={{ title: 'ตั้งค่า' }} />
         <Stack.Screen name="plan/index" options={{ title: 'แผนจาก AI' }} />
         <Stack.Screen name="trip/[id]" options={{ title: 'ทริป', headerShown: false }} />
+        <Stack.Screen name="create" options={{ headerShown: false, presentation: 'modal' }} />
         <Stack.Screen name="trip/new" options={{ title: 'สร้างทริป' }} />
         <Stack.Screen name="trip/edit" options={{ title: 'แก้ไขทริป' }} />
         <Stack.Screen name="trip/item" options={{ title: 'รายการ' }} />

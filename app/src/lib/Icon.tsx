@@ -21,6 +21,15 @@ const P: Record<string, string[]> = {
   check: ['M5 12l5 5 9-10'],
   close: ['M6 6l12 12M18 6L6 18'],
   umbrella: ['M3 12a9 9 0 0118 0zM12 12v7a2 2 0 01-4 0'],
+  arrowUpRight: ['M7 17L17 7M9 7h8v8'],
+  arrowUp: ['M12 19V5M6 11l6-6 6 6'],
+  more: ['M4 7h16M4 12h16M4 17h16'],
+  personPlus: ['M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-3.5 3-6 7-6s7 2.5 7 6M19 8v6M16 11h6'],
+  star: ['M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z'],
+  sun: ['M12 16a4 4 0 100-8 4 4 0 000 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'],
+  leaf: ['M5 19C5 10 11 5 20 5c0 9-5 14-14 14zM5 19l8-8'],
+  walk: ['M13 5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM10 22l2-7 3 3v6M8 12l3-4 3 1 2 4M12 15l-1-6'],
+  pin: ['M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11z', 'M12 12a2 2 0 100-4 2 2 0 000 4z'],
   // item types
   sight: ['M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11z', 'M12 12a2 2 0 100-4 2 2 0 000 4z'],
   food: ['M7 3v8a2 2 0 002 2v8M11 3v8M3 3v6a4 4 0 004 4M17 21V3c-2 1-3 4-3 8h3'],
@@ -31,7 +40,7 @@ const P: Record<string, string[]> = {
 
 export type IconName = keyof typeof P;
 
-export default function Icon({ name, size = 22, color = '#14213D', width = 2 }: { name: IconName | string; size?: number; color?: string; width?: number }) {
+export default function Icon({ name, size = 22, color = '#111111', width = 1.8 }: { name: IconName | string; size?: number; color?: string; width?: number }) {
   const paths = P[name] ?? P.sight;
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round">

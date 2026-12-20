@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ScrollViewInstance } from 'react-native';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { router, Stack, useFocusEffect } from 'expo-router';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback } from 'react';
 import { getApiKey } from '../lib/storage';
 import { parseOptions, planTurn, stripBlocks } from '../lib/planner';
@@ -13,23 +13,33 @@ import Markdown from '../lib/Markdown';
 const STARTERS = ['เมษายน อยากไปที่อากาศเย็น ๆ ไม่ไกลจากไทย เที่ยวกับลูกเล็ก', 'ปลายปีอยากไปญี่ปุ่น 6 วัน ไปโซนไหนดี', 'กรกฎาคม อยากไปยุโรป 9 วัน เน้นธรรมชาติ'];
 
 export default function Ideas() {
-  const [chat, setChat] = usePersisted<ChatMsg[]>(K.chat, []);
-  const [profile] = usePersisted(K.profile, emptyProfile);
+  const [chat, setChat, chatReady] = usePersisted<ChatMsg[]>(K.chat, []);
+  const [profile, , profileReady] = usePersisted(K.profile, emptyProfile);
   const [plan, setPlan] = usePersisted<Itinerary | null>(K.plan, null);
   const [input, setInput] = useState('');
   const [stage, setStage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
+  const { q } = useLocalSearchParams<{ q?: string }>();
+  const asked = useRef(false);
 
   useFocusEffect(useCallback(() => { getApiKey().then(k => setHasKey(!!k)); }, []));
   useEffect(() => { setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50); }, [chat.length, stage]);
 
-  async function send(text: string) {
-    const key = await getApiKey();
-    if (!key) { router.push('/settings'); return; }
+  // Coming from the "new trip" screen: start a fresh chat with that question.
+  useEffect(() => {
+    if (!q || asked.current || !chatReady || !profileReady) return;
+    asked.current = true;
+    setPlan(null);
+    send(q, []);
+  }, [q, chatReady, profileReady]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function send(text: string, base: ChatMsg[] = chat) {
     const t = text.trim(); if (!t || stage) return;
-    const next: ChatMsg[] = [...chat, { role: 'user', text: t, at: Date.now() }];
+    const key = await getApiKey();
+    if (!key) { setInput(t); router.push('/settings'); return; }
+    const next: ChatMsg[] = [...base, { role: 'user', text: t, at: Date.now() }];
     setChat(next); setInput(''); setError(null);
     try {
       const res = await planTurn(key, profile, next, setStage);

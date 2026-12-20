@@ -1,21 +1,22 @@
-// Travel-poster look (design B): white sheets over an illustrated destination,
-// deep navy ink, one red accent, and a colour per kind of stop.
+// Modern minimal look (round 5): white, near-black ink, one red accent, thin grey lines,
+// line-art pictures and frosted-glass bars. Every screen reads its colours and fonts from here.
 export const C = {
-  bg: '#FFFFFF', card: '#FFFFFF', ink: '#14213D', muted: '#56607A', line: '#E6E8EF',
-  soft: '#EEF0F6', accent: '#D63A4A', accentSoft: '#FFE9EA', user: '#14213D', danger: '#B3261E',
+  bg: '#FFFFFF', card: '#FFFFFF', ink: '#111111', muted: '#6B6B70', line: '#EDEDEF',
+  soft: '#F4F4F5', art: '#F4F1EC', accent: '#FF5A4E', accentSoft: '#FFEDEB', accentInk: '#C42D22',
+  user: '#111111', danger: '#B3261E',
 };
 
-// One colour + soft tint per item type (kept from the old My Trip idea of colour by category).
+// One colour + soft tint per item type (used by the item form chips and map pins).
 export const CAT: Record<string, { c: string; soft: string; label: string }> = {
   sight: { c: '#2C7A2B', soft: '#E2F5E2', label: 'เที่ยว' },
   food: { c: '#A85400', soft: '#FFF0DC', label: 'กิน' },
   transport: { c: '#18767F', soft: '#E2F3F4', label: 'เดินทาง' },
   hotel: { c: '#6A3A86', soft: '#F1E5F6', label: 'ที่พัก' },
-  rest: { c: '#56607A', soft: '#EEF0F6', label: 'พัก' },
+  rest: { c: '#6B6B70', soft: '#F4F4F5', label: 'พัก' },
 };
 
-// Fonts are loaded in app/_layout.tsx. Kanit for titles and numbers, Sarabun for text.
+// IBM Plex Sans Thai, loaded in app/_layout.tsx.
 export const F = {
-  body: 'Sarabun_400Regular', medium: 'Sarabun_600SemiBold', bold: 'Sarabun_700Bold',
-  display: 'Kanit_600SemiBold', displayBold: 'Kanit_700Bold',
+  body: 'IBMPlexSansThai_400Regular', medium: 'IBMPlexSansThai_500Medium', bold: 'IBMPlexSansThai_600SemiBold',
+  display: 'IBMPlexSansThai_600SemiBold', displayBold: 'IBMPlexSansThai_700Bold',
 };

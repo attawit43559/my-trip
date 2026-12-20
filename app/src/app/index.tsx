@@ -1,42 +1,67 @@
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+// Home (round-5 design): greeting, the next trip as one big line-art card, past trips as
+// small cards, and one glass "new trip" dock. Three states: next trip / only past trips / first open.
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Trip, tripStatus, useTrips } from '../lib/trips';
-import { thaiDate } from '../lib/dates';
+import { daysUntil, thaiMonthYear, thaiRange, todayISO } from '../lib/dates';
 import { C, F } from '../lib/theme';
 import { supabase } from '../lib/supabase';
 import { useSession, useSyncStatus } from '../lib/sync';
-import Scene from '../lib/Scene';
+import { HeroArt, MarkArt } from '../lib/LineArt';
+import Glass from '../lib/Glass';
 import Icon from '../lib/Icon';
-import TabBar from '../lib/TabBar';
 
-function daysUntil(iso: string) {
-  const today = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
-  return Math.round((+new Date(iso + 'T00:00:00Z') - +today) / 86400000);
+const open = (t: Trip) => router.push({ pathname: '/trip/[id]', params: { id: t.id } });
+
+function chipText(t: Trip) {
+  if (tripStatus(t) === 'now') return `กำลังเที่ยว · วันที่ ${daysUntil(todayISO(), t.start) + 1} จาก ${t.days.length}`;
+  const n = daysUntil(t.start);
+  return n <= 0 ? 'วันนี้' : n === 1 ? 'พรุ่งนี้' : `อีก ${n} วัน`;
 }
 
-const open = (t: Trip, tab?: string) => router.push({ pathname: '/trip/[id]', params: tab ? { id: t.id, tab } : { id: t.id } });
+function places(t: Trip) {
+  const names = [...new Set(t.stays.map(s => s.area || s.name).filter(Boolean))].slice(0, 2);
+  return names.length ? ` · ${names.join(', ')}` : '';
+}
 
-function Countdown({ t }: { t: Trip }) {
-  const st = tripStatus(t);
-  if (st === 'past') return null;
-  const n = st === 'now' ? 1 - daysUntil(t.start) : daysUntil(t.start);
+function NextTrip({ t }: { t: Trip }) {
   return (
-    <View style={{ alignItems: 'flex-end' }}>
-      <Text style={s.count}>{n}</Text>
-      <Text style={s.countT}>{st === 'now' ? `วันของทริป` : 'วันก่อนบิน'}</Text>
-    </View>
+    <Pressable onPress={() => open(t)} accessibilityRole="button" accessibilityLabel={`เปิดทริป ${t.name}`}>
+      <View style={s.art}>
+        <HeroArt text={t.name} height={200} />
+        <Glass style={s.chip}><Text style={s.chipT}>{chipText(t)}</Text></Glass>
+        <Glass style={s.arrow}><Icon name="arrowUpRight" size={18} /></Glass>
+      </View>
+      <Text style={s.tripName} numberOfLines={2}>{t.name}</Text>
+      <Text style={s.muted}>{thaiRange(t.start, t.end)}{places(t)}</Text>
+    </Pressable>
   );
 }
 
-function Row({ t }: { t: Trip }) {
-  const st = tripStatus(t);
+function PastCard({ t }: { t: Trip }) {
+  return (
+    <Pressable style={{ width: 140, gap: 10 }} onPress={() => open(t)}>
+      <View style={s.pastBox}>
+        <MarkArt text={t.name} />
+        <Text style={s.badge}>{t.days.length} วัน</Text>
+      </View>
+      <View>
+        <Text style={s.pastName} numberOfLines={1}>{t.name}</Text>
+        <Text style={s.small}>{thaiMonthYear(t.start)}</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+function PastRow({ t }: { t: Trip }) {
   return (
     <Pressable style={s.row} onPress={() => open(t)}>
-      <View style={s.thumb}><Scene text={t.name} height={64} /></View>
+      <View style={s.rowArt}><MarkArt text={t.name} size={30} /></View>
       <View style={{ flex: 1 }}>
-        <Text style={s.rowT} numberOfLines={1}>{t.name}</Text>
-        <Text style={s.muted}>{thaiDate(t.start)} – {thaiDate(t.end)} · {t.days.length} วัน{st === 'past' ? ' · จบแล้ว' : st === 'upcoming' ? ` · อีก ${daysUntil(t.start)} วัน` : ' · กำลังเที่ยว'}</Text>
+        <Text style={s.pastName} numberOfLines={1}>{t.name}</Text>
+        <Text style={s.small}>{thaiRange(t.start, t.end)} · {t.days.length} วัน</Text>
       </View>
       <Icon name="next" size={18} color={C.muted} />
     </Pressable>
@@ -48,95 +73,100 @@ export default function Home() {
   const { session } = useSession();
   const sync = useSyncStatus();
   const inset = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
-  const sorted = [...(trips ?? [])].sort((a, b) => a.start.localeCompare(b.start));
-  const hero = sorted.find(t => tripStatus(t) === 'now') ?? sorted.find(t => tripStatus(t) === 'upcoming') ?? sorted[sorted.length - 1];
-  const rest = sorted.filter(t => t !== hero).sort((a, b) => (tripStatus(a) === 'past' ? 1 : 0) - (tripStatus(b) === 'past' ? 1 : 0) || a.start.localeCompare(b.start));
-  const posterH = Math.round(height * 0.5);
-  const packed = hero ? hero.packing.filter(p => p.done).length : 0;
+  const [all, setAll] = useState(false);
+  if (!trips) return null;
 
-  const tabs = [{ key: 'trips', icon: 'home', label: 'ทริป' }, { key: 'ai', icon: 'sparkle', label: 'วางทริปกับ AI' }];
-  if (supabase) tabs.push({ key: 'me', icon: 'user', label: session ? 'บัญชี' : 'เข้าสู่ระบบ' });
+  const sorted = [...trips].sort((a, b) => a.start.localeCompare(b.start));
+  const next = sorted.find(t => tripStatus(t) === 'now') ?? sorted.find(t => tripStatus(t) === 'upcoming');
+  const others = sorted.filter(t => t !== next).reverse();
+  const initial = session?.user?.email?.[0]?.toUpperCase();
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
-        <View style={{ height: posterH, overflow: 'hidden' }}>
-          <Scene text={hero?.name ?? ''} height={posterH} />
-          <View style={[s.topBtns, { top: inset.top + 8 }]}>
-            <Pressable style={s.round} accessibilityLabel="ตั้งค่า" onPress={() => router.push('/settings')}><Icon name="settings" /></Pressable>
-            <Pressable style={s.round} accessibilityLabel="สร้างทริปเอง" onPress={() => router.push('/trip/new')}><Icon name="plus" /></Pressable>
+      <ScrollView contentContainerStyle={{ paddingTop: inset.top + 16, paddingBottom: 140, gap: 24 }} showsVerticalScrollIndicator={false}>
+        <View style={[s.pad, s.head]}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.small}>สวัสดี</Text>
+            <Text style={s.h1}>ทริปของฉัน</Text>
           </View>
+          <Pressable style={s.avatar} accessibilityLabel={supabase ? 'บัญชีและตั้งค่า' : 'ตั้งค่า'} onPress={() => router.push(supabase ? '/account' : '/settings')}>
+            {initial ? <Text style={s.avatarT}>{initial}</Text> : <Icon name="user" size={20} />}
+          </Pressable>
         </View>
 
-        <View style={s.sheet}>
-          {trips && !hero && <>
-            <Text style={s.big}>ทริปแรกของคุณ</Text>
-            <Text style={s.sub}>บอกเดือนกับประเทศที่อยากไป แอปช่วยดูวันหยุด อากาศ เทศกาล แล้วจัดแผนให้</Text>
-            <Pressable style={[s.btn, { backgroundColor: C.accent }]} onPress={() => router.push('/ideas')}>
-              <Icon name="sparkle" color="#fff" size={20} /><Text style={s.btnT}>วางทริปกับ AI</Text>
-            </Pressable>
-            <Pressable style={s.ghost} onPress={() => router.push('/trip/new')}><Text style={s.ghostT}>สร้างทริปเอง</Text></Pressable>
-          </>}
+        {next && <View style={s.pad}><NextTrip t={next} /></View>}
 
-          {hero && <>
-            <View style={s.heroHead}>
-              <View style={{ flex: 1 }}>
-                <Text style={s.big} numberOfLines={2}>{hero.name}</Text>
-                <Text style={s.sub}>{thaiDate(hero.start)} – {thaiDate(hero.end)} · {hero.days.length} วัน</Text>
-              </View>
-              <Countdown t={hero} />
+        {!next && trips.length === 0 && (
+          <View style={[s.pad, { gap: 10 }]}>
+            <View style={s.art}><HeroArt text="" height={200} /></View>
+            <Text style={s.tripName}>เริ่มทริปแรกกันเลย</Text>
+            <Text style={s.muted}>บอกว่าอยากไปไหน ช่วงไหน ไปกี่คน แล้วให้ AI ช่วยดูวันหยุด อากาศ และจัดแผนให้</Text>
+          </View>
+        )}
+
+        {!next && trips.length > 0 && (
+          <Pressable style={[s.pad]} onPress={() => router.push('/create')}>
+            <View style={s.emptyNext}>
+              <Icon name="plus" size={22} color={C.muted} />
+              <Text style={s.emptyT}>ยังไม่มีทริปถัดไป</Text>
+              <Text style={s.small}>แตะเพื่อเริ่มวางแผนทริปใหม่</Text>
             </View>
-            <Pressable style={s.btn} onPress={() => open(hero)}>
-              <Text style={s.btnT}>ดูแผนทั้งทริป</Text><Icon name="next" color="#fff" size={20} />
-            </Pressable>
-            <View style={s.tiles}>
-              <Pressable style={[s.tile, { backgroundColor: '#E2F3F4' }]} onPress={() => open(hero, 'pack')}>
-                <Icon name="bag" color="#18767F" />
-                <View><Text style={s.tileT}>เตรียมของ</Text><Text style={s.muted}>เสร็จ {packed}/{hero.packing.length}</Text></View>
-              </Pressable>
-              <Pressable style={[s.tile, { backgroundColor: C.accentSoft }]} onPress={() => router.push('/ideas')}>
-                <Icon name="sparkle" color={C.accent} />
-                <View><Text style={s.tileT}>วางทริปใหม่</Text><Text style={s.muted}>ให้ AI ช่วย</Text></View>
-              </Pressable>
+          </Pressable>
+        )}
+
+        {session && sync.state === 'error' && <Text style={[s.small, s.pad, { color: C.danger }]}>ซิงก์ไม่สำเร็จ ทริปยังอยู่ในเครื่อง จะลองใหม่อัตโนมัติ</Text>}
+
+        {others.length > 0 && (
+          <View style={{ gap: 14 }}>
+            <View style={[s.pad, s.secHead]}>
+              <Text style={s.sec}>{next ? 'ทริปอื่น' : 'ที่ผ่านมา'} <Text style={s.secN}>· {others.length}</Text></Text>
+              {others.length > 2 && <Pressable hitSlop={10} onPress={() => setAll(!all)}><Text style={s.small}>{all ? 'ย่อ' : 'ดูทั้งหมด'}</Text></Pressable>}
             </View>
-          </>}
-
-          {session && sync.state === 'error' && <Text style={s.err}>ซิงก์ไม่สำเร็จ ทริปยังอยู่ในเครื่อง จะลองใหม่อัตโนมัติ</Text>}
-
-          {rest.length > 0 && <Text style={s.section}>ทริปอื่นๆ</Text>}
-          {rest.map(t => <Row key={t.id} t={t} />)}
-
-          {supabase && <Pressable style={s.join} onPress={() => router.push('/join')}><Text style={s.joinT}>มีรหัสชวนจากเพื่อน? เข้าร่วมทริป</Text></Pressable>}
-        </View>
+            {all
+              ? <View style={s.pad}>{others.map(t => <PastRow key={t.id} t={t} />)}</View>
+              : <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, gap: 12 }}>
+                  {others.map(t => <PastCard key={t.id} t={t} />)}
+                </ScrollView>}
+          </View>
+        )}
       </ScrollView>
-      <TabBar tabs={tabs} on="trips" onPress={k => k === 'ai' ? router.push('/ideas') : k === 'me' ? router.push('/account') : null} />
+
+      <View style={[s.dockWrap, { bottom: Math.max(inset.bottom, 12) + 4 }]} pointerEvents="box-none">
+        <Glass style={s.dock}>
+          <Pressable style={s.dockBtn} onPress={() => router.push('/create')} accessibilityRole="button">
+            <Icon name="plus" size={20} color="#fff" /><Text style={s.dockT}>ทริปใหม่</Text>
+          </Pressable>
+        </Glass>
+      </View>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  topBtns: { position: 'absolute', right: 16, flexDirection: 'row', gap: 10 },
-  round: { width: 46, height: 46, borderRadius: 23, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
-  sheet: { marginTop: -32, backgroundColor: C.bg, borderTopLeftRadius: 32, borderTopRightRadius: 32, paddingHorizontal: 22, paddingTop: 24, gap: 14 },
-  heroHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  big: { fontFamily: F.displayBold, fontSize: 38, lineHeight: 46, color: C.ink },
-  sub: { fontFamily: F.medium, fontSize: 16, color: C.muted, marginTop: 2 },
-  count: { fontFamily: F.displayBold, fontSize: 40, lineHeight: 46, color: C.accent },
-  countT: { fontFamily: F.medium, fontSize: 14, color: C.muted },
-  btn: { flexDirection: 'row', gap: 8, backgroundColor: C.ink, minHeight: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center' },
-  btnT: { fontFamily: F.bold, color: '#fff', fontSize: 17 },
-  ghost: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  ghostT: { fontFamily: F.bold, color: C.ink, fontSize: 16, textDecorationLine: 'underline' },
-  tiles: { flexDirection: 'row', gap: 12 },
-  tile: { flex: 1, minHeight: 66, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  tileT: { fontFamily: F.bold, fontSize: 16, color: C.ink },
-  muted: { fontFamily: F.body, fontSize: 14, color: C.muted },
-  err: { fontFamily: F.body, color: C.danger, fontSize: 13, textAlign: 'center' },
-  section: { fontFamily: F.display, fontSize: 20, color: C.ink, marginTop: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
-  thumb: { width: 64, height: 64, borderRadius: 16, overflow: 'hidden' },
-  rowT: { fontFamily: F.bold, fontSize: 17, color: C.ink },
-  join: { alignItems: 'center', paddingVertical: 10 },
-  joinT: { fontFamily: F.body, color: C.muted, fontSize: 14, textDecorationLine: 'underline' },
+  pad: { paddingHorizontal: 20 },
+  head: { flexDirection: 'row', alignItems: 'center' },
+  h1: { fontFamily: F.displayBold, fontSize: 28, lineHeight: 38, color: C.ink },
+  avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
+  avatarT: { fontFamily: F.bold, fontSize: 16, color: C.ink },
+  art: { height: 220, borderRadius: 28, backgroundColor: C.art, overflow: 'hidden', justifyContent: 'flex-end' },
+  chip: { position: 'absolute', left: 14, top: 14, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
+  chipT: { fontFamily: F.bold, fontSize: 13, color: C.ink },
+  arrow: { position: 'absolute', right: 14, top: 14, width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  tripName: { fontFamily: F.displayBold, fontSize: 26, lineHeight: 36, color: C.ink, marginTop: 14 },
+  muted: { fontFamily: F.body, fontSize: 15, lineHeight: 22, color: C.muted },
+  small: { fontFamily: F.body, fontSize: 13, color: C.muted },
+  emptyNext: { height: 150, borderRadius: 28, borderWidth: 1, borderColor: C.line, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  emptyT: { fontFamily: F.bold, fontSize: 17, color: C.ink, marginTop: 4 },
+  secHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sec: { fontFamily: F.displayBold, fontSize: 19, color: C.ink },
+  secN: { fontFamily: F.body, color: C.muted },
+  pastBox: { height: 120, borderRadius: 20, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
+  badge: { position: 'absolute', left: 10, bottom: 10, fontFamily: F.bold, fontSize: 11, color: C.muted, backgroundColor: '#F6F6F7', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
+  pastName: { fontFamily: F.bold, fontSize: 16, color: C.ink },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderColor: C.line },
+  rowArt: { width: 52, height: 52, borderRadius: 16, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
+  dockWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  dock: { borderRadius: 40, padding: 6, width: '88%' },
+  dockBtn: { height: 54, borderRadius: 27, backgroundColor: C.ink, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
+  dockT: { fontFamily: F.bold, fontSize: 16, color: '#fff' },
 });
