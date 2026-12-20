@@ -88,3 +88,37 @@ grant insert on public.fact_reports to authenticated;
 -- the trip-facts function writes climate rows with the server key (needed when "automatically expose new tables" is off)
 grant usage on schema public to service_role;
 grant select, insert, update, delete on public.holidays, public.holiday_coverage, public.climate_monthly, public.events, public.fact_reports to service_role;
+
+-- B2: notable places near each city, from Wikidata (CC0), filled on the first request for a city.
+create table if not exists public.places (
+  id text primary key,              -- Wikidata id, e.g. Q1063829
+  name text not null,               -- English label, or the local one when there is no English
+  name_th text,
+  name_local text,
+  kinds text[] not null,            -- e.g. {zoo}, {museum,art_museum}
+  kids boolean not null default false,
+  indoor boolean not null default false,
+  lat double precision not null,
+  lon double precision not null,
+  website text,
+  links int not null default 0,     -- Wikipedia language editions: how well known the place is
+  source text not null default 'Wikidata',
+  fetched_at timestamptz not null default now()
+);
+create index if not exists places_lat_lon on public.places (lat, lon);
+
+-- Which city areas have been fetched (and when), so a city is fetched once and refreshed every 90 days.
+create table if not exists public.place_areas (
+  cell text primary key,            -- lat,lon rounded to 0.1 degree
+  radius_km int not null,
+  status text not null default 'loading' check (status in ('loading', 'done', 'failed')),
+  count int,
+  fetched_at timestamptz not null default now()
+);
+
+alter table public.places enable row level security;
+alter table public.place_areas enable row level security;
+drop policy if exists "anyone reads places" on public.places;
+create policy "anyone reads places" on public.places for select using (true);
+grant select on public.places to anon, authenticated;
+grant select, insert, update, delete on public.places, public.place_areas to service_role;

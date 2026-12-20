@@ -55,13 +55,15 @@ type ServerFacts = {
   holidays: Record<string, { covered: boolean; notes: string[]; list: { date: string; name: string; name_local: string | null; source: string }[] }>;
   climate: ({ name: string; country: string; months: Month[]; years: string; source: string } | { name: string; country: string; error: string })[];
   events: { name: string; country: string; city: string; start_date: string; end_date: string; kids: boolean; source_url: string }[];
+  places?: { name: string; country: string; status: 'done' | 'loading' | 'failed'; list: ServerPlace[] }[];
 };
+export type ServerPlace = { id: string; name: string; name_th: string | null; name_local: string | null; kinds: string[]; kids: boolean; indoor: boolean; lat: number; lon: number; website: string | null; links: number };
 
 // One request for everything; 20 s covers the first visit to a new city (the server fetches and stores its climate).
 async function serverFacts(intent: Intent, from: string, to: string, countries: string[]): Promise<ServerFacts | null> {
   if (!supabase) return null;
   try {
-    const call = supabase.functions.invoke<ServerFacts>('trip-facts', { body: { from, to, countries, cities: intent.cities.slice(0, 8) } });
+    const call = supabase.functions.invoke<ServerFacts>('trip-facts', { body: { from, to, countries, cities: intent.cities.slice(0, 8), placesFor: 2 } });
     const timeout = new Promise<null>(r => setTimeout(() => r(null), 20000));
     const res = await Promise.race([call, timeout]);
     if (!res || res.error || !res.data?.holidays || !Array.isArray(res.data.climate) || !Array.isArray(res.data.events)) return null;
@@ -77,6 +79,11 @@ export function windowClimate(months: Month[], start: string, end: string) {
   for (const [m, k] of w) { const x = months.find(v => v.month === m); if (!x) continue; n += k; mn += k * x.tmin; mx += k * x.tmax; rn += k * x.rainy_pct; mm += k * x.rain_mm; }
   return n ? { min: Math.round(mn / n), max: Math.round(mx / n), rainyPct: Math.round(rn / n), rainMm: Math.round(mm / n) } : null;
 }
+
+const placeLine = (p: ServerPlace) =>
+  `- ${p.name}${p.name_th ? ` (${p.name_th})` : ''} [${p.kinds.join(', ')}${p.kids ? ', kids' : ''}${p.indoor ? ', indoor' : ''}] ${p.lat},${p.lon}`;
+// keep the AI prompt short: the 30 best known, plus up to 10 more kid places
+const forPrompt = (l: ServerPlace[]) => [...l.slice(0, 30), ...l.slice(30).filter(p => p.kids).slice(0, 10)];
 
 export async function buildFactSheet(intent: Intent): Promise<string | null> {
   if (!intent.start || !intent.end) return null;
@@ -131,16 +138,19 @@ export async function buildFactSheet(intent: Intent): Promise<string | null> {
     for (const e of ev) lines.push(`- ${e.name}, ${e.city}: ${e.start} to ${e.end}${e.kids ? ' (family-friendly)' : ''} · ${e.source}`);
   }
 
-  // Real places near the top two candidate cities (OpenStreetMap). Skipped quietly if the service is slow.
-  const near = await Promise.all(intent.cities.slice(0, 2).map(c => placesNear(c.lat, c.lon).catch(() => [])));
-  for (const [i, c] of intent.cities.slice(0, 2).entries()) {
-    try {
-      const ps = near[i];
-      if (ps.length) {
-        lines.push('', `## Real places near ${c.name} (OpenStreetMap; prefer these and copy their lat/lon)`);
-        for (const p of ps) lines.push(`- ${p.name} [${p.kind}] ${p.lat},${p.lon}`);
-      }
-    } catch { /* no places list */ }
+  // Real places near the top two candidate cities. From our server (Wikidata: notable places, closed ones removed,
+  // kid / indoor tags); while the server is still fetching a new city, ask OpenStreetMap directly as before.
+  const top = intent.cities.slice(0, 2);
+  const near = await Promise.all(top.map(async c => {
+    const sp = Array.isArray(srv?.places) ? srv.places.find(x => x?.name === c.name && x.country === c.country) : undefined;
+    if (sp?.status === 'done' && Array.isArray(sp.list) && sp.list.length) return { src: 'Wikidata', lines: forPrompt(sp.list).map(placeLine) };
+    const ps = await placesNear(c.lat, c.lon).catch(() => []);
+    return { src: 'OpenStreetMap', lines: ps.map(p => `- ${p.name} [${p.kind}] ${p.lat},${p.lon}`) };
+  }));
+  for (const [i, c] of top.entries()) {
+    if (!near[i].lines.length) continue;
+    lines.push('', `## Real places near ${c.name} (${near[i].src}; best known first; prefer these and copy their lat/lon)`);
+    lines.push(...near[i].lines);
   }
   return lines.join('\n');
 }

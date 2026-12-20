@@ -41,3 +41,8 @@ Nager.Date holidays + the bundled Thai list and events, with no climate.
   are corrected by 6.5 °C per 1,000 m between the grid's height and the town's (Open Topo Data, Mapzen DEM).
 - Events: `events` table (`status = 'verified'` only is visible). Add rows in Table Editor with the official source URL.
 - `fact_reports`: signed-in users can report a wrong fact; read them in Table Editor.
+- Places (`places`, `place_areas`): notable places within 20 km of a city from Wikidata (CC0), best known first
+  (number of Wikipedia editions), tagged kids / indoor by type, closed places (dissolved / closure date) removed.
+  Send `placesFor: N` to get places for the first N cities. The first request for a city starts the fetch in the
+  background (10-50 s on Wikidata) and answers `status: 'loading'`; the app then asks OpenStreetMap directly once.
+  Areas refresh after 90 days. Opening hours are not in Wikidata; adding them from OpenStreetMap is a later step.
