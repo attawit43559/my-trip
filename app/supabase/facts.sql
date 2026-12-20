@@ -85,3 +85,6 @@ create policy "signed-in users report" on public.fact_reports for insert to auth
 grant usage on schema public to anon, authenticated;
 grant select on public.holidays, public.holiday_coverage, public.climate_monthly, public.events to anon, authenticated;
 grant insert on public.fact_reports to authenticated;
+-- the trip-facts function writes climate rows with the server key (needed when "automatically expose new tables" is off)
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.holidays, public.holiday_coverage, public.climate_monthly, public.events, public.fact_reports to service_role;
