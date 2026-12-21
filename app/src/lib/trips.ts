@@ -53,6 +53,14 @@ export const deletedIds = {
 
 export async function allTrips() { return load(); }
 
+/** Remove copies on this device without telling the server (e.g. trips that now belong to friends). */
+export async function forgetLocal(ids: string[]) {
+  if (!ids.length) return;
+  const all = await load();
+  const next = all.filter(t => !ids.includes(t.id));
+  if (next.length !== all.length) commit(next, false);
+}
+
 /** Apply trips from the server: newer copy wins; server deletions remove local copies. */
 export async function applyRemote(remote: { trip: Trip; deleted: boolean }[]) {
   const all = await load();
