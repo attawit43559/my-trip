@@ -13,6 +13,7 @@ import { dayParts, thaiDate, todayISO } from '../../lib/dates';
 import { C, CAT, F } from '../../lib/theme';
 import Glass from '../../lib/Glass';
 import Icon from '../../lib/Icon';
+import { askDeleteTrip } from '../../lib/askDeleteTrip';
 import TabBar, { TAB_SPACE } from '../../lib/TabBar';
 
 type TabKey = 'plan' | 'map' | 'money' | 'more';
@@ -120,7 +121,7 @@ export default function TripScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       {tab === 'map' ? <MapTab trip={trip} day={di} setDay={setDay} /> : (
-        <ScrollView contentContainerStyle={{ paddingTop: inset.top + 10, paddingBottom: TAB_SPACE + inset.bottom + 20, paddingHorizontal: 20, gap: 18 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <ScrollView contentContainerStyle={{ paddingTop: inset.top + 10, paddingBottom: TAB_SPACE + inset.bottom + 20, paddingHorizontal: 20, gap: 18 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
           <View style={s.head}>
             <Pressable style={s.round} accessibilityLabel="กลับ" onPress={back}><Icon name="back" size={20} /></Pressable>
             <View style={{ flex: 1 }}>
@@ -147,7 +148,8 @@ export default function TripScreen() {
           {tab === 'more' && <>
             <View style={s.group}>
               {supabase && <MoreRow icon="personPlus" label="ชวนเพื่อนเข้าทริป" onPress={invitePress} />}
-              <MoreRow icon="edit" label="แก้ไขชื่อและวันที่" onPress={() => router.push({ pathname: '/trip/edit', params: { id } })} last />
+              <MoreRow icon="edit" label="แก้ไขชื่อและวันที่" onPress={() => router.push({ pathname: '/trip/edit', params: { id } })} />
+              <MoreRow icon="trash" label="ลบทริปนี้" danger onPress={() => askDeleteTrip(trip, () => router.dismissTo('/'))} last />
             </View>
             {invite && (
               <View style={s.invite}>
@@ -184,10 +186,10 @@ export default function TripScreen() {
   );
 }
 
-function MoreRow({ icon, label, onPress, last }: { icon: string; label: string; onPress: () => void; last?: boolean }) {
+function MoreRow({ icon, label, onPress, last, danger }: { icon: string; label: string; onPress: () => void; last?: boolean; danger?: boolean }) {
   return (
-    <Pressable style={[s.moreRow, last && { borderBottomWidth: 0 }]} onPress={onPress}>
-      <Icon name={icon} size={20} /><Text style={s.moreT}>{label}</Text><Icon name="next" size={16} color={C.muted} />
+    <Pressable style={[s.moreRow, last && { borderBottomWidth: 0 }]} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
+      <Icon name={icon} size={20} color={danger ? C.danger : undefined} /><Text style={[s.moreT, danger && { color: C.danger }]}>{label}</Text>{!danger && <Icon name="next" size={16} color={C.muted} />}
     </Pressable>
   );
 }

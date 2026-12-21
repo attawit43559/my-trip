@@ -12,8 +12,11 @@ import { useSession, useSyncStatus } from '../lib/sync';
 import { HeroArt, MarkArt, tripArtText } from '../lib/LineArt';
 import Glass from '../lib/Glass';
 import Icon from '../lib/Icon';
+import { askDeleteTrip } from '../lib/askDeleteTrip';
 
 const open = (t: Trip) => router.push({ pathname: '/trip/[id]', params: { id: t.id } });
+// Long-press any trip to delete it.
+const hold = (t: Trip) => askDeleteTrip(t);
 
 function chipText(t: Trip) {
   if (tripStatus(t) === 'now') return `กำลังเที่ยว · วันที่ ${daysUntil(todayISO(), t.start) + 1} จาก ${t.days.length}`;
@@ -28,7 +31,7 @@ function places(t: Trip) {
 
 function NextTrip({ t }: { t: Trip }) {
   return (
-    <Pressable onPress={() => open(t)} accessibilityRole="button" accessibilityLabel={`เปิดทริป ${t.name}`}>
+    <Pressable onPress={() => open(t)} onLongPress={() => hold(t)} delayLongPress={400} accessibilityHint="กดค้างเพื่อลบทริป" accessibilityRole="button" accessibilityLabel={`เปิดทริป ${t.name}`}>
       <View style={s.art}>
         <HeroArt text={tripArtText(t)} height={172} />
         <Glass style={s.chip}><Text style={s.chipT}>{chipText(t)}</Text></Glass>
@@ -42,7 +45,7 @@ function NextTrip({ t }: { t: Trip }) {
 
 function PastCard({ t }: { t: Trip }) {
   return (
-    <Pressable style={{ width: 140, gap: 10 }} onPress={() => open(t)}>
+    <Pressable style={{ width: 140, gap: 10 }} onPress={() => open(t)} onLongPress={() => hold(t)} delayLongPress={400} accessibilityHint="กดค้างเพื่อลบทริป">
       <View style={s.pastBox}>
         <MarkArt text={tripArtText(t)} />
         <Text style={s.badge}>{t.days.length} วัน</Text>
@@ -57,7 +60,7 @@ function PastCard({ t }: { t: Trip }) {
 
 function PastRow({ t }: { t: Trip }) {
   return (
-    <Pressable style={s.row} onPress={() => open(t)}>
+    <Pressable style={s.row} onPress={() => open(t)} onLongPress={() => hold(t)} delayLongPress={400} accessibilityHint="กดค้างเพื่อลบทริป">
       <View style={s.rowArt}><MarkArt text={tripArtText(t)} size={20} /></View>
       <View style={{ flex: 1 }}>
         <Text style={s.pastName} numberOfLines={1}>{t.name}</Text>

@@ -45,10 +45,13 @@ function commit(next: Trip[], local = true) {
 
 // ids deleted on this device, so the next sync can delete them on the server too
 const DEL_KEY = 'trips:deleted';
+// Updates run one after another so an add during a sync's clear is never overwritten.
+let delQueue: Promise<unknown> = Promise.resolve();
+const delStep = <T,>(f: () => Promise<T>): Promise<T> => { const p = delQueue.then(f); delQueue = p.catch(() => {}); return p; };
 export const deletedIds = {
-  get: () => loadJSON<string[]>(DEL_KEY, []),
-  add: async (id: string) => saveJSON(DEL_KEY, [...new Set([...(await loadJSON<string[]>(DEL_KEY, [])), id])]),
-  clear: (ids: string[]) => loadJSON<string[]>(DEL_KEY, []).then(l => saveJSON(DEL_KEY, l.filter(x => !ids.includes(x)))),
+  get: () => delStep(() => loadJSON<string[]>(DEL_KEY, [])),
+  add: (id: string) => delStep(async () => saveJSON(DEL_KEY, [...new Set([...(await loadJSON<string[]>(DEL_KEY, [])), id])])),
+  clear: (ids: string[]) => ids.length ? delStep(async () => saveJSON(DEL_KEY, (await loadJSON<string[]>(DEL_KEY, [])).filter(x => !ids.includes(x)))) : Promise.resolve(),
 };
 
 export async function allTrips() { return load(); }
@@ -63,10 +66,12 @@ export async function forgetLocal(ids: string[]) {
 
 /** Apply trips from the server: newer copy wins; server deletions remove local copies. */
 export async function applyRemote(remote: { trip: Trip; deleted: boolean }[]) {
+  const pending = new Set(await deletedIds.get()); // deleted here, server not told yet: don't bring back
   const all = await load();
   const byId = new Map(all.map(t => [t.id, t]));
   let changed = false;
   for (const r of remote) {
+    if (pending.has(r.trip.id)) continue;
     const mine = byId.get(r.trip.id);
     if (r.deleted) { if (mine && mine.updatedAt <= r.trip.updatedAt) { byId.delete(r.trip.id); changed = true; } continue; }
     if (!mine || mine.updatedAt < r.trip.updatedAt) { byId.set(r.trip.id, r.trip); changed = true; }
@@ -130,8 +135,8 @@ export async function updateTrip(id: string, fn: (t: Trip) => Trip) {
   commit(all.map(t => (t.id === id ? { ...fn(structuredClone(t)), updatedAt: Date.now() } : t)));
 }
 export async function deleteTrip(id: string) {
-  const all = await load();
   await deletedIds.add(id);
+  const all = await load();
   commit(all.filter(t => t.id !== id));
 }
 

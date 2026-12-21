@@ -14,16 +14,18 @@ const set = (s: Status) => { status = s; subs.forEach(f => f(s)); };
 
 const LAST = 'sync:last';
 let running: Promise<void> | null = null;
+let again = false; // a change arrived during a sync: run once more after it
 
 export async function syncNow(): Promise<void> {
   if (!supabase) return;
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return;
-  if (running) return running;
+  if (running) { again = true; return running; }
   running = (async () => {
     set({ ...status, state: 'syncing' });
     try {
       const since = await loadJSON<string>(LAST, '1970-01-01T00:00:00Z');
+      const pendingDel = await deletedIds.get(); // read once: a delete made during this sync waits for the next one
       // 1. pull what changed on the server
       const { data: rows, error } = await supabase!.from('trips').select('id, data, deleted, updated_at').gt('updated_at', since);
       if (error) throw error;
@@ -37,21 +39,24 @@ export async function syncNow(): Promise<void> {
       const serverAt = new Map((heads ?? []).map((h: { id: string; updatedAt: unknown }) => [h.id, Number(h.updatedAt) || 0]));
       const push = local.filter(t => (serverAt.get(t.id) ?? -1) < t.updatedAt);
       if (push.length) {
-        const { error: e3 } = await supabase!.from('trips').upsert(push.map(t => ({ id: t.id, data: t, deleted: false })));
+        const { error: e3 } = await supabase!.from('trips').upsert(push.map(t => ({ id: t.id, data: t })));
         if (e3) throw e3;
       }
       // 3. deletions made on this device
-      const dels = (await deletedIds.get()).filter(id => serverAt.has(id));
+      const dels = pendingDel.filter(id => serverAt.has(id));
       if (dels.length) {
         const { error: e4 } = await supabase!.from('trips').update({ deleted: true }).in('id', dels);
         if (e4) throw e4;
       }
-      await deletedIds.clear(await deletedIds.get());
+      await deletedIds.clear(pendingDel);
       await saveJSON(LAST, new Date(Math.max(0, Date.parse(newest) - 5 * 60_000)).toISOString());
       set({ state: 'idle', at: Date.now() });
     } catch (e) {
       set({ state: 'error', at: Date.now(), error: (e as Error).message });
-    } finally { running = null; }
+    } finally {
+      running = null;
+      if (again) { again = false; setTimeout(syncNow, 0); }
+    }
   })();
   return running;
 }
