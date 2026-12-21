@@ -62,7 +62,7 @@ export default function Settings() {
       <Pressable style={s.ghost} onPress={() => shareMcpUrl(setCopied)}>
         <Text style={s.ghostT}>{Platform.OS === 'web' ? (copied ? 'คัดลอกแล้ว' : 'คัดลอกลิงก์') : 'แชร์ลิงก์'}</Text>
       </Pressable>
-      <Text style={[s.p, { marginTop: 8 }]}>Claude: ตั้งค่า › Connectors › Add custom connector แล้ววางลิงก์{'\n'}ChatGPT: ต้องเปิด Developer mode ในตั้งค่าก่อน แล้วสร้าง connector ใหม่</Text>
+      <Text style={[s.p, { marginTop: 8 }]}>Claude: claude.ai/customize/connectors › + Add › Add custom connector วางลิงก์ แล้วเลือกล็อกอินแบบ OAuth (DCR){'\n'}ChatGPT: ต้องเปิด Developer mode ในตั้งค่าก่อน แล้วสร้าง connector ใหม่</Text>
 
       <Pressable onPress={() => Linking.openURL(PRIVACY_URL)} style={{ marginTop: 28 }}>
         <Text style={s.link}>นโยบายความเป็นส่วนตัว</Text>
