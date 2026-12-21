@@ -1,13 +1,26 @@
 import { useEffect, useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { clearApiKey, getApiKey, setApiKey } from '../lib/storage';
 import { emptyProfile, K, usePersisted } from '../lib/state';
 import { C, F } from '../lib/theme';
 
+// Remote MCP server (supabase/functions/mcp): people add this URL as a connector in their own ChatGPT or Claude.
+const MCP_URL = 'https://emgxoxjehlvajvpirger.supabase.co/functions/v1/mcp';
+const PRIVACY_URL = 'https://attawit43559.github.io/my-trip/app-privacy.html';
+
+async function shareMcpUrl(setCopied: (v: boolean) => void) {
+  if (Platform.OS === 'web') {
+    try { await navigator.clipboard.writeText(MCP_URL); setCopied(true); } catch { /* text is selectable */ }
+    return;
+  }
+  await Share.share({ message: MCP_URL });
+}
+
 export default function Settings() {
   const [key, setKey] = useState('');
   const [hasKey, setHasKey] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [profile, setProfile] = usePersisted(K.profile, emptyProfile);
   useEffect(() => { getApiKey().then(k => setHasKey(!!k)); }, []);
 
@@ -40,6 +53,20 @@ export default function Settings() {
         </View>
         <Switch value={!!profile.webSearch} onValueChange={v => setProfile({ ...profile, webSearch: v })} />
       </View>
+
+      <Text style={[s.h, { marginTop: 28 }]}>ใช้ ChatGPT หรือ Claude ของคุณ</Text>
+      <Text style={s.p}>เพิ่มลิงก์นี้เป็น connector ใน ChatGPT หรือ Claude แล้วล็อกอินด้วยบัญชีแอปนี้ AI จะใช้ข้อมูลวันหยุด อากาศ เทศกาล สถานที่ และราคาตั๋วของแอปวางแผนให้ และบันทึกทริปลงแอปได้เลย</Text>
+      <View style={s.urlBox}>
+        <Text style={s.url} selectable>{MCP_URL}</Text>
+      </View>
+      <Pressable style={s.ghost} onPress={() => shareMcpUrl(setCopied)}>
+        <Text style={s.ghostT}>{Platform.OS === 'web' ? (copied ? 'คัดลอกแล้ว' : 'คัดลอกลิงก์') : 'แชร์ลิงก์'}</Text>
+      </Pressable>
+      <Text style={[s.p, { marginTop: 8 }]}>Claude: ตั้งค่า › Connectors › Add custom connector แล้ววางลิงก์{'\n'}ChatGPT: ต้องเปิด Developer mode ในตั้งค่าก่อน แล้วสร้าง connector ใหม่</Text>
+
+      <Pressable onPress={() => Linking.openURL(PRIVACY_URL)} style={{ marginTop: 28 }}>
+        <Text style={s.link}>นโยบายความเป็นส่วนตัว</Text>
+      </Pressable>
     </ScrollView>
   );
 }
@@ -55,4 +82,8 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: C.card, borderRadius: 12, padding: 14, borderWidth: 1, borderColor: C.line },
   ok: { color: C.accent, fontFamily: F.medium },
   danger: { color: C.danger },
+  urlBox: { marginTop: 10, backgroundColor: C.card, borderRadius: 12, padding: 14, borderWidth: 1, borderColor: C.line },
+  url: { fontFamily: F.body, fontSize: 13, color: C.ink, ...(Platform.OS === 'web' ? { wordBreak: 'break-all' } : {}) } as object,
+  ghost: { marginTop: 10, minHeight: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
+  ghostT: { fontFamily: F.medium, fontSize: 15, color: C.ink },
 });
