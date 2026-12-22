@@ -21,6 +21,7 @@ export default function RootLayout() {
         <Stack.Screen name="index" options={{ title: 'ทริปของฉัน', headerShown: false }} />
         <Stack.Screen name="ideas" options={{ title: 'วางทริปกับ AI', headerShown: false }} />
         <Stack.Screen name="settings" options={{ title: 'ตั้งค่า' }} />
+        <Stack.Screen name="ai-key" options={{ title: 'ตั้งค่า AI' }} />
         <Stack.Screen name="plan/index" options={{ title: 'แผนจาก AI' }} />
         <Stack.Screen name="trip/[id]" options={{ title: 'ทริป', headerShown: false }} />
         <Stack.Screen name="create" options={{ headerShown: false, presentation: 'modal' }} />

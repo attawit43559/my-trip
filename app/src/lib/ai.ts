@@ -58,3 +58,19 @@ export async function generate(apiKey: string, system: string, turns: Turn[], op
   }
   throw lastErr ?? new AiError('AI unavailable');
 }
+
+// Quick check that a key works before it is saved: list the models (no tokens used).
+export async function checkKey(apiKey: string): Promise<'ok' | 'bad' | 'unverified' | 'offline'> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
+  try {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': apiKey }, signal: ctrl.signal });
+    if (r.ok) return 'ok';
+    // 429 / 5xx: Google is busy, the key itself may be fine
+    return r.status === 400 || r.status === 401 || r.status === 403 ? 'bad' : 'unverified';
+  } catch {
+    return 'offline';
+  } finally {
+    clearTimeout(timer);
+  }
+}

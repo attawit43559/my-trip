@@ -63,7 +63,7 @@ export default function PlanWithAI() {
   async function send(text: string, base: ChatMsg[] = chat) {
     const t = text.trim(); if (!t || stage) return;
     const key = await getApiKey();
-    if (!key) { setInput(t); router.push('/settings'); return; }
+    if (!key) { setInput(t); router.push('/ai-key'); return; }
     const next: ChatMsg[] = [...base, { role: 'user', text: t, at: Date.now() }];
     setChat(next); setInput(''); setError(null);
     try {
@@ -121,7 +121,7 @@ export default function PlanWithAI() {
       <ScrollView ref={scroll} contentContainerStyle={{ paddingTop: 16, paddingHorizontal: 20, paddingBottom: dockH + 16, gap: 16 }} keyboardShouldPersistTaps="handled">
 
         {hasKey === false && (
-          <Pressable style={s.notice} onPress={() => router.push('/settings')}>
+          <Pressable style={s.notice} onPress={() => router.push('/ai-key')}>
             <Text style={s.noticeT}>ใส่ Gemini API key ของคุณก่อนเริ่ม (ฟรี) แตะที่นี่</Text>
           </Pressable>
         )}

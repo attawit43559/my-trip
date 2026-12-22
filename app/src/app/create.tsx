@@ -1,12 +1,17 @@
 // New trip (round-5 design): ask the AI straight away, with upcoming Thai long weekends as
 // quick picks. Plain text links at the bottom for planning by hand or joining with a code.
-import { useState } from 'react';
+// Without a Gemini key it says so up front (the question stays typed while the key is added),
+// and an AI plan still open can be continued from here.
+import { useCallback, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { longWeekends } from '../lib/windows';
 import { thaiRange } from '../lib/dates';
 import { supabase } from '../lib/supabase';
+import { getApiKey } from '../lib/storage';
+import { useTrips } from '../lib/trips';
+import { STEP_LABEL, useOpenDraft } from '../lib/draft';
 import { C, F } from '../lib/theme';
 import { GlobeArt } from '../lib/LineArt';
 import Icon from '../lib/Icon';
@@ -17,9 +22,13 @@ export default function Create() {
   const inset = useSafeAreaInsets();
   const [q, setQ] = useState('');
   const wins = longWeekends(3);
+  const [hasKey, setHasKey] = useState<boolean | null>(null);
+  useFocusEffect(useCallback(() => { getApiKey().then(k => setHasKey(!!k)).catch(() => setHasKey(false)); }, []));
+  const { draft } = useOpenDraft(useTrips());
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
-  const ask = () => {
+  const ask = async () => {
     const t = q.trim(); if (!t) return;
+    if (!(await getApiKey().catch(() => null))) { router.push('/ai-key'); return; }
     router.replace({ pathname: '/ideas', params: { q: t } });
   };
 
@@ -46,6 +55,27 @@ export default function Create() {
             <Icon name="arrowUp" size={20} color="#fff" />
           </Pressable>
         </View>
+
+        {hasKey === false && (
+          <Pressable style={s.keyNote} onPress={() => router.push('/ai-key')} accessibilityRole="button">
+            <Icon name="sparkle" size={18} color={C.ink} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.keyT}>ก่อนเริ่ม ใส่ Gemini key ของคุณ 1 ครั้ง</Text>
+              <Text style={s.keyS}>ฟรี ใช้เวลาประมาณ 1 นาที แตะเพื่อตั้งค่า</Text>
+            </View>
+            <Icon name="next" size={18} color={C.muted} />
+          </Pressable>
+        )}
+
+        {draft && (
+          <Pressable style={s.chip} onPress={() => router.replace('/ideas')} accessibilityRole="button">
+            <Icon name="sparkle" size={16} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.chipT} numberOfLines={1}>ทำแผนที่ค้างไว้ต่อ: {draft.title}</Text>
+              <Text style={s.chipS}>{STEP_LABEL[draft.step]} · ถ้าถามใหม่ด้านบน แผนนี้จะถูกแทนที่</Text>
+            </View>
+          </Pressable>
+        )}
 
         {wins.length > 0 && (
           <View style={{ gap: 10 }}>
@@ -95,7 +125,10 @@ const s = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: C.line, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
   chipT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
-  chipS: { fontFamily: F.body, fontSize: 11.5, color: C.muted },
+  chipS: { fontFamily: F.body, fontSize: 12, color: C.muted },
+  keyNote: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.soft, borderRadius: 16, padding: 14 },
+  keyT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
+  keyS: { fontFamily: F.body, fontSize: 12.5, color: C.muted },
   help: { fontFamily: F.body, fontSize: 14, lineHeight: 22, color: C.muted },
   bottom: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24, paddingTop: 8 },
   link: { flex: 1, minHeight: 50, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },

@@ -43,7 +43,7 @@ const SIZES = [['iPhone-SE', 375, 667], ['iPhone-15', 393, 852], ['iPhone-ProMax
 const ONLY_FLOWS = !!process.env.FLOWS;
 const SCREENS = [
   ['home', '/', [now, next, past]], ['home-past-only', '/', [past]], ['home-first', '/', []],
-  ['create', '/create', []], ['new-trip', '/trip/new', []], ['ai-chat', '/ideas', []], ['settings', '/settings', []],
+  ['create', '/create', []], ['new-trip', '/trip/new', []], ['ai-chat', '/ideas', []], ['settings', '/settings', []], ['ai-key', '/ai-key', []],
   ['account', '/account', []], ['join', '/join', []],
   ['trip-plan', '/trip/now', [now]], ['trip-map', '/trip/now?tab=map', [now]], ['trip-money', '/trip/now?tab=money', [now]],
   ['trip-more', '/trip/now?tab=more', [now]], ['trip-edit', '/trip/edit?id=now', [now]],
