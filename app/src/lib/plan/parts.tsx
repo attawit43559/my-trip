@@ -1,0 +1,304 @@
+// Pieces of the "plan with AI" screen (round-6 design): step header, destination cards linked to
+// the map, tap-to-answer style questions, the draft day plan with swap suggestions, and the bottom dock.
+import { useEffect, useRef, useState } from 'react';
+import type { ScrollViewInstance } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Alt, Ask, Option } from '../planner';
+import { Itinerary } from '../types';
+import { thaiRange } from '../dates';
+import { C, F } from '../theme';
+import { MarkArt } from '../LineArt';
+import Glass from '../Glass';
+import Icon from '../Icon';
+import PlanMap, { located } from '../PlanMap';
+import OptionMap from './OptionMap';
+
+export const STEPS = ['ที่ไหน', 'สไตล์', 'แผนรายวัน', 'ยืนยัน'];
+
+export function StepHeader({ title, step, onBack, onReset }: { title: string; step: number; onBack: () => void; onReset?: () => void }) {
+  return (
+    <View style={{ gap: 14 }}>
+      <View style={s.headRow}>
+        <Pressable style={s.round} onPress={onBack} accessibilityLabel="กลับ"><Icon name="back" size={20} /></Pressable>
+        <View style={{ flex: 1 }}>
+          <View style={s.label}><Icon name="sparkle" size={13} color={C.muted} /><Text style={s.small}>AI ช่วยวางแผน</Text></View>
+          <Text style={s.title} numberOfLines={1}>{title}</Text>
+        </View>
+        {onReset && <Pressable style={s.textBtn} onPress={onReset}><Text style={s.textBtnT}>เริ่มใหม่</Text></Pressable>}
+      </View>
+      <View style={{ flexDirection: 'row', gap: 6 }} accessibilityLabel={`ขั้นที่ ${step + 1} จาก 4: ${STEPS[step]}`}>
+        {STEPS.map((n, i) => (
+          <View key={n} style={{ flex: 1, gap: 6 }}>
+            <View style={{ height: 3, borderRadius: 2, backgroundColor: i <= step ? C.ink : '#E6E6E9' }} />
+            <Text style={[s.stepT, i === step && { color: C.ink, fontFamily: F.bold }]}>{n}</Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+// ---------- Step 1: destinations on a map + cards ----------
+export function Destinations({ options, onChoose, disabled }: { options: Option[]; onChoose: (o: Option) => void; disabled?: boolean }) {
+  const { width } = useWindowDimensions();
+  const [on, setOn] = useState(0);
+  const ref = useRef<ScrollViewInstance>(null);
+  // One card fills the content width (20pt margins like the rest of the screen); no half-cut neighbour.
+  const cardW = width - 40;
+  const go = (i: number) => { setOn(i); ref.current?.scrollTo({ x: i * (cardW + 20), animated: true }); };
+  return (
+    <View style={{ gap: 12 }}>
+      <View style={s.mapBox}><OptionMap options={options} on={on} onPick={go} /></View>
+      <ScrollView
+        ref={ref} horizontal showsHorizontalScrollIndicator={false} snapToInterval={cardW + 20} decelerationRate="fast"
+        contentContainerStyle={{ gap: 20, paddingHorizontal: 20 }} style={{ marginHorizontal: -20 }}
+        onMomentumScrollEnd={e => setOn(Math.max(0, Math.min(options.length - 1, Math.round(e.nativeEvent.contentOffset.x / (cardW + 20)))))}>
+        {options.map((o, i) => {
+          const sel = i === on;
+          return (
+            <Pressable key={o.title + i} style={[s.card, { width: cardW }, sel && s.cardOn]} onPress={() => go(i)}>
+              <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                <View style={s.art}><MarkArt text={[o.title, o.base]} size={22} /></View>
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Text style={s.cardT} numberOfLines={2}>{o.title}</Text>
+                    {i === 0 && <Text style={s.rec}>แนะนำ</Text>}
+                  </View>
+                  {!!o.weather && <Text style={s.small} numberOfLines={1}>{o.weather}</Text>}
+                </View>
+              </View>
+              {!!o.why && <Text style={s.why} numberOfLines={2}>{o.why}</Text>}
+              {!!o.tags?.length && <View style={s.tags}>{o.tags.slice(0, 3).map(t => <Text key={t} style={s.tag}>{t}</Text>)}</View>}
+              <Pressable style={[s.pick, { marginTop: 'auto' }, sel ? s.pickOn : null, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => (sel ? onChoose(o) : go(i))}>
+                <Text style={[s.pickT, sel && { color: '#fff' }]}>{sel ? 'เลือกแบบนี้' : 'ดูแบบนี้'}</Text>
+              </Pressable>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      {options.length > 1 && (
+        <View style={s.dots}>{options.map((_, i) => <View key={i} style={[s.dot, i === on && s.dotOn]} />)}</View>
+      )}
+    </View>
+  );
+}
+
+// ---------- Step 2: tap-to-answer questions ----------
+export function Questions({ asks, onSubmit, disabled }: { asks: Ask[]; onSubmit: (text: string) => void; disabled?: boolean }) {
+  const [ans, setAns] = useState<Record<string, number[]>>(() => Object.fromEntries(asks.map(a => [a.id, a.default ?? (a.type === 'one' ? [0] : [])])));
+  const toggle = (a: Ask, i: number) => setAns(cur => {
+    const v = cur[a.id] ?? [];
+    return { ...cur, [a.id]: a.type === 'one' ? [i] : v.includes(i) ? v.filter(x => x !== i) : [...v, i] };
+  });
+  const text = () => asks.map(a => `${a.q}: ${(ans[a.id] ?? []).map(i => a.choices[i]?.label).filter(Boolean).join(', ') || 'ไม่ระบุ'}`).join('\n') + '\nจัดแผนรายวันให้หน่อย';
+  return (
+    <View style={{ gap: 10 }}>
+      {asks.map(a => {
+        const v = ans[a.id] ?? [];
+        const hint = a.type === 'one' ? a.choices[v[0]]?.hint : '';
+        return (
+          <View key={a.id} style={s.q}>
+            <Text style={s.qT}>{a.q}</Text>
+            {a.type === 'one' && a.choices.length <= 3 ? (
+              <View style={s.seg}>
+                {a.choices.map((c, i) => (
+                  <Pressable key={c.label} style={[s.segI, v.includes(i) && s.segOn]} onPress={() => toggle(a, i)} accessibilityState={{ selected: v.includes(i) }}>
+                    <Text style={[s.segT, v.includes(i) && { color: C.ink, fontFamily: F.bold }]} numberOfLines={1}>{c.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : (
+              <View style={s.chips}>
+                {a.choices.map((c, i) => {
+                  const sel = v.includes(i);
+                  return (
+                    <Pressable key={c.label} style={[s.chip, sel && s.chipOn]} onPress={() => toggle(a, i)} accessibilityState={{ selected: sel }}>
+                      {sel && <Icon name="check" size={13} color="#fff" width={2.4} />}
+                      <Text style={[s.chipT, sel && { color: '#fff' }]}>{c.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+            {!!hint && <Text style={s.small}>{hint}</Text>}
+          </View>
+        );
+      })}
+      <Pressable style={[s.primary, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => onSubmit(text())}>
+        <Text style={s.primaryT}>จัดแผนรายวัน</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+// ---------- Step 3: draft plan with day map and swaps ----------
+export function Draft({ plan, onSwapAsk, onSwapPick }: {
+  plan: Itinerary;
+  onSwapAsk: (day: number, idx: number) => Promise<Alt[]>;
+  onSwapPick: (day: number, idx: number, alt: Alt) => void;
+}) {
+  const [day, setDay] = useState(0);
+  const [focus, setFocus] = useState<number | null>(null);
+  const [swap, setSwap] = useState<{ idx: number; alts?: Alt[]; err?: string } | null>(null);
+  useEffect(() => { setFocus(null); setSwap(null); }, [day]);
+  const d = plan.days[Math.min(day, plan.days.length - 1)];
+  if (!d) return null;
+  const pts = located(d.items);
+  const pinOf = (idx: number) => pts.findIndex(p => p.name === d.items[idx].name && p.time === d.items[idx].time);
+
+  async function ask(idx: number) {
+    if (swap?.idx === idx) { setSwap(null); return; }
+    setFocus(idx); setSwap({ idx });
+    try { setSwap({ idx, alts: await onSwapAsk(day, idx) }); }
+    catch (e) { setSwap({ idx, err: (e as Error).message }); }
+  }
+
+  return (
+    <View style={{ gap: 12 }}>
+      <View style={s.summary}>
+        <Text style={[s.small, { flex: 1 }]}><Text style={{ color: C.ink, fontFamily: F.bold }}>ร่างทริป</Text> · {thaiRange(plan.start, plan.end)} · {plan.days.length} วัน · {plan.stays.length} ที่พัก</Text>
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 20 }} style={{ marginHorizontal: -20 }}>
+        {plan.days.map((x, i) => (
+          <Pressable key={x.date} style={[s.dayChip, i === day && s.dayOn]} onPress={() => setDay(i)} accessibilityState={{ selected: i === day }}>
+            <Text style={[s.dayT, i === day && { color: '#fff', fontFamily: F.bold }]}>วัน {i + 1}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+      {!!d.theme && <Text style={s.theme}>{d.theme}</Text>}
+      {pts.length > 0 && (
+        <View style={{ marginHorizontal: -20 }}>
+          <PlanMap items={d.items} focus={focus != null ? pinOf(focus) : undefined} onPick={i => setFocus(d.items.findIndex(it => it.name === pts[i].name && it.time === pts[i].time))} height={190} />
+        </View>
+      )}
+      <View>
+        {d.items.map((it, i) => {
+          const pin = pinOf(i);
+          const on = focus === i;
+          return (
+            <View key={i}>
+              <Pressable style={s.row} onPress={() => setFocus(on ? null : i)}>
+                <View style={[s.num, on && { backgroundColor: C.accent }, pin < 0 && s.numOff]}>
+                  {pin >= 0 ? <Text style={s.numT}>{pin + 1}</Text> : <Icon name={it.type === 'sight' ? 'pin' : it.type} size={13} color={C.muted} />}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.rowT}>{it.name}</Text>
+                  <Text style={s.small} numberOfLines={2}>{[it.time, it.note].filter(Boolean).join(' · ')}</Text>
+                </View>
+                {it.type !== 'transport' && it.type !== 'hotel' && (
+                  <Pressable style={[s.swap, swap?.idx === i && { backgroundColor: C.ink }]} onPress={() => ask(i)} accessibilityLabel={`ให้ AI เสนอที่อื่นแทน ${it.name}`}>
+                    <Icon name="swap" size={16} color={swap?.idx === i ? '#fff' : C.ink} />
+                  </Pressable>
+                )}
+              </Pressable>
+              {swap?.idx === i && (
+                <View style={s.alts}>
+                  <View style={s.label}><Icon name="sparkle" size={13} color={C.muted} /><Text style={s.small}>เปลี่ยนเป็นที่อื่นแทน {it.name}</Text></View>
+                  {!swap.alts && !swap.err && <ActivityIndicator color={C.ink} style={{ alignSelf: 'flex-start', marginVertical: 8 }} />}
+                  {!!swap.err && <Text style={[s.small, { color: C.danger }]}>AI ตอบไม่ได้ตอนนี้: {swap.err}</Text>}
+                  {!!swap.alts && (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 20 }}>
+                      {swap.alts.map(a => (
+                        <Pressable key={a.name} style={s.alt} onPress={() => { onSwapPick(day, i, a); setSwap(null); }}>
+                          <Text style={s.altT}>{a.name}</Text>
+                          <Text style={s.small} numberOfLines={2}>{a.note}</Text>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  )}
+                </View>
+              )}
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+// ---------- Bottom dock: quick replies, main button, text box ----------
+export function Dock({ quick, onQuick, primary, input, setInput, onSend, busy, placeholder, bottom }: {
+  quick: string[]; onQuick: (q: string) => void; primary?: { label: string; onPress: () => void } | null;
+  input: string; setInput: (v: string) => void; onSend: () => void; busy: boolean; placeholder: string; bottom: number;
+}) {
+  return (
+    <View style={[s.dock, { paddingBottom: bottom }]}>
+      {quick.length > 0 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}>
+          {quick.map(q => (
+            <Pressable key={q} style={[s.quick, busy && { opacity: 0.4 }]} disabled={busy} onPress={() => onQuick(q)}><Text style={s.quickT}>{q}</Text></Pressable>
+          ))}
+        </ScrollView>
+      )}
+      {primary && (
+        <Pressable style={[s.primary, { marginHorizontal: 16 }, busy && { opacity: 0.4 }]} disabled={busy} onPress={primary.onPress}>
+          <Text style={s.primaryT}>{primary.label}</Text>
+        </Pressable>
+      )}
+      <Glass style={s.inputBar}>
+        <TextInput style={s.input} value={input} onChangeText={setInput} placeholder={placeholder} placeholderTextColor={C.muted} multiline />
+        <Pressable style={[s.send, (!input.trim() || busy) && { opacity: 0.3 }]} disabled={!input.trim() || busy} onPress={onSend} accessibilityLabel="ส่ง">
+          <Icon name="arrowUp" size={18} color="#fff" />
+        </Pressable>
+      </Glass>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  headRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  round: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
+  label: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  small: { fontFamily: F.body, fontSize: 13, lineHeight: 19, color: C.muted },
+  title: { fontFamily: F.bold, fontSize: 18, lineHeight: 26, color: C.ink },
+  textBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 6 },
+  textBtnT: { fontFamily: F.medium, fontSize: 14, color: C.muted, textDecorationLine: 'underline' },
+  stepT: { fontFamily: F.body, fontSize: 11.5, color: C.muted },
+  card: { padding: 14, borderRadius: 22, borderWidth: 1, borderColor: C.line, backgroundColor: '#fff', gap: 8 },
+  mapBox: { borderRadius: 22, overflow: 'hidden', borderWidth: 1, borderColor: C.line },
+  cardOn: { borderWidth: 1.5, borderColor: C.ink },
+  art: { width: 48, height: 48, borderRadius: 14, backgroundColor: '#F6F5F3', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  cardT: { fontFamily: F.bold, fontSize: 16, color: C.ink },
+  rec: { fontFamily: F.bold, fontSize: 11, color: C.accentInk, backgroundColor: C.accentSoft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 1, overflow: 'hidden' },
+  why: { fontFamily: F.body, fontSize: 13.5, lineHeight: 20, color: C.ink },
+  tags: { flexDirection: 'row', gap: 4, flexWrap: 'wrap' },
+  tag: { fontFamily: F.body, fontSize: 12, color: C.muted, backgroundColor: C.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
+  pick: { minHeight: 44, borderRadius: 22, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
+  pickOn: { backgroundColor: C.ink },
+  pickT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
+  dots: { flexDirection: 'row', justifyContent: 'center', gap: 6 },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#D5D5DA' },
+  dotOn: { width: 18, backgroundColor: C.ink },
+  q: { padding: 14, borderRadius: 20, borderWidth: 1, borderColor: C.line, gap: 10 },
+  qT: { fontFamily: F.bold, fontSize: 15, color: C.ink },
+  seg: { flexDirection: 'row', gap: 4, backgroundColor: C.soft, borderRadius: 16, padding: 4 },
+  segI: { flex: 1, minHeight: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  segOn: { backgroundColor: '#fff', shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  segT: { fontFamily: F.body, fontSize: 14, color: C.muted },
+  chips: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line, paddingHorizontal: 14 },
+  chipOn: { backgroundColor: C.ink, borderColor: C.ink },
+  chipT: { fontFamily: F.body, fontSize: 14, color: C.ink },
+  primary: { minHeight: 52, borderRadius: 26, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
+  primaryT: { fontFamily: F.bold, fontSize: 16, color: '#fff' },
+  summary: { flexDirection: 'row', padding: 12, borderRadius: 16, backgroundColor: '#F6F5F2' },
+  dayChip: { minHeight: 40, borderRadius: 20, borderWidth: 1, borderColor: C.line, paddingHorizontal: 16, justifyContent: 'center' },
+  dayOn: { backgroundColor: C.ink, borderColor: C.ink },
+  dayT: { fontFamily: F.body, fontSize: 13.5, color: C.ink },
+  theme: { fontFamily: F.bold, fontSize: 17, color: C.ink },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderColor: C.line, minHeight: 56 },
+  num: { width: 26, height: 26, borderRadius: 13, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
+  numOff: { backgroundColor: C.soft },
+  numT: { fontFamily: F.bold, fontSize: 12, color: '#fff' },
+  rowT: { fontFamily: F.bold, fontSize: 15, lineHeight: 22, color: C.ink },
+  swap: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
+  alts: { paddingLeft: 38, paddingVertical: 10, gap: 8 },
+  alt: { width: 150, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: C.line, gap: 2 },
+  altT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
+  dock: { paddingTop: 10, gap: 10, backgroundColor: 'rgba(255,255,255,0.96)' },
+  quick: { minHeight: 40, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: '#fff', paddingHorizontal: 14, justifyContent: 'center' },
+  quickT: { fontFamily: F.body, fontSize: 13.5, color: C.ink },
+  inputBar: { marginHorizontal: 16, borderRadius: 28, flexDirection: 'row', alignItems: 'flex-end', paddingLeft: 16, paddingRight: 6, paddingVertical: 6, gap: 8 },
+  input: { flex: 1, fontFamily: F.body, fontSize: 15, color: C.ink, maxHeight: 110, paddingVertical: 9 },
+  send: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
+});
