@@ -1,0 +1,49 @@
+// The AI planning chat that is still open (not yet turned into a trip), so home and the
+// new-trip screen can offer to continue it instead of losing it.
+import { useCallback, useState } from 'react';
+import { Alert, Platform } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { loadJSON, saveJSON } from './storage';
+import { ChatMsg, Itinerary, K } from './state';
+import type { Option } from './planner';
+import type { Trip } from './trips';
+
+export type Draft = { title: string; step: 0 | 1 | 2 };
+
+async function loadDraft(trips: Trip[] | null): Promise<Draft | null> {
+  const chat = await loadJSON<ChatMsg[]>(K.chat, []);
+  if (!chat.length) return null;
+  const plan = await loadJSON<Itinerary | null>(K.plan, null);
+  const choice = await loadJSON<Option | null>(K.choice, null);
+  const savedAs = await loadJSON<{ sig: string; id: string } | null>(K.savedPlan, null);
+  // Already put into a trip, and that trip still exists: nothing left to continue.
+  if (plan && savedAs?.sig === JSON.stringify(plan) && trips?.some(t => t.id === savedAs.id)) return null;
+  const first = chat.find(m => m.role === 'user')?.text ?? 'แผนทริป';
+  return { title: plan?.title || choice?.title || first, step: plan ? 2 : choice ? 1 : 0 };
+}
+
+// Re-read every time the screen comes into view (home stays mounted under the AI screen).
+export function useOpenDraft(trips: Trip[] | null) {
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const tripKey = trips?.map(t => t.id).join(',') ?? '';
+  useFocusEffect(useCallback(() => {
+    let live = true;
+    loadDraft(trips).then(d => { if (live) setDraft(d); });
+    return () => { live = false; };
+  }, [tripKey])); // eslint-disable-line react-hooks/exhaustive-deps
+  const discard = () => askDiscard(() => setDraft(null));
+  return { draft, discard };
+}
+
+async function clearDraft() {
+  await Promise.all([saveJSON(K.chat, []), saveJSON(K.plan, null), saveJSON(K.choice, null)]);
+}
+
+function askDiscard(after: () => void) {
+  const go = async () => { await clearDraft(); after(); };
+  const msg = 'บทสนทนากับ AI และแผนที่ยังไม่ได้ใส่ลงทริปจะหายไป';
+  if (Platform.OS === 'web') { if (window.confirm(`ทิ้งแผนที่ค้างไว้?\n${msg}`)) go(); return; }
+  Alert.alert('ทิ้งแผนที่ค้างไว้?', msg, [{ text: 'ยกเลิก', style: 'cancel' }, { text: 'ทิ้งแผน', style: 'destructive', onPress: go }]);
+}
+
+export const STEP_LABEL = ['เลือกที่เที่ยว', 'เลือกสไตล์', 'จัดวันเที่ยว'] as const;

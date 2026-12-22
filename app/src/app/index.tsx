@@ -1,5 +1,7 @@
 // Home (round-5 design): greeting, the next trip as one big line-art card, past trips as
 // small cards, and one glass "new trip" dock. Three states: next trip / only past trips / first open.
+// Above them: an AI plan still being talked through (continue or discard) and, when signed out,
+// a reminder that trips are only on this phone. Later upcoming trips get their own list.
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
@@ -13,6 +15,7 @@ import { HeroArt, MarkArt, tripArtText } from '../lib/LineArt';
 import Glass from '../lib/Glass';
 import Icon from '../lib/Icon';
 import { askDeleteTrip } from '../lib/askDeleteTrip';
+import { Draft, STEP_LABEL, useOpenDraft } from '../lib/draft';
 
 const open = (t: Trip) => router.push({ pathname: '/trip/[id]', params: { id: t.id } });
 // Long-press any trip to delete it.
@@ -58,6 +61,33 @@ function PastCard({ t }: { t: Trip }) {
   );
 }
 
+function DraftCard({ d, onDiscard }: { d: Draft; onDiscard: () => void }) {
+  return (
+    <Pressable style={s.note} onPress={() => router.push('/ideas')} accessibilityRole="button" accessibilityLabel={`ทำแผน ${d.title} กับ AI ต่อ`}>
+      <View style={s.noteIcon}><Icon name="sparkle" size={18} color={C.accentInk} /></View>
+      <View style={{ flex: 1 }}>
+        <Text style={s.small}>คุยกับ AI ค้างไว้ · {STEP_LABEL[d.step]}</Text>
+        <Text style={s.pastName} numberOfLines={1}>{d.title}</Text>
+      </View>
+      <Text style={s.noteGo}>ทำต่อ</Text>
+      <Pressable hitSlop={8} style={s.noteX} onPress={onDiscard} accessibilityLabel="ทิ้งแผนที่ค้างไว้"><Icon name="close" size={16} color={C.muted} /></Pressable>
+    </Pressable>
+  );
+}
+
+function UpcomingRow({ t }: { t: Trip }) {
+  return (
+    <Pressable style={s.row} onPress={() => open(t)} onLongPress={() => hold(t)} delayLongPress={400} accessibilityHint="กดค้างเพื่อลบทริป">
+      <View style={s.rowArt}><MarkArt text={tripArtText(t)} size={20} /></View>
+      <View style={{ flex: 1 }}>
+        <Text style={s.pastName} numberOfLines={1}>{t.name}</Text>
+        <Text style={s.small}>{thaiRange(t.start, t.end)} · {chipText(t)}</Text>
+      </View>
+      <Icon name="next" size={18} color={C.muted} />
+    </Pressable>
+  );
+}
+
 function PastRow({ t }: { t: Trip }) {
   return (
     <Pressable style={s.row} onPress={() => open(t)} onLongPress={() => hold(t)} delayLongPress={400} accessibilityHint="กดค้างเพื่อลบทริป">
@@ -73,7 +103,8 @@ function PastRow({ t }: { t: Trip }) {
 
 export default function Home() {
   const trips = useTrips();
-  const { session } = useSession();
+  const { session, ready } = useSession();
+  const { draft, discard } = useOpenDraft(trips);
   const sync = useSyncStatus();
   const inset = useSafeAreaInsets();
   const [all, setAll] = useState(false);
@@ -81,7 +112,9 @@ export default function Home() {
 
   const sorted = [...trips].sort((a, b) => a.start.localeCompare(b.start));
   const next = sorted.find(t => tripStatus(t) === 'now') ?? sorted.find(t => tripStatus(t) === 'upcoming');
-  const others = sorted.filter(t => t !== next).reverse();
+  const upcoming = sorted.filter(t => t !== next && tripStatus(t) !== 'past');
+  const others = sorted.filter(t => tripStatus(t) === 'past').reverse();
+  const signedOut = !!supabase && ready && !session && trips.length > 0;
   const initial = session?.user?.email?.[0]?.toUpperCase();
 
   return (
@@ -96,6 +129,8 @@ export default function Home() {
             {initial ? <Text style={s.avatarT}>{initial}</Text> : <Icon name="user" size={20} />}
           </Pressable>
         </View>
+
+        {draft && <View style={s.pad}><DraftCard d={draft} onDiscard={discard} /></View>}
 
         {next && <View style={s.pad}><NextTrip t={next} /></View>}
 
@@ -117,12 +152,27 @@ export default function Home() {
           </Pressable>
         )}
 
+        {signedOut && (
+          <Pressable style={[s.pad, s.backup]} onPress={() => router.push('/account')} accessibilityRole="button">
+            <Icon name="user" size={16} color={C.muted} />
+            <Text style={[s.small, { flex: 1 }]}>ทริปเก็บอยู่ในเครื่องนี้เท่านั้น เข้าสู่ระบบเพื่อสำรองและแชร์กับเพื่อน</Text>
+            <Text style={s.backupGo}>เข้าสู่ระบบ</Text>
+          </Pressable>
+        )}
+
+        {upcoming.length > 0 && (
+          <View style={[s.pad, { gap: 4 }]}>
+            <Text style={s.sec}>ทริปถัดไป <Text style={s.secN}>· {upcoming.length}</Text></Text>
+            {upcoming.map(t => <UpcomingRow key={t.id} t={t} />)}
+          </View>
+        )}
+
         {session && sync.state === 'error' && <Text style={[s.small, s.pad, { color: C.danger }]}>ซิงก์ไม่สำเร็จ ทริปยังอยู่ในเครื่อง จะลองใหม่อัตโนมัติ</Text>}
 
         {others.length > 0 && (
           <View style={{ gap: 14 }}>
             <View style={[s.pad, s.secHead]}>
-              <Text style={s.sec}>{next ? 'ทริปอื่น' : 'ที่ผ่านมา'} <Text style={s.secN}>· {others.length}</Text></Text>
+              <Text style={s.sec}>ที่ผ่านมา <Text style={s.secN}>· {others.length}</Text></Text>
               {others.length > 2 && <Pressable hitSlop={10} onPress={() => setAll(!all)}><Text style={s.small}>{all ? 'ย่อ' : 'ดูทั้งหมด'}</Text></Pressable>}
             </View>
             {all
@@ -168,6 +218,12 @@ const s = StyleSheet.create({
   pastName: { fontFamily: F.bold, fontSize: 16, color: C.ink },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderColor: C.line },
   rowArt: { width: 52, height: 52, borderRadius: 16, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
+  note: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: C.line, borderRadius: 20, paddingLeft: 12, paddingRight: 6, paddingVertical: 10 },
+  noteIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  noteGo: { fontFamily: F.bold, fontSize: 14, color: C.ink },
+  noteX: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  backup: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
+  backupGo: { fontFamily: F.bold, fontSize: 13, color: C.ink, textDecorationLine: 'underline' },
   dockWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   dock: { borderRadius: 40, padding: 6, width: '88%' },
   dockBtn: { height: 54, borderRadius: 27, backgroundColor: C.ink, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
