@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
+import Icon from '../lib/Icon';
 import { supabase } from '../lib/supabase';
 import { deleteAccount, syncNow, useSession, useSyncStatus } from '../lib/sync';
 import { C, F } from '../lib/theme';
@@ -63,7 +64,7 @@ export default function Account() {
         <Pressable style={s.btnAlt} onPress={syncNow}><Text style={s.link}>ซิงก์ตอนนี้</Text></Pressable>
       </View>
       <Pressable style={s.setRow} onPress={() => router.push('/settings')} accessibilityRole="button">
-        <Text style={[s.item, { flex: 1 }]}>ตั้งค่า AI และผู้เดินทาง</Text><Text style={s.chev}>›</Text>
+        <Icon name="settings" size={18} /><Text style={[s.item, { flex: 1 }]}>ตั้งค่า AI และผู้เดินทาง</Text><Icon name="next" size={18} color={C.muted} />
       </Pressable>
       <Text style={s.muted}>ทริปทั้งหมดจะถูกเก็บในบัญชีนี้ เปิดจากมือถือเครื่องอื่นด้วยอีเมลเดียวกันก็เห็นทริปเดียวกัน</Text>
       <Pressable style={s.del} disabled={busy} onPress={() => supabase!.auth.signOut()}><Text style={s.delT}>ออกจากระบบ</Text></Pressable>
@@ -96,7 +97,7 @@ export default function Account() {
       {err && <Text style={s.err}>{err}</Text>}
       <View style={{ height: 24 }} />
       <Pressable style={s.setRow} onPress={() => router.push('/settings')} accessibilityRole="button">
-        <Text style={[s.item, { flex: 1 }]}>ตั้งค่า AI และผู้เดินทาง</Text><Text style={s.chev}>›</Text>
+        <Icon name="settings" size={18} /><Text style={[s.item, { flex: 1 }]}>ตั้งค่า AI และผู้เดินทาง</Text><Icon name="next" size={18} color={C.muted} />
       </Pressable>
     </ScrollView>
   );
@@ -120,8 +121,7 @@ const s = StyleSheet.create({
   tabOn: { backgroundColor: C.card },
   tabT: { color: C.muted, fontFamily: F.medium },
   tabTOn: { color: C.ink },
-  setRow: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingHorizontal: 14, borderRadius: 16, borderWidth: 1, borderColor: C.line, marginBottom: 12 },
-  chev: { fontFamily: F.body, fontSize: 22, color: C.muted },
+  setRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16, borderRadius: 20, backgroundColor: C.soft, marginBottom: 12 },
   del: { padding: 14, alignItems: 'center', marginTop: 6 },
   delT: { color: C.danger, fontFamily: F.medium },
 });

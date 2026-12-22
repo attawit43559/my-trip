@@ -44,9 +44,10 @@ export default function AiKey() {
     const r = await checkKey(k);
     setBusy(false);
     if (r === 'bad') { setMsg({ ok: false, text: 'key นี้ใช้ไม่ได้ ลองคัดลอกใหม่อีกครั้ง (ต้องขึ้นต้นด้วย AIza)' }); return; }
-    await setApiKey(k);
+    try { await setApiKey(k); } catch { setMsg({ ok: false, text: 'บันทึก key ไม่สำเร็จ ลองอีกครั้ง' }); return; }
     setKey(''); setHas(true);
     if (r === 'offline') { setMsg({ ok: true, text: 'บันทึกแล้ว แต่ยังทดสอบไม่ได้เพราะไม่มีอินเทอร์เน็ต' }); return; }
+    if (r === 'unverified') { setMsg({ ok: true, text: 'บันทึกแล้ว ตอนนี้ Google ยุ่งอยู่เลยยังทดสอบไม่ได้ ลองใช้งานได้เลย' }); return; }
     if (router.canGoBack()) router.back(); else router.replace('/');
   };
 
@@ -81,8 +82,8 @@ export default function AiKey() {
               <View style={s.inputRow}>
                 <TextInput
                   style={s.input} value={key} onChangeText={t => { setKey(t); setMsg(null); }}
-                  placeholder="AIza…" placeholderTextColor="#9A9AA0"
-                  autoCapitalize="none" autoCorrect={false} secureTextEntry={key.length > 0}
+                  placeholder="AIza…" placeholderTextColor={C.muted}
+                  autoCapitalize="none" autoCorrect={false}
                   onSubmitEditing={save} returnKeyType="done"
                 />
                 <Pressable style={s.pasteBtn} onPress={paste} accessibilityLabel="วางจากคลิปบอร์ด"><Text style={s.ghostT}>วาง</Text></Pressable>
@@ -95,7 +96,7 @@ export default function AiKey() {
 
         {!has && (
           <Pressable style={[s.btn, (!key.trim() || busy) && { opacity: 0.35 }]} disabled={!key.trim() || busy} onPress={save} accessibilityRole="button">
-            {busy ? <ActivityIndicator color="#fff" /> : <Text style={s.btnT}>ทดสอบและบันทึก</Text>}
+            {busy ? <ActivityIndicator color={C.bg} /> : <Text style={s.btnT}>ทดสอบและบันทึก</Text>}
           </Pressable>
         )}
       </ScrollView>
@@ -104,23 +105,23 @@ export default function AiKey() {
 }
 
 const s = StyleSheet.create({
-  wrap: { paddingHorizontal: 24, paddingTop: 12, gap: 28 },
+  wrap: { paddingHorizontal: 20, paddingTop: 12, gap: 28 },
   label: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   small: { fontFamily: F.body, fontSize: 13, lineHeight: 19, color: C.muted },
-  h1: { fontFamily: F.displayBold, fontSize: 28, lineHeight: 40, color: C.ink },
+  h1: { fontFamily: F.displayBold, fontSize: 26, lineHeight: 36, color: C.ink },
   p: { fontFamily: F.body, fontSize: 15, lineHeight: 23, color: C.muted },
   step: { flexDirection: 'row', gap: 14 },
   num: { width: 30, height: 30, borderRadius: 15, borderWidth: 1.5, borderColor: C.ink, alignItems: 'center', justifyContent: 'center' },
   numT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
   stepT: { fontFamily: F.bold, fontSize: 16, lineHeight: 24, color: C.ink },
-  ghost: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 16, borderRadius: 22, borderWidth: 1, borderColor: C.line },
+  ghost: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 16, borderRadius: 999, backgroundColor: C.soft },
   ghostT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: 1.5, borderColor: C.ink, paddingBottom: 6 },
   input: { flex: 1, fontFamily: F.body, fontSize: 16, color: C.ink, paddingVertical: 8 },
-  pasteBtn: { minHeight: 44, minWidth: 60, paddingHorizontal: 14, borderRadius: 22, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
-  done: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: C.line, borderRadius: 16, paddingLeft: 16, paddingRight: 6, minHeight: 56 },
+  pasteBtn: { minHeight: 44, minWidth: 60, paddingHorizontal: 14, borderRadius: 999, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
+  done: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.soft, borderRadius: 20, paddingLeft: 16, paddingRight: 6, minHeight: 56 },
   small44: { minHeight: 44, paddingHorizontal: 10, justifyContent: 'center' },
   danger: { fontFamily: F.medium, fontSize: 14, color: C.danger },
-  btn: { height: 54, borderRadius: 27, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
-  btnT: { fontFamily: F.bold, fontSize: 16, color: '#fff' },
+  btn: { height: 54, borderRadius: 999, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
+  btnT: { fontFamily: F.bold, fontSize: 16, color: C.bg },
 });

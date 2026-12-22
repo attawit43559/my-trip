@@ -34,8 +34,8 @@ export default function Settings() {
 
       <Text style={[s.h, { marginTop: 32 }]}>ผู้เดินทาง <Text style={s.opt}>(ไม่บังคับ)</Text></Text>
       <Text style={[s.p, { marginBottom: 10 }]}>AI จะใช้เป็นค่าเริ่มต้นทุกครั้งที่วางแผน ถ้าไม่กรอก บอกในแชตตอนวางแผนได้เลย</Text>
-      <TextInput style={s.input} placeholder="เช่น ผู้ใหญ่ 2 คน ลูก 4 ขวบ" placeholderTextColor="#9A9AA0" value={profile.travelers} onChangeText={t => setProfile({ ...profile, travelers: t })} />
-      <TextInput style={s.input} placeholder="สไตล์ เช่น ธรรมชาติ ไม่เช่ารถ อากาศเย็น" placeholderTextColor="#9A9AA0" value={profile.style} onChangeText={t => setProfile({ ...profile, style: t })} />
+      <TextInput style={s.input} placeholder="เช่น ผู้ใหญ่ 2 คน ลูก 4 ขวบ" placeholderTextColor={C.muted} value={profile.travelers} onChangeText={t => setProfile({ ...profile, travelers: t })} />
+      <TextInput style={s.input} placeholder="สไตล์ เช่น ธรรมชาติ ไม่เช่ารถ อากาศเย็น" placeholderTextColor={C.muted} value={profile.style} onChangeText={t => setProfile({ ...profile, style: t })} />
 
       <Pressable onPress={() => Linking.openURL(PRIVACY_URL).catch(() => {})} style={{ marginTop: 28, minHeight: 44, justifyContent: 'center' }}>
         <Text style={[s.link, { color: C.muted }]}>นโยบายความเป็นส่วนตัว</Text>
@@ -50,7 +50,7 @@ const s = StyleSheet.create({
   opt: { fontFamily: F.body, color: C.muted },
   p: { fontFamily: F.body, fontSize: 13, color: C.muted, lineHeight: 20 },
   link: { fontFamily: F.body, fontSize: 14 },
-  input: { fontFamily: F.body, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, fontSize: 15, marginBottom: 10, color: C.ink },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.card, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: C.line },
+  input: { fontFamily: F.body, backgroundColor: C.soft, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 14, fontSize: 15, marginBottom: 10, color: C.ink },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.soft, borderRadius: 20, padding: 16 },
   rowT: { fontFamily: F.bold, fontSize: 15, color: C.ink },
 });
