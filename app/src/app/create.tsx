@@ -2,11 +2,11 @@
 // quick picks. Plain text links at the bottom for planning by hand or joining with a code.
 // Without a Gemini key it says so up front (the question stays typed while the key is added),
 // and an AI plan still open can be continued from here.
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { longWeekends } from '../lib/windows';
+import { useLongWeekends, Window } from '../lib/windows';
 import { thaiRange } from '../lib/dates';
 import { supabase } from '../lib/supabase';
 import { getApiKey } from '../lib/storage';
@@ -21,11 +21,19 @@ const ICON: Record<string, string> = { 'สงกรานต์': 'sun', 'ป�
 export default function Create() {
   const inset = useSafeAreaInsets();
   const [q, setQ] = useState('');
-  const wins = longWeekends(3);
+  const wins = useLongWeekends(3);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   useFocusEffect(useCallback(() => { getApiKey().then(k => setHasKey(!!k)).catch(() => setHasKey(false)); }, []));
   const { draft } = useOpenDraft(useTrips());
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  // A holiday chip adds its dates to what is typed (or swaps the dates from an earlier chip).
+  const lastChip = useRef('');
+  const pick = (w: Window) => {
+    const when = `ช่วง${w.name} ${thaiRange(w.start, w.end)} (${w.days} วัน)`;
+    const rest = (lastChip.current ? q.replace(lastChip.current, '') : q).replace(/\s+/g, ' ').trim();
+    lastChip.current = when;
+    setQ(rest ? `${rest} ${when} ` : `${when} `);
+  };
   const ask = async () => {
     const t = q.trim(); if (!t) return;
     if (!(await getApiKey().catch(() => null))) { router.push('/ai-key'); return; }
@@ -80,17 +88,17 @@ export default function Create() {
         {wins.length > 0 && (
           <View style={{ gap: 10 }}>
             <Text style={s.small}>วันหยุดยาวที่ใกล้ที่สุด</Text>
-            <View style={s.chips}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chipScroll} contentContainerStyle={s.chips}>
               {wins.map(w => (
-                <Pressable key={w.start} style={s.chip} onPress={() => setQ(`ช่วง${w.name} ${thaiRange(w.start, w.end)} (${w.days} วัน) `)}>
+                <Pressable key={w.start} style={[s.chip, s.winChip]} onPress={() => pick(w)}>
                   <Icon name={ICON[w.name] ?? 'leaf'} size={16} />
                   <View>
-                    <Text style={s.chipT}>{w.name}</Text>
-                    <Text style={s.chipS}>{thaiRange(w.start, w.end)} · {w.days} วัน</Text>
+                    <Text style={s.chipT} numberOfLines={1}>{w.name} · {w.days} วัน</Text>
+                    <Text style={s.chipS} numberOfLines={1}>{thaiRange(w.start, w.end)}</Text>
                   </View>
                 </Pressable>
               ))}
-            </View>
+            </ScrollView>
           </View>
         )}
 
@@ -122,7 +130,9 @@ const s = StyleSheet.create({
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, borderBottomWidth: 1.5, borderColor: C.ink, paddingBottom: 10 },
   input: { flex: 1, fontFamily: F.body, fontSize: 18, lineHeight: 26, color: C.ink, paddingVertical: 6, maxHeight: 120 },
   send: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chipScroll: { marginHorizontal: -24 },
+  chips: { flexDirection: 'row', gap: 8, paddingHorizontal: 24 },
+  winChip: { width: 196 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: C.line, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
   chipT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
   chipS: { fontFamily: F.body, fontSize: 12, color: C.muted },
