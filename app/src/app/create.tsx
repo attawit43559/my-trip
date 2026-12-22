@@ -28,7 +28,7 @@ export default function Create() {
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const ask = async () => {
     const t = q.trim(); if (!t) return;
-    if (!(await getApiKey().catch(() => null))) { router.push('/settings'); return; }
+    if (!(await getApiKey().catch(() => null))) { router.push('/ai-key'); return; }
     router.replace({ pathname: '/ideas', params: { q: t } });
   };
 
@@ -57,7 +57,7 @@ export default function Create() {
         </View>
 
         {hasKey === false && (
-          <Pressable style={s.keyNote} onPress={() => router.push('/settings')} accessibilityRole="button">
+          <Pressable style={s.keyNote} onPress={() => router.push('/ai-key')} accessibilityRole="button">
             <Icon name="sparkle" size={18} color={C.ink} />
             <View style={{ flex: 1 }}>
               <Text style={s.keyT}>ก่อนเริ่ม ใส่ Gemini key ของคุณ 1 ครั้ง</Text>

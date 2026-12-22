@@ -62,6 +62,9 @@ export default function Account() {
         </Text>
         <Pressable style={s.btnAlt} onPress={syncNow}><Text style={s.link}>ซิงก์ตอนนี้</Text></Pressable>
       </View>
+      <Pressable style={s.setRow} onPress={() => router.push('/settings')} accessibilityRole="button">
+        <Text style={[s.item, { flex: 1 }]}>ตั้งค่า AI และผู้เดินทาง</Text><Text style={s.chev}>›</Text>
+      </Pressable>
       <Text style={s.muted}>ทริปทั้งหมดจะถูกเก็บในบัญชีนี้ เปิดจากมือถือเครื่องอื่นด้วยอีเมลเดียวกันก็เห็นทริปเดียวกัน</Text>
       <Pressable style={s.del} disabled={busy} onPress={() => supabase!.auth.signOut()}><Text style={s.delT}>ออกจากระบบ</Text></Pressable>
       <Pressable style={s.del} disabled={busy} onPress={confirmDelete}><Text style={[s.muted, { textDecorationLine: 'underline' }]}>ลบบัญชี</Text></Pressable>
@@ -91,6 +94,10 @@ export default function Account() {
       </Pressable>
       {busy && <ActivityIndicator color={C.accent} style={{ marginTop: 10 }} />}
       {err && <Text style={s.err}>{err}</Text>}
+      <View style={{ height: 24 }} />
+      <Pressable style={s.setRow} onPress={() => router.push('/settings')} accessibilityRole="button">
+        <Text style={[s.item, { flex: 1 }]}>ตั้งค่า AI และผู้เดินทาง</Text><Text style={s.chev}>›</Text>
+      </Pressable>
     </ScrollView>
   );
 }
@@ -113,6 +120,8 @@ const s = StyleSheet.create({
   tabOn: { backgroundColor: C.card },
   tabT: { color: C.muted, fontFamily: F.medium },
   tabTOn: { color: C.ink },
+  setRow: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingHorizontal: 14, borderRadius: 16, borderWidth: 1, borderColor: C.line, marginBottom: 12 },
+  chev: { fontFamily: F.body, fontSize: 22, color: C.muted },
   del: { padding: 14, alignItems: 'center', marginTop: 6 },
   delT: { color: C.danger, fontFamily: F.medium },
 });
