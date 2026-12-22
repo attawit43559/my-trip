@@ -5,6 +5,8 @@ import { clearApiKey, getApiKey, setApiKey } from '../lib/storage';
 import { emptyProfile, K, usePersisted } from '../lib/state';
 import { C, F } from '../lib/theme';
 
+const PRIVACY_URL = 'https://attawit43559.github.io/my-trip/app-privacy.html';
+
 export default function Settings() {
   const [key, setKey] = useState('');
   const [hasKey, setHasKey] = useState(false);
@@ -40,6 +42,10 @@ export default function Settings() {
         </View>
         <Switch value={!!profile.webSearch} onValueChange={v => setProfile({ ...profile, webSearch: v })} />
       </View>
+
+      <Pressable onPress={() => Linking.openURL(PRIVACY_URL).catch(() => {})} style={{ marginTop: 28 }}>
+        <Text style={[s.link, { color: C.muted }]}>นโยบายความเป็นส่วนตัว</Text>
+      </Pressable>
     </ScrollView>
   );
 }
