@@ -35,7 +35,7 @@ function label(en: string, local?: string | null): string | null {
   return SHORT[b] ?? (local ? local.replace(/^ชดเชย/, '') : b);
 }
 
-const BUNDLED: Hol[] = [['2026-12-31', 'ปีใหม่'], ...(th.holidays as [string, string][]).map(([d, n]) => [d, label(n) ?? ''] as Hol)];
+const BUNDLED: Hol[] = [['2026-12-31', 'ปีใหม่'], ...(th.holidays as [string, string][]).map(([d, n]) => [d, label(n) ?? ''] as Hol), ['2028-01-03', 'ปีใหม่']];
 
 export type Window = { name: string; start: string; end: string; days: number };
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -63,7 +63,8 @@ type Cache = { at: number; list: Hol[] };
 
 async function fetchThai(from: string): Promise<Hol[] | null> {
   if (!supabase) return null;
-  const to = `${Number(from.slice(0, 4)) + 2}-12-31`;
+  // a little into the year after, so a long weekend across New Year is not cut short
+  const to = `${Number(from.slice(0, 4)) + 3}-01-15`;
   try {
     const call = supabase.functions.invoke<{ holidays: Record<string, { list: { date: string; name: string; name_local: string | null }[] }> }>(
       'trip-facts', { body: { from, to, countries: ['TH'], cities: [] } });

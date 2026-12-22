@@ -2,7 +2,7 @@
 // quick picks. Plain text links at the bottom for planning by hand or joining with a code.
 // Without a Gemini key it says so up front (the question stays typed while the key is added),
 // and an AI plan still open can be continued from here.
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -27,9 +27,11 @@ export default function Create() {
   const { draft } = useOpenDraft(useTrips());
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
   // A holiday chip adds its dates to what is typed (or swaps the dates from an earlier chip).
+  const lastChip = useRef('');
   const pick = (w: Window) => {
     const when = `ช่วง${w.name} ${thaiRange(w.start, w.end)} (${w.days} วัน)`;
-    const rest = q.replace(/ช่วง[^()]*\(\d+ วัน\)\s*/g, '').trim();
+    const rest = (lastChip.current ? q.replace(lastChip.current, '') : q).replace(/\s+/g, ' ').trim();
+    lastChip.current = when;
     setQ(rest ? `${rest} ${when} ` : `${when} `);
   };
   const ask = async () => {
