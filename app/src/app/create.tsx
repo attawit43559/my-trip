@@ -23,12 +23,12 @@ export default function Create() {
   const [q, setQ] = useState('');
   const wins = longWeekends(3);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
-  useFocusEffect(useCallback(() => { getApiKey().then(k => setHasKey(!!k)); }, []));
+  useFocusEffect(useCallback(() => { getApiKey().then(k => setHasKey(!!k)).catch(() => setHasKey(false)); }, []));
   const { draft } = useOpenDraft(useTrips());
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
-  const ask = () => {
+  const ask = async () => {
     const t = q.trim(); if (!t) return;
-    if (hasKey === false) { router.push('/settings'); return; }
+    if (!(await getApiKey().catch(() => null))) { router.push('/settings'); return; }
     router.replace({ pathname: '/ideas', params: { q: t } });
   };
 
@@ -58,12 +58,12 @@ export default function Create() {
 
         {hasKey === false && (
           <Pressable style={s.keyNote} onPress={() => router.push('/settings')} accessibilityRole="button">
-            <Icon name="sparkle" size={18} color={C.accentInk} />
+            <Icon name="sparkle" size={18} color={C.ink} />
             <View style={{ flex: 1 }}>
               <Text style={s.keyT}>ก่อนเริ่ม ใส่ Gemini key ของคุณ 1 ครั้ง</Text>
               <Text style={s.keyS}>ฟรี ใช้เวลาประมาณ 1 นาที แตะเพื่อตั้งค่า</Text>
             </View>
-            <Icon name="next" size={18} color={C.accentInk} />
+            <Icon name="next" size={18} color={C.muted} />
           </Pressable>
         )}
 
@@ -125,10 +125,10 @@ const s = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: C.line, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
   chipT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
-  chipS: { fontFamily: F.body, fontSize: 11.5, color: C.muted },
-  keyNote: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.accentSoft, borderRadius: 16, padding: 14 },
-  keyT: { fontFamily: F.bold, fontSize: 14, color: C.accentInk },
-  keyS: { fontFamily: F.body, fontSize: 12.5, color: C.accentInk },
+  chipS: { fontFamily: F.body, fontSize: 12, color: C.muted },
+  keyNote: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.soft, borderRadius: 16, padding: 14 },
+  keyT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
+  keyS: { fontFamily: F.body, fontSize: 12.5, color: C.muted },
   help: { fontFamily: F.body, fontSize: 14, lineHeight: 22, color: C.muted },
   bottom: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24, paddingTop: 8 },
   link: { flex: 1, minHeight: 50, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },

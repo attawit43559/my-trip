@@ -5,7 +5,8 @@ import { Alert, Platform } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { loadJSON, saveJSON } from './storage';
 import { ChatMsg, Itinerary, K } from './state';
-import type { Option } from './planner';
+import { parseAsk, type Option } from './planner';
+import { STEPS } from './plan/parts';
 import type { Trip } from './trips';
 
 export type Draft = { title: string; step: 0 | 1 | 2 };
@@ -19,7 +20,10 @@ async function loadDraft(trips: Trip[] | null): Promise<Draft | null> {
   // Already put into a trip, and that trip still exists: nothing left to continue.
   if (plan && savedAs?.sig === JSON.stringify(plan) && trips?.some(t => t.id === savedAs.id)) return null;
   const first = chat.find(m => m.role === 'user')?.text ?? 'แผนทริป';
-  return { title: plan?.title || choice?.title || first, step: plan ? 2 : choice ? 1 : 0 };
+  const last = [...chat].reverse().find(m => m.role === 'assistant');
+  // Same rule as the AI screen's step header.
+  const step = plan ? 2 : choice || (last && parseAsk(last.text).length) ? 1 : 0;
+  return { title: plan?.title || choice?.title || first, step };
 }
 
 // Re-read every time the screen comes into view (home stays mounted under the AI screen).
@@ -28,7 +32,7 @@ export function useOpenDraft(trips: Trip[] | null) {
   const tripKey = trips?.map(t => t.id).join(',') ?? '';
   useFocusEffect(useCallback(() => {
     let live = true;
-    loadDraft(trips).then(d => { if (live) setDraft(d); });
+    loadDraft(trips).then(d => { if (live) setDraft(d); }).catch(() => {});
     return () => { live = false; };
   }, [tripKey])); // eslint-disable-line react-hooks/exhaustive-deps
   const discard = () => askDiscard(() => setDraft(null));
@@ -46,4 +50,4 @@ function askDiscard(after: () => void) {
   Alert.alert('ทิ้งแผนที่ค้างไว้?', msg, [{ text: 'ยกเลิก', style: 'cancel' }, { text: 'ทิ้งแผน', style: 'destructive', onPress: go }]);
 }
 
-export const STEP_LABEL = ['เลือกที่เที่ยว', 'เลือกสไตล์', 'จัดวันเที่ยว'] as const;
+export const STEP_LABEL = STEPS;

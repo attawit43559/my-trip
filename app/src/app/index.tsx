@@ -64,7 +64,7 @@ function PastCard({ t }: { t: Trip }) {
 function DraftCard({ d, onDiscard }: { d: Draft; onDiscard: () => void }) {
   return (
     <Pressable style={s.note} onPress={() => router.push('/ideas')} accessibilityRole="button" accessibilityLabel={`ทำแผน ${d.title} กับ AI ต่อ`}>
-      <View style={s.noteIcon}><Icon name="sparkle" size={18} color={C.accentInk} /></View>
+      <View style={s.noteIcon}><Icon name="sparkle" size={18} color={C.ink} /></View>
       <View style={{ flex: 1 }}>
         <Text style={s.small}>คุยกับ AI ค้างไว้ · {STEP_LABEL[d.step]}</Text>
         <Text style={s.pastName} numberOfLines={1}>{d.title}</Text>
@@ -219,11 +219,11 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderColor: C.line },
   rowArt: { width: 52, height: 52, borderRadius: 16, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
   note: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: C.line, borderRadius: 20, paddingLeft: 12, paddingRight: 6, paddingVertical: 10 },
-  noteIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  noteIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
   noteGo: { fontFamily: F.bold, fontSize: 14, color: C.ink },
   noteX: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   backup: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
-  backupGo: { fontFamily: F.bold, fontSize: 13, color: C.ink, textDecorationLine: 'underline' },
+  backupGo: { fontFamily: F.bold, fontSize: 13, color: C.ink },
   dockWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   dock: { borderRadius: 40, padding: 6, width: '88%' },
   dockBtn: { height: 54, borderRadius: 27, backgroundColor: C.ink, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
