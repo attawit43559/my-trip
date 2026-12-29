@@ -5,18 +5,19 @@
 // "ใส่ลงทริป" turns the draft into a trip.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ScrollViewInstance } from 'react-native';
-import { Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getApiKey, loadJSON } from '../lib/storage';
-import { Alt, changedDays, forgetTrip, Live, Option, parseAsk, parseItinerary, parseOptions, parseQuick, parseTune, parseWhen, pickTime, planTurn, Stage, stripBlocks, suggestSwap, Tap, When, withPlan } from '../lib/planner';
+import { Alt, changedDays, forgetTrip, Live, Option, parseAsk, parseItinerary, parseOptions, parseQuick, parseTune, parseWhen, pickTime, planTurn, Stage, stripBlocks, suggestStays, suggestSwap, Tap, When, withPlan, withStay } from '../lib/planner';
 import { ChatMsg, emptyBrief, emptyProfile, Itinerary, K, usePersisted } from '../lib/state';
 import { createFromItinerary, updateFromItinerary, useTrips } from '../lib/trips';
 import { AiError } from '../lib/ai';
 import { askDiscard, cancelRun, isCurrent, runningAnswer, startRun } from '../lib/draft';
 import { thaiRange } from '../lib/dates';
-import type { Brief } from '../lib/types';
+import type { Brief, Stay } from '../lib/types';
 import { C, F } from '../lib/theme';
+import KeyboardPad, { useKeyboard } from '../lib/KeyboardPad';
 import Markdown from '../lib/Markdown';
 import BriefBar from '../lib/plan/BriefBar';
 import { Destinations, Dock, Draft, Progress, Questions, SKIP, StepHeader, TuneList, Whens } from '../lib/plan/parts';
@@ -61,13 +62,8 @@ export default function PlanWithAI() {
   const [slotOpen, setSlotOpen] = useState(false);
   const allReady = chatReady && profileReady && planReady && choiceReady && savedReady && briefReady;
   // With the keyboard up there is only room for the text box, so the rest of the dock and the trip bar step aside.
-  const [typing, setTyping] = useState(false);
-  useEffect(() => {
-    const ios = Platform.OS === 'ios';
-    const a = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', () => setTyping(true));
-    const b = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setTyping(false));
-    return () => { a.remove(); b.remove(); };
-  }, []);
+  const kb = useKeyboard();
+  const typing = kb > 0;
   const scroll = useRef<ScrollViewInstance>(null);
   const { q } = useLocalSearchParams<{ q?: string }>();
   const asked = useRef(false);
@@ -145,6 +141,16 @@ export default function PlanWithAI() {
     if (!key || !plan) throw new Error('ยังไม่มี API key');
     return suggestSwap(key, profile, plan, day, idx);
   }
+  async function stayAsk(date: string) {
+    const key = await getApiKey();
+    if (!key || !plan) throw new Error('ยังไม่มี API key');
+    return suggestStays(key, profile, plan, date, brief);
+  }
+  function stayPick(date: string, next: Stay) {
+    if (!plan) return;
+    const p = withStay(plan, date, next);
+    setPlan(p); setChat(withPlan(chat, p));
+  }
   function swapPick(day: number, idx: number, a: Alt) {
     if (!plan) return;
     const p: Itinerary = JSON.parse(JSON.stringify(plan));
@@ -204,7 +210,7 @@ export default function PlanWithAI() {
   const submitAnswers = (extra?: string) => {
     const of = (id: string) => { const v = given[asks.findIndex(a => a.id === id)]; return v && v !== SKIP ? v : undefined; };
     const known = { ...(of('who') && { who: of('who') }), ...(of('budget') && { budget: of('budget') }) };
-    send([...asks.map((a, i) => `${a.q}: ${given[i] ?? SKIP}`), ...(extra ? [`เพิ่มเติม: ${extra}`] : []), 'จัดแผนรายวันให้หน่อย'].join('\n'), { tap: { brief: known } });
+    send([...asks.map((a, i) => `${a.q}: ${given[i] ?? SKIP}`), ...(extra ? [`เพิ่มเติม: ${extra}`] : []), 'จัดแผนรายวันให้หน่อย'].join('\n'), { tap: asks.some(a => a.id === 'dates') ? undefined : { brief: known } }); // chosen dates are read from the chat
   };
   // The trip bar while questions are open: answer the matching question, or take the answers so far along.
   const sendSlot = (t: string) => {
@@ -241,7 +247,7 @@ export default function PlanWithAI() {
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardPad height={kb} style={{ flex: 1, backgroundColor: C.bg }}>
       {/* Header stays put with a solid background, so chat never scrolls under the status bar. */}
       <View style={[s.head, { paddingTop: inset.top + 6 }]}>
         <StepHeader title={title} step={step} onBack={back} onReset={chat.length ? reset : undefined} />
@@ -290,7 +296,7 @@ export default function PlanWithAI() {
               <Pressable style={s.undo} onPress={undo} accessibilityRole="button"><Text style={s.undoT}>กลับไปแผนเดิม</Text></Pressable>
             </View>
           )}
-          {shownPlan && <Draft plan={shownPlan} changed={changed} answerId={lastIdx} disabled={busy} onSwapAsk={swapAsk} onSwapPick={swapPick} onDayTune={t => send(t, { tap: {} })} />}
+          {shownPlan && <Draft plan={shownPlan} changed={changed} answerId={lastIdx} disabled={busy} onSwapAsk={swapAsk} onSwapPick={swapPick} onStayAsk={stayAsk} onStayPick={stayPick} onDayTune={t => send(t, { tap: {} })} />}
           {plan && !busy && <TuneList tunes={tunes.length ? tunes : DEFAULT_TUNE} on={tuneOn} onToggle={l => setTunePick({ at: lastIdx, on: tuneOn.includes(l) ? tuneOn.filter(x => x !== l) : [...tuneOn, l] })} />}
 
           {unanswered && chatReady && (
@@ -311,7 +317,7 @@ export default function PlanWithAI() {
           />
         )}
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardPad>
   );
 }
 

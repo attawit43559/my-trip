@@ -190,8 +190,9 @@ export type WhenSheet = { text: string; found: string; from: string; to: string;
 // "When is a good time to go?": the next 12 months for the place the user named, so the AI picks
 // windows from real climate, Thai long weekends, local holidays, events and cheap months.
 export async function buildWhenSheet(intent: Intent, today: string): Promise<WhenSheet> {
-  const from = shift(today, 14), to = shift(today, 379);
   const dest = intent.countries.filter(c => c !== 'TH');
+  // A trip inside Thailand can start this week; abroad needs time to book.
+  const from = shift(today, dest.length ? 14 : 3), to = shift(from, 365);
   const cities = intent.cities.slice(0, 3);
   const srv = await serverFacts({ ...intent, cities }, from, to, ['TH', ...dest], 0);
   const lines = [`# Best-time fact sheet, ${from} to ${to} (live data prepared by the app; use these numbers, do not invent others)`];
@@ -205,8 +206,13 @@ export async function buildWhenSheet(intent: Intent, today: string): Promise<Whe
   if (clim[0]) {
     // rain, plus a penalty for days that are cold (below 12°) or hot (above 27°) on average
     const score = (m: Month) => { const t = (m.tmin + m.tmax) / 2; return m.rainy_pct + Math.max(0, 12 - t) * 3 + Math.max(0, t - 27) * 3; };
-    const best = [...clim[0].months].sort((a, b) => score(a) - score(b)).slice(0, 4);
-    lines.push(`- Most comfortable months in ${clim[0].name}, best first: ${best.map(m => MONTHS[m.month - 1]).join(', ')}`);
+    const top = Math.min(...clim[0].months.map(score));
+    // Months that feel about the same count as equal; the one coming up soonest goes first.
+    const ahead = (m: Month) => (m.month - +from.slice(5, 7) + 12) % 12;
+    const level = (m: Month) => Math.floor((score(m) - top) / 10);
+    const best = [...clim[0].months].sort((a, b) => level(a) - level(b) || ahead(a) - ahead(b)).slice(0, 4);
+    const yearOf = (m: Month) => +from.slice(0, 4) + (m.month < +from.slice(5, 7) ? 1 : 0);
+    lines.push(`- Most comfortable months in ${clim[0].name}, best first: ${best.map(m => `${MONTHS[m.month - 1]} ${yearOf(m)}`).join(', ')}`);
   }
   if (!clim.length) lines.push('- no data; give no temperatures and say the weather must be checked');
 

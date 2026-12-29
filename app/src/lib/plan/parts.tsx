@@ -2,9 +2,10 @@
 // the map, tap-to-answer style questions, the draft day plan with swap suggestions, and the bottom dock.
 import { useEffect, useRef, useState } from 'react';
 import type { ScrollViewInstance } from 'react-native';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { Alt, Ask, Option, Stage, Tune, When } from '../planner';
-import { Itinerary } from '../types';
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Alt, Ask, mapsLink, Option, pricesLink, Stage, stayOn, Tune, When } from '../planner';
+import { VERSION } from '../version';
+import { Itinerary, Stay } from '../types';
 import { daysUntil, thaiRange } from '../dates';
 import { C, F } from '../theme';
 import { MarkArt } from '../LineArt';
@@ -21,7 +22,7 @@ export function StepHeader({ title, step, onBack, onReset }: { title: string; st
       <View style={s.headRow}>
         <Pressable style={s.round} onPress={onBack} accessibilityLabel="กลับ"><Icon name="back" size={20} /></Pressable>
         <View style={{ flex: 1 }}>
-          <View style={s.label}><Icon name="sparkle" size={13} color={C.muted} /><Text style={s.small}>AI ช่วยวางแผน</Text></View>
+          <View style={s.label}><Icon name="sparkle" size={13} color={C.muted} /><Text style={s.small}>AI ช่วยวางแผน · {VERSION}</Text></View>
           <Text style={s.title} numberOfLines={1}>{title}</Text>
         </View>
         {onReset && <Pressable style={s.textBtn} onPress={onReset}><Text style={s.textBtnT}>เริ่มใหม่</Text></Pressable>}
@@ -198,14 +199,55 @@ export function TuneList({ tunes, on, onToggle }: { tunes: Tune[]; on: string[];
 
 const DAY_TUNES = [['เบาลง', 'ลดจำนวนที่เที่ยว เผื่อเวลาพัก'], ['เน้นของกิน', 'เพิ่มร้านหรือย่านของกินเด่น'], ['เผื่อฝนตก', 'เปลี่ยนเป็นที่ในร่มเป็นหลัก'], ['เปลี่ยนทั้งวัน', 'จัดใหม่ทั้งวัน ไม่ซ้ำที่เดิม']];
 
+// ---------- Step 3: where to sleep that night, with other choices and live prices ----------
+const perNight = (p: string) => `ราว ${p.replace(/^(ราว ?ๆ?|ประมาณ)\s*/, '').replace(/\s*(ต่อคืน|\/\s*คืน).*$/, '')} ต่อคืน`;
+function StayRow({ stay, onAsk, onPick, disabled }: { stay?: Stay; onAsk: () => Promise<Stay[]>; onPick: (s: Stay) => void; disabled?: boolean }) {
+  const [alts, setAlts] = useState<Stay[] | 'loading' | 'error' | null>(null);
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  async function ask() {
+    if (Array.isArray(alts)) { setAlts(null); return; }
+    setAlts('loading');
+    const r = await onAsk().then(x => (x.length ? x : 'error' as const), () => 'error' as const);
+    if (live.current) setAlts(r);
+  }
+  const open = (url: string) => Linking.openURL(url).catch(() => {});
+  return (
+    <View style={s.stay}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <Icon name="hotel" size={20} />
+        <View style={{ flex: 1 }}>
+          <Text style={s.small}>คืนนี้พักที่</Text>
+          <Text style={s.rowT}>{stay ? stay.name : 'ยังไม่ได้เลือกที่พัก'}</Text>
+          {!!stay && <Text style={s.small}>{[stay.area, `${stay.nights.length} คืน`].filter(Boolean).join(' · ')}{stay.price ? `\n${perNight(stay.price)}` : ''}</Text>}
+          {!!stay?.note && <Text style={s.small}>{stay.note}</Text>}
+        </View>
+      </View>
+      <View style={s.chips}>
+        <Pressable style={[s.stayBtn, disabled && { opacity: 0.4 }]} disabled={disabled || alts === 'loading'} onPress={ask} accessibilityRole="button"><Text style={s.chipT}>{stay ? 'ดูที่พักอื่น' : 'ให้ AI เสนอที่พัก'}</Text></Pressable>
+        {!!stay && <Pressable style={s.stayBtn} onPress={() => open(pricesLink(stay))} accessibilityRole="link"><Text style={s.chipT}>เช็กราคาจริง</Text></Pressable>}
+        {!!stay && <Pressable style={s.stayBtn} onPress={() => open(mapsLink(`${stay.name} ${stay.area}`))} accessibilityRole="link"><Text style={s.chipT}>แผนที่</Text></Pressable>}
+      </View>
+      {alts === 'loading' && <ActivityIndicator color={C.ink} style={{ alignSelf: 'flex-start' }} />}
+      {alts === 'error' && <Text style={[s.small, { color: C.danger }]}>AI ตอบไม่ได้ตอนนี้ ลองกดอีกครั้ง</Text>}
+      {Array.isArray(alts) && alts.map(x => (
+        <ChoiceRow key={x.name} label={x.name} hint={[x.area, x.price && perNight(x.price), x.note].filter(Boolean).join(' · ')} on={false} disabled={disabled} onPress={() => { onPick(x); setAlts(null); }} />
+      ))}
+      {!!stay && <Text style={s.small}>ชื่อและราคาเป็นข้อเสนอจาก AI เช็กก่อนจองอีกครั้ง</Text>}
+    </View>
+  );
+}
+
 // ---------- Step 3: draft plan with day map and swaps ----------
-export function Draft({ plan, onSwapAsk, onSwapPick, onDayTune, changed, answerId, disabled }: {
+export function Draft({ plan, onSwapAsk, onSwapPick, onStayAsk, onStayPick, onDayTune, changed, answerId, disabled }: {
   plan: Itinerary; disabled?: boolean;
   changed: string[]; // dates the last answer changed: marked, and the first one opened
   answerId: number; // which answer this plan came from
   onDayTune: (text: string) => void;
   onSwapAsk: (day: number, idx: number) => Promise<Alt[]>;
   onSwapPick: (day: number, idx: number, alt: Alt) => void;
+  onStayAsk: (date: string) => Promise<Stay[]>;
+  onStayPick: (date: string, next: Stay) => void;
 }) {
   const short = useWindowDimensions().height < 700;
   const [picked, setDay] = useState(0);
@@ -232,7 +274,7 @@ export function Draft({ plan, onSwapAsk, onSwapPick, onDayTune, changed, answerI
   return (
     <View style={{ gap: 12 }}>
       <View style={s.summary}>
-        <Text style={[s.small, { flex: 1 }]}><Text style={{ color: C.ink, fontFamily: F.bold }}>ร่างทริป</Text> · {thaiRange(plan.start, plan.end)} · {plan.days.length} วัน · {plan.stays.length} ที่พัก</Text>
+        <Text style={[s.small, { flex: 1 }]}><Text style={{ color: C.ink, fontFamily: F.bold }}>ร่างทริป</Text> · {thaiRange(plan.start, plan.end)} · {plan.days.length} วัน · {plan.stays.length ? `พัก ${plan.stays.map(x => x.name).join(', ')}` : 'ยังไม่ได้เลือกที่พัก'}</Text>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 20 }} style={{ marginHorizontal: -20 }}>
         {plan.days.map((x, i) => (
@@ -289,6 +331,7 @@ export function Draft({ plan, onSwapAsk, onSwapPick, onDayTune, changed, answerI
           );
         })}
       </View>
+      {day < plan.days.length - 1 && <StayRow key={d.date} stay={stayOn(plan, d.date)} disabled={disabled} onAsk={() => onStayAsk(d.date)} onPick={x => onStayPick(d.date, x)} />}
       <View style={{ gap: 8 }}>
         <Text style={s.small}>ปรับเฉพาะวัน {day + 1}</Text>
         <View style={s.chips}>
@@ -331,6 +374,8 @@ export function Dock({ quick, onQuick, primary, input, setInput, onSend, busy, p
 }
 
 const s = StyleSheet.create({
+  stay: { gap: 12, padding: 14, borderRadius: 20, backgroundColor: C.soft },
+  stayBtn: { minHeight: 44, borderRadius: 22, backgroundColor: C.bg, paddingHorizontal: 14, justifyContent: 'center' },
   progress: { gap: 8, padding: 14, borderRadius: 20, backgroundColor: C.soft },
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   progressT: { flex: 1, fontFamily: F.body, fontSize: 14, lineHeight: 21, color: C.ink },

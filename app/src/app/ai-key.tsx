@@ -2,7 +2,7 @@
 // (one tap from the clipboard), and test it before saving. Opened from the new-trip notice,
 // the AI screen and settings. Saving goes back to where the user came from.
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,6 +10,7 @@ import { clearApiKey, getApiKey, setApiKey } from '../lib/storage';
 import { checkKey } from '../lib/ai';
 import { C, F } from '../lib/theme';
 import Icon from '../lib/Icon';
+import KeyboardPad, { useKeyboard } from '../lib/KeyboardPad';
 
 const STUDIO = 'https://aistudio.google.com/apikey';
 
@@ -27,6 +28,7 @@ function Step({ n, title, children }: { n: number; title: string; children?: Rea
 
 export default function AiKey() {
   const inset = useSafeAreaInsets();
+  const kb = useKeyboard();
   const [has, setHas] = useState<boolean | null>(null);
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
@@ -54,7 +56,7 @@ export default function AiKey() {
   const remove = async () => { await clearApiKey(); setHas(false); setMsg(null); };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardPad height={kb} style={{ flex: 1, backgroundColor: C.bg }}>
       <ScrollView contentContainerStyle={[s.wrap, { paddingBottom: Math.max(inset.bottom, 16) + 24 }]} keyboardShouldPersistTaps="handled">
         <View style={{ gap: 6 }}>
           <View style={s.label}><Icon name="sparkle" size={14} color={C.muted} /><Text style={s.small}>AI ของคุณ (Gemini)</Text></View>
@@ -100,7 +102,7 @@ export default function AiKey() {
           </Pressable>
         )}
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardPad>
   );
 }
 

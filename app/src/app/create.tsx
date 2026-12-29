@@ -3,7 +3,7 @@
 // Without a Gemini key it says so up front (the question stays typed while the key is added),
 // and an AI plan still open can be continued from here.
 import { useCallback, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLongWeekends, Window } from '../lib/windows';
@@ -15,11 +15,13 @@ import { STEP_LABEL, useOpenDraft } from '../lib/draft';
 import { C, F } from '../lib/theme';
 import { GlobeArt } from '../lib/LineArt';
 import Icon from '../lib/Icon';
+import KeyboardPad, { useKeyboard } from '../lib/KeyboardPad';
 
 const ICON: Record<string, string> = { 'สงกรานต์': 'sun', 'ปีใหม่': 'star' };
 
 export default function Create() {
   const inset = useSafeAreaInsets();
+  const kb = useKeyboard();
   const [q, setQ] = useState('');
   const wins = useLongWeekends(3);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
@@ -41,7 +43,7 @@ export default function Create() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardPad height={kb} style={{ flex: 1, backgroundColor: C.bg }}>
       <ScrollView contentContainerStyle={[s.wrap, { paddingTop: inset.top + 20 }]} keyboardShouldPersistTaps="handled">
         <View style={s.top}>
           <GlobeArt />
@@ -116,7 +118,7 @@ export default function Create() {
           </Pressable>
         </>}
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardPad>
   );
 }
 

@@ -11,11 +11,13 @@ export type ItineraryItem = {
   lon?: number | null;
 };
 export type ItineraryDay = { date: string; theme: string; items: ItineraryItem[] };
+/** note and price come from the AI as a rough guide; the app links to live prices. */
+export type Stay = { name: string; area: string; nights: string[]; note?: string; price?: string };
 export type Itinerary = {
   title: string;
   start: string;
   end: string;
-  stays: { name: string; area: string; nights: string[] }[];
+  stays: Stay[];
   days: ItineraryDay[];
 };
 

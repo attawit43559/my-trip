@@ -116,6 +116,7 @@ async function fakeGemini(route) {
   if (sys.startsWith('Extract')) text = JSON.stringify(/ไม่รู้ไปเมื่อไร/.test(lastUser) && !/เลือก ต้นเมษายน/.test(lastUser)
     ? { when: 'none', days: null, start: null, end: null, countries: ['JP'], cities: [], brief: { who: 'มีลูกเล็ก', where: 'ญี่ปุ่น' } }
     : { when: 'exact', start: '2027-04-03', end: '2027-04-10', countries: ['JP'], cities: [], brief: { who: '4 คน มีลูกเล็ก', where: 'ญี่ปุ่น' } });
+  else if (sys.includes('เลือกที่พัก')) text = JSON.stringify([{ name: 'APA Hotel Shinjuku Kabukicho', area: 'ชินจูกุ', note: 'ใกล้สถานี', price: '2,000–3,000 บาท' }, { name: 'Keio Plaza Hotel Tokyo', area: 'ชินจูกุตะวันตก', note: 'มีห้องครอบครัว รถสนามบินจอดหน้าโรงแรม', price: '5,500–8,000 บาท' }]);
   else if (sys.includes('ปรับแผนทริป')) text = JSON.stringify(ALTS);
   else if (/```when/.test(lastUser)) text = 'ญี่ปุ่นไปได้หลายช่วงครับ 3 ช่วงนี้เหมาะกับลูกเล็กที่สุด\n' + fence('when', WHENS) + fence('quick', ['อยากหนีร้อน', 'ขอช่วงคนน้อย']);
   else if (/^(วันที่ 2:|ปรับแผน:)/.test(lastUser.split('---').pop().trim())) text = 'วันที่ 2 เบาลงแล้วครับ เหลือช่วงเช้า\n' + fence('days', [{ ...ITIN.days[1], items: [ITIN.days[1].items[0], ITIN.days[1].items[4]] }]) + fence('tune', TUNE.slice(1));
@@ -211,6 +212,12 @@ async function seed(pg, trips) {
       await pg.waitForSelector('text=อยากปรับตรงไหนอีกไหม', { timeout: 30000 }); await pg.evaluate(() => localStorage.removeItem('dripMs'));
       const sent = await pg.evaluate(() => JSON.parse(localStorage.getItem('ideas:chat')).filter(m => m.role === 'user').pop().text);
       for (const x of ['ที่พักกี่ที่: 1 ที่', 'จังหวะเที่ยว: ตื่นสาย กลับเร็ว', 'ออนเซ็น']) if (!sent.includes(x)) throw new Error('คำตอบไม่ครบ: ' + sent);
+      // where to sleep is shown, and can be changed
+      if (!(await pg.getByText('คืนนี้พักที่').count())) throw new Error('แผนไม่แสดงที่พัก');
+      await pg.getByText('ดูที่พักอื่น', { exact: true }).click(); await pg.getByText('Keio Plaza Hotel Tokyo', { exact: true }).waitFor(); await pg.getByText('เช็กราคาจริง', { exact: true }).scrollIntoViewIfNeeded(); await pg.waitForTimeout(300);
+      await shotAudit('ai-3-stay');
+      await pg.getByText('Keio Plaza Hotel Tokyo', { exact: true }).click(); await pg.waitForTimeout(300);
+      if (!(await pg.evaluate(() => { const s = JSON.parse(localStorage.getItem('ideas:plan')).stays; return s.length === 1 && s[0].name.startsWith('Keio') && s[0].nights.length === 3; }))) throw new Error('เปลี่ยนที่พักไม่ได้');
       // change one day only, then go back
       await pg.getByText('วัน 2', { exact: true }).click(); await pg.getByText('เบาลง', { exact: true }).click(); await pg.waitForSelector('text=ปรับวัน 2 แล้ว', { timeout: 15000 }); await pg.waitForTimeout(500);
       await shotAudit('ai-3-tuned');
