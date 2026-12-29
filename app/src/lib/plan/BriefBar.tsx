@@ -1,6 +1,6 @@
 // The trip in five slots (who / when / where / budget / places), always in view on the AI screen.
 // Filled from the chat; tap a slot to set or change it with one tap or a few words.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Brief } from '../types';
 import { thaiRange } from '../dates';
@@ -22,10 +22,11 @@ const SLOTS: { id: Slot; name: string; icon: string; ask: string; say: string; h
   { id: 'places', name: 'ที่อยากไป', icon: 'star', ask: 'มีที่ที่ต้องไปให้ได้ไหม', say: 'ที่ที่อยากไป', hint: 'เช่น สวนสัตว์ ออนเซ็น', presets: [] },
 ];
 
-export default function BriefBar({ brief, onSend, disabled }: { brief: Brief; onSend: (text: string) => void; disabled?: boolean }) {
+export default function BriefBar({ brief, onSend, onOpenChange, disabled }: { brief: Brief; onSend: (text: string) => void; onOpenChange?: (open: boolean) => void; disabled?: boolean }) {
   const [open, setOpen] = useState<Slot | null>(null);
   const [text, setText] = useState('');
   const wins = useLongWeekends(3);
+  useEffect(() => { onOpenChange?.(open !== null); }, [open, onOpenChange]);
   const slot = SLOTS.find(x => x.id === open);
   const presets: Preset[] = !slot ? [] : slot.id === 'when'
     ? [...slot.presets, ...wins.map(w => ({ label: `${w.name} ${thaiRange(w.start, w.end)}` }))] : slot.presets;
@@ -45,7 +46,7 @@ export default function BriefBar({ brief, onSend, disabled }: { brief: Brief; on
             <Pressable key={x.id} style={[s.slot, !v && s.empty, open === x.id && s.on]} onPress={() => toggle(x.id)}
               accessibilityRole="button" accessibilityState={{ expanded: open === x.id }} accessibilityLabel={v ? `${x.name}: ${v} แตะเพื่อเปลี่ยน` : `ยังไม่ได้บอก${x.name} แตะเพื่อเพิ่ม`}>
               <Icon name={v ? x.icon : 'plus'} size={14} color={v ? C.ink : C.muted} />
-              <Text style={[s.slotT, !v && { color: C.muted, fontFamily: F.body }]} numberOfLines={1}>{v || x.name}</Text>
+              <Text style={[s.slotT, !v && { color: C.muted, fontFamily: F.body }]} numberOfLines={1}>{(x.id === 'when' ? v?.replace(/ \d{4}/g, '') : v) || x.name}</Text>
             </Pressable>
           );
         })}
@@ -54,18 +55,18 @@ export default function BriefBar({ brief, onSend, disabled }: { brief: Brief; on
         <View style={s.panel}>
           <Text style={s.q}>{slot.ask}</Text>
           {presets.length > 0 && (
-            <View style={s.presets}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={s.bleed} contentContainerStyle={s.bar}>
               {presets.map(p => (
                 <Pressable key={p.label} style={[s.preset, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => submit(p.send ?? p.label, !!p.send)} accessibilityRole="button">
                   <Text style={s.presetT}>{p.label}</Text>
                 </Pressable>
               ))}
-            </View>
+            </ScrollView>
           )}
           <View style={s.inputRow}>
             <TextInput style={s.input} value={text} onChangeText={setText} placeholder={slot.hint} placeholderTextColor={C.muted} returnKeyType="done" onSubmitEditing={() => submit(text)} />
             <Pressable style={[s.ok, (!text.trim() || disabled) && { opacity: 0.3 }]} disabled={!text.trim() || disabled} onPress={() => submit(text)} accessibilityLabel="บันทึกช่องนี้">
-              <Icon name="check" size={18} color={C.bg} />
+              <Icon name="check" size={18} color={C.ink} />
             </Pressable>
           </View>
         </View>
@@ -83,10 +84,9 @@ const s = StyleSheet.create({
   slotT: { flexShrink: 1, fontFamily: F.bold, fontSize: 13, color: C.ink },
   panel: { gap: 10, paddingBottom: 4 },
   q: { fontFamily: F.bold, fontSize: 15, color: C.ink },
-  presets: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   preset: { minHeight: 44, borderRadius: 999, borderWidth: 1, borderColor: C.line, paddingHorizontal: 14, justifyContent: 'center' },
   presetT: { fontFamily: F.body, fontSize: 14, color: C.ink },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: 1.5, borderColor: C.ink, paddingBottom: 6 },
   input: { flex: 1, fontFamily: F.body, fontSize: 16, color: C.ink, paddingVertical: 8 },
-  ok: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
+  ok: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
 });

@@ -103,8 +103,10 @@ const WHENS = [
   { label: 'ปลายพฤศจิกายน ใบไม้แดง', start: nextYear('11-20'), end: nextYear('11-25'), why: 'ใบไม้เปลี่ยนสี ฝนน้อย', tradeoff: 'ไม่ตรงวันหยุดยาวไทย', tags: ['ใบไม้แดง'] },
   { label: 'กลางพฤษภาคม คนน้อย', start: nextYear('05-15'), end: nextYear('05-20'), why: 'หลังวันหยุดยาวของญี่ปุ่น คนน้อยลง', tradeoff: 'ใกล้เปิดเทอม', tags: ['คนน้อย'] },
 ];
+let slowMs = 0; // slow answers, to check leaving or starting over while the AI is thinking
 let failNext = false; // one failed answer, to check the retry button
-function fakeGemini(route) {
+async function fakeGemini(route) {
+  if (slowMs) await new Promise(r => setTimeout(r, slowMs));
   if (failNext) return route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"message":"high demand"}}' });
   const body = JSON.parse(route.request().postData() || '{}');
   const sys = body.systemInstruction?.parts?.[0]?.text || '';
@@ -205,13 +207,29 @@ async function seed(pg, trips) {
       await pg.getByText('ลองอีกครั้ง', { exact: true }).click(); await pg.waitForSelector('text=เลือกช่วงนี้', { timeout: 40000 }); await pg.waitForTimeout(500);
       await audited('ai-0-when');
       await pg.getByLabel(/ยังไม่ได้บอกงบ/).click(); await pg.waitForTimeout(300); await audited('ai-0-brief');
-      await pg.getByLabel(/ยังไม่ได้บอกงบ/).click();
+      await pg.getByLabel(/ยังไม่ได้บอกเมื่อไร/).click(); await pg.waitForTimeout(300); await audited('ai-0-brief-when');
+      await pg.getByLabel(/ยังไม่ได้บอกเมื่อไร/).click();
       await pg.getByText('เลือกช่วงนี้', { exact: true }).click(); await pg.waitForSelector('text=เลือกแบบนี้', { timeout: 40000 }); await pg.waitForTimeout(500);
       await audited('ai-0-then-where');
       if (await pg.getByText('2027-04-03', { exact: false }).count()) throw new Error('วันที่แบบ ISO โผล่บนจอ');
       let asked = false; pg.once('dialog', d => { asked = true; d.dismiss(); });
       await pg.getByText('เริ่มใหม่', { exact: true }).click(); await pg.waitForTimeout(300);
       if (!asked || !(await pg.getByText('เลือกแบบนี้').count())) throw new Error('เริ่มใหม่ไม่ถามก่อน');
+      // leave while the AI is thinking, come back: the answer shows up by itself
+      const chatLen = () => pg.evaluate(() => JSON.parse(localStorage.getItem('ideas:chat') || '[]').length);
+      const startSlow = async () => {
+        await seed(pg, []); await pg.evaluate(() => localStorage.setItem('gemini_api_key', 'test'));
+        await pg.goto('http://localhost:8099/'); await pg.getByText('ทริปใหม่', { exact: true }).click(); await pg.waitForTimeout(600);
+        slowMs = 1500; await pg.getByPlaceholder('ญี่ปุ่นต้นเมษา 4 คน มีลูกเล็ก').fill('ญี่ปุ่นต้นเมษา'); await pg.getByLabel('ถาม AI').click(); await pg.waitForSelector('text=กำลังอ่านโจทย์');
+      };
+      await startSlow();
+      await pg.getByLabel('กลับ', { exact: true }).last().click(); await pg.waitForTimeout(400); await pg.getByText('ทำต่อ', { exact: true }).click(); await pg.waitForTimeout(400);
+      if (await pg.getByText('ลองอีกครั้ง', { exact: true }).count()) throw new Error('กลับมาระหว่างรอ AI แล้วขึ้นลองอีกครั้ง');
+      await pg.waitForSelector('text=เลือกแบบนี้', { timeout: 40000 });
+      // start over while the AI is thinking: the late answer must not bring the old chat back
+      await startSlow();
+      pg.once('dialog', d => d.accept()); await pg.getByText('เริ่มใหม่', { exact: true }).last().click(); await pg.waitForTimeout(5000); slowMs = 0;
+      if (await chatLen()) throw new Error('คำตอบเก่ากลับมาหลังกดเริ่มใหม่');
       await pg.unroute(/generativelanguage\.googleapis\.com/);
     });
     await pg.close();

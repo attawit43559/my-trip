@@ -65,7 +65,7 @@ export const pickTime = (w: When) => `เลือก ${w.label} (${w.start} ถ
 // The free model likes to jump straight to a day plan; hold it back until the user has chosen a place and a style.
 function stepGuard(history: ChatMsg[], narrow: boolean): string | null {
   const said = history.filter(m => m.role === 'user').map(m => m.text);
-  if (/แผนรายวัน|จัดแผน/.test(said.join('\n')) || history.some(m => m.role === 'assistant' && parseItinerary(m.text))) return null;
+  if (said.some(t => t.includes('จัดแผนรายวันให้หน่อย')) || /แผนรายวัน|แผนวันแรก/.test(said[said.length - 1] ?? '') || history.some(m => m.role === 'assistant' && parseItinerary(m.text))) return null;
   const placed = narrow || said.some(t => t.startsWith('เลือก ') && !PICKED_TIME.test(t));
   return `คำสั่งจากแอปสำหรับคำตอบนี้: ห้ามใส่บล็อก json · ${placed ? 'รู้ปลายทางแล้ว ให้ทำขั้น 2 (บล็อก ask) ยกเว้นผู้ใช้ขอดูที่อื่นหรือเปลี่ยนปลายทาง' : 'ยังไม่ได้เลือกเมือง ให้ทำขั้น 1 เท่านั้น (บล็อก options 3 ตัวเลือกคนละเมืองหรือคนละเส้นทาง ห้ามใส่บล็อก ask)'}`;
 }
@@ -79,7 +79,7 @@ export async function extractIntent(apiKey: string, history: ChatMsg[]): Promise
   // A time card the user tapped is certain; the model sometimes misses it. It holds until they ask for another time.
   const said = history.filter(m => m.role === 'user').map(m => m.text);
   const at = said.findLastIndex(t => PICKED_TIME.test(t));
-  if (at >= 0 && !j.start && !said.slice(at + 1).some(t => /ช่วงไหน|ช่วงอื่น|เมื่อไร|เดือนไหน|แนะนำช่วง/.test(t))) {
+  if (at >= 0 && !j.start && !said.slice(at + 1).some(t => /ช่วง(ไหน|อื่น|เวลา|คนน้อย)|เมื่อไร|เดือน(ไหน|อื่น)|แนะนำช่วง|เปลี่ยน(ช่วง|วัน|เวลา)|เลื่อนวัน|หนีร้อน/.test(t))) {
     const [, start, end] = said[at].match(PICKED_TIME)!;
     Object.assign(j, { when: 'exact', start, end });
   }

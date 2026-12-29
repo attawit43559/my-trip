@@ -40,7 +40,7 @@ export function StepHeader({ title, step, onBack, onReset }: { title: string; st
 
 // ---------- Step 1: destinations on a map + cards ----------
 export function Destinations({ options, onChoose, disabled }: { options: Option[]; onChoose: (o: Option) => void; disabled?: boolean }) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const [on, setOn] = useState(0);
   const ref = useRef<ScrollViewInstance>(null);
   // One card fills the content width (20pt margins like the rest of the screen); no half-cut neighbour.
@@ -48,7 +48,7 @@ export function Destinations({ options, onChoose, disabled }: { options: Option[
   const go = (i: number) => { setOn(i); ref.current?.scrollTo({ x: i * (cardW + 20), animated: true }); };
   return (
     <View style={{ gap: 12 }}>
-      <View style={s.mapBox}><OptionMap options={options} on={on} onPick={go} /></View>
+      <View style={s.mapBox}><OptionMap options={options} on={on} onPick={go} height={height < 700 ? 130 : 230} /></View>
       <ScrollView
         ref={ref} horizontal showsHorizontalScrollIndicator={false} snapToInterval={cardW + 20} decelerationRate="fast"
         contentContainerStyle={{ gap: 20, paddingHorizontal: 20 }} style={{ marginHorizontal: -20 }}
@@ -159,11 +159,12 @@ export function Questions({ asks, onSubmit, disabled }: { asks: Ask[]; onSubmit:
 }
 
 // ---------- Step 3: draft plan with day map and swaps ----------
-export function Draft({ plan, onSwapAsk, onSwapPick }: {
-  plan: Itinerary;
+export function Draft({ plan, onSwapAsk, onSwapPick, disabled }: {
+  plan: Itinerary; disabled?: boolean;
   onSwapAsk: (day: number, idx: number) => Promise<Alt[]>;
   onSwapPick: (day: number, idx: number, alt: Alt) => void;
 }) {
+  const short = useWindowDimensions().height < 700;
   const [day, setDay] = useState(0);
   const [focus, setFocus] = useState<number | null>(null);
   const [swap, setSwap] = useState<{ idx: number; alts?: Alt[]; err?: string } | null>(null);
@@ -171,7 +172,7 @@ export function Draft({ plan, onSwapAsk, onSwapPick }: {
   const d = plan.days[Math.min(day, plan.days.length - 1)];
   if (!d) return null;
   const pts = located(d.items);
-  const pinOf = (idx: number) => pts.findIndex(p => p.name === d.items[idx].name && p.time === d.items[idx].time);
+  const pinOf = (idx: number) => pts.findIndex(p => p.name === d.items[idx]?.name && p.time === d.items[idx]?.time);
 
   async function ask(idx: number) {
     if (swap?.idx === idx) { setSwap(null); return; }
@@ -195,7 +196,7 @@ export function Draft({ plan, onSwapAsk, onSwapPick }: {
       {!!d.theme && <Text style={s.theme}>{d.theme}</Text>}
       {pts.length > 0 && (
         <View style={{ marginHorizontal: -20 }}>
-          <PlanMap items={d.items} focus={focus != null ? pinOf(focus) : undefined} onPick={i => setFocus(d.items.findIndex(it => it.name === pts[i].name && it.time === pts[i].time))} height={190} />
+          <PlanMap items={d.items} focus={focus != null ? pinOf(focus) : undefined} onPick={i => setFocus(d.items.findIndex(it => it.name === pts[i].name && it.time === pts[i].time))} height={short ? 120 : 190} />
         </View>
       )}
       <View>
@@ -213,7 +214,7 @@ export function Draft({ plan, onSwapAsk, onSwapPick }: {
                   <Text style={s.small} numberOfLines={2}>{[it.time, it.note].filter(Boolean).join(' · ')}</Text>
                 </View>
                 {it.type !== 'transport' && it.type !== 'hotel' && (
-                  <Pressable style={[s.swap, swap?.idx === i && { backgroundColor: C.ink }]} onPress={() => ask(i)} accessibilityLabel={`ให้ AI เสนอที่อื่นแทน ${it.name}`}>
+                  <Pressable style={[s.swap, swap?.idx === i && { backgroundColor: C.ink }, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => ask(i)} accessibilityLabel={`ให้ AI เสนอที่อื่นแทน ${it.name}`}>
                     <Icon name="swap" size={16} color={swap?.idx === i ? '#fff' : C.ink} />
                   </Pressable>
                 )}
@@ -226,7 +227,7 @@ export function Draft({ plan, onSwapAsk, onSwapPick }: {
                   {!!swap.alts && (
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 20 }}>
                       {swap.alts.map(a => (
-                        <Pressable key={a.name} style={s.alt} onPress={() => { onSwapPick(day, i, a); setSwap(null); }}>
+                        <Pressable key={a.name} style={s.alt} disabled={disabled} onPress={() => { onSwapPick(day, i, a); setSwap(null); }}>
                           <Text style={s.altT}>{a.name}</Text>
                           <Text style={s.small} numberOfLines={2}>{a.note}</Text>
                         </Pressable>
@@ -322,7 +323,7 @@ const s = StyleSheet.create({
   alts: { paddingLeft: 38, paddingVertical: 10, gap: 8 },
   alt: { width: 150, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: C.line, gap: 2 },
   altT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
-  dock: { paddingTop: 10, gap: 10, backgroundColor: 'rgba(255,255,255,0.96)' },
+  dock: { paddingTop: 10, gap: 10, backgroundColor: C.bg },
   quick: { minHeight: 40, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: '#fff', paddingHorizontal: 14, justifyContent: 'center' },
   quickT: { fontFamily: F.body, fontSize: 13.5, color: C.ink },
   inputBar: { marginHorizontal: 16, borderRadius: 28, flexDirection: 'row', alignItems: 'flex-end', paddingLeft: 16, paddingRight: 6, paddingVertical: 6, gap: 8 },

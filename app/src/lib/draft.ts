@@ -39,7 +39,22 @@ export function useOpenDraft(trips: Trip[] | null) {
   return { draft, discard };
 }
 
+// The AI answer being worked on. Only the newest one may write to the chat: starting over, discarding
+// or asking something else makes an older answer stale, even if it arrives later.
+let runId = 0;
+let running: { id: number; done: Promise<void> } | null = null;
+export const isCurrent = (id: number) => id === runId;
+export const cancelRun = () => { runId++; running = null; };
+export const runningAnswer = () => running;
+export function startRun(work: (id: number) => Promise<void>) {
+  const id = ++runId;
+  const done = work(id).finally(() => { if (running?.id === id) running = null; });
+  running = { id, done };
+  return done;
+}
+
 async function clearDraft() {
+  cancelRun();
   await Promise.all([saveJSON(K.chat, []), saveJSON(K.plan, null), saveJSON(K.choice, null), saveJSON(K.brief, emptyBrief), saveJSON(K.savedPlan, null)]);
 }
 
