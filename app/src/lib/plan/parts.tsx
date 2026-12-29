@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ScrollViewInstance } from 'react-native';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { Alt, Ask, Option, When } from '../planner';
+import { Alt, Ask, Option, Stage, Tune, When } from '../planner';
 import { Itinerary } from '../types';
 import { daysUntil, thaiRange } from '../dates';
 import { C, F } from '../theme';
@@ -110,75 +110,123 @@ export function Whens({ whens, onChoose, disabled }: { whens: When[]; onChoose: 
   );
 }
 
-// ---------- Step 2: tap-to-answer questions ----------
-export function Questions({ asks, onSubmit, disabled }: { asks: Ask[]; onSubmit: (text: string) => void; disabled?: boolean }) {
-  const [ans, setAns] = useState<Record<string, number[]>>(() => Object.fromEntries(asks.map(a => [a.id, a.default ?? (a.type === 'one' ? [0] : [])])));
-  const toggle = (a: Ask, i: number) => setAns(cur => {
-    const v = cur[a.id] ?? [];
-    return { ...cur, [a.id]: a.type === 'one' ? [i] : v.includes(i) ? v.filter(x => x !== i) : [...v, i] };
-  });
-  const text = () => asks.map(a => `${a.q}: ${(ans[a.id] ?? []).map(i => a.choices[i]?.label).filter(Boolean).join(', ') || 'ไม่ระบุ'}`).join('\n') + '\nจัดแผนรายวันให้หน่อย';
+// ---------- While the AI works: what it has found, and what it is doing now ----------
+export function Progress({ stage }: { stage: Stage }) {
   return (
-    <View style={{ gap: 10 }}>
-      {asks.map(a => {
-        const v = ans[a.id] ?? [];
-        const hint = a.type === 'one' ? a.choices[v[0]]?.hint : '';
-        return (
-          <View key={a.id} style={s.q}>
-            <Text style={s.qT}>{a.q}</Text>
-            {a.type === 'one' && a.choices.length <= 3 ? (
-              <View style={s.seg}>
-                {a.choices.map((c, i) => (
-                  <Pressable key={c.label} style={[s.segI, v.includes(i) && s.segOn]} onPress={() => toggle(a, i)} accessibilityState={{ selected: v.includes(i) }}>
-                    <Text style={[s.segT, v.includes(i) && { color: C.ink, fontFamily: F.bold }]} numberOfLines={1}>{c.label}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            ) : (
-              <View style={s.chips}>
-                {a.choices.map((c, i) => {
-                  const sel = v.includes(i);
-                  return (
-                    <Pressable key={c.label} style={[s.chip, sel && s.chipOn]} onPress={() => toggle(a, i)} accessibilityState={{ selected: sel }}>
-                      {sel && <Icon name="check" size={13} color="#fff" width={2.4} />}
-                      <Text style={[s.chipT, sel && { color: '#fff' }]}>{c.label}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            )}
-            {!!hint && <Text style={s.small}>{hint}</Text>}
-          </View>
-        );
-      })}
-      <Pressable style={[s.primary, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => onSubmit(text())}>
-        <Text style={s.primaryT}>จัดแผนรายวัน</Text>
-      </Pressable>
+    <View style={s.progress} accessibilityLiveRegion="polite">
+      {stage.done.map(t => (
+        <View key={t} style={s.progressRow}><Icon name="check" size={16} color={C.ink} width={2.2} /><Text style={s.progressT}>{t}</Text></View>
+      ))}
+      <View style={s.progressRow}><ActivityIndicator size="small" color={C.ink} style={{ width: 16 }} /><Text style={[s.progressT, { color: C.muted }]}>{stage.now}</Text></View>
     </View>
   );
 }
 
+function ChoiceRow({ label, hint, on, rec, many, disabled, onPress }: { label: string; hint?: string; on: boolean; rec?: boolean; many?: boolean; disabled?: boolean; onPress: () => void }) {
+  return (
+    <Pressable style={[s.choice, on && s.cardOn, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={onPress}
+      accessibilityRole={many ? 'checkbox' : 'button'} accessibilityState={many ? { checked: on } : undefined}>
+      <View style={{ flex: 1 }}>
+        <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+          <Text style={s.choiceT}>{label}</Text>
+          {rec && <Text style={s.rec}>แนะนำ</Text>}
+        </View>
+        {!!hint && <Text style={s.small}>{hint}</Text>}
+      </View>
+      {many ? <View style={[s.box, on && s.boxOn]}>{on && <Icon name="check" size={13} color={C.bg} width={2.6} />}</View> : <Icon name="next" size={16} color={C.muted} />}
+    </Pressable>
+  );
+}
+
+// ---------- Step 2: one question at a time, answered with a tap (or typed in the box below) ----------
+export const SKIP = 'ให้ AI เลือกให้';
+export function Questions({ asks, answers, onAnswer, onSubmit, disabled }: {
+  asks: Ask[]; answers: (string | null)[]; onAnswer: (i: number, v: string | null) => void; onSubmit: () => void; disabled?: boolean;
+}) {
+  const cur = asks.findIndex((_, i) => answers[i] == null);
+  const a = asks[cur];
+  const [picked, setPicked] = useState<Record<number, number[]>>({});
+  const on = picked[cur] ?? a?.default ?? [];
+  return (
+    <View style={{ gap: 10 }}>
+      {asks.map((x, i) => answers[i] != null && (
+        <Pressable key={x.id + i} style={s.answered} onPress={() => onAnswer(i, null)} disabled={disabled} accessibilityRole="button" accessibilityLabel={`${x.q}: ${answers[i]} แตะเพื่อเปลี่ยน`}>
+          <View style={{ flex: 1 }}><Text style={s.small}>{x.q}</Text><Text style={s.choiceT}>{answers[i]}</Text></View>
+          <Icon name="edit" size={16} color={C.muted} />
+        </Pressable>
+      ))}
+      {a ? (
+        <View style={{ gap: 8, paddingTop: 6 }}>
+          <Text style={s.small}>ข้อ {cur + 1} จาก {asks.length}{a.type === 'many' ? ' · เลือกได้หลายข้อ' : ''}</Text>
+          <Text style={s.askT}>{a.q}</Text>
+          {a.choices.map((c, i) => (
+            <ChoiceRow key={c.label + i} label={c.label} hint={c.hint} many={a.type === 'many'} disabled={disabled}
+              on={a.type === 'many' && on.includes(i)} rec={a.type !== 'many' && a.default?.[0] === i}
+              onPress={() => (a.type === 'many' ? setPicked(p => ({ ...p, [cur]: on.includes(i) ? on.filter(v => v !== i) : [...on, i] })) : onAnswer(cur, c.label))} />
+          ))}
+          {a.type === 'many' && (
+            <Pressable style={[s.primary, (disabled || !on.length) && { opacity: 0.4 }]} disabled={disabled || !on.length} accessibilityRole="button"
+              onPress={() => onAnswer(cur, on.map(i => a.choices[i]?.label).filter(Boolean).join(', '))}>
+              <Text style={s.primaryT}>ต่อไป</Text>
+            </Pressable>
+          )}
+          <Pressable style={s.skip} disabled={disabled} onPress={() => onAnswer(cur, SKIP)} accessibilityRole="button"><Text style={s.textBtnT}>ข้อนี้ให้ AI เลือกให้</Text></Pressable>
+        </View>
+      ) : (
+        <View style={{ gap: 8 }}>
+          <Text style={s.small}>แตะคำตอบด้านบนเพื่อเปลี่ยนได้ มีอะไรอยากบอกเพิ่มพิมพ์ด้านล่างได้เลย</Text>
+          <Pressable style={[s.primary, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={onSubmit} accessibilityRole="button"><Text style={s.primaryT}>จัดแผนรายวัน</Text></Pressable>
+        </View>
+      )}
+    </View>
+  );
+}
+
+// ---------- Step 3: ideas for tuning this very plan; tick several and change them in one go ----------
+// The button is in the dock, so it is always in reach.
+export function TuneList({ tunes, on, onToggle }: { tunes: Tune[]; on: string[]; onToggle: (label: string) => void }) {
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={s.askT}>อยากปรับตรงไหนอีกไหม</Text>
+      <Text style={s.small}>เลือกได้หลายข้อ แล้วปรับทีเดียว</Text>
+      {tunes.map(t => (
+        <ChoiceRow key={t.label} label={t.label} hint={t.hint} many on={on.includes(t.label)} onPress={() => onToggle(t.label)} />
+      ))}
+    </View>
+  );
+}
+
+const DAY_TUNES = [['เบาลง', 'ลดจำนวนที่เที่ยว เผื่อเวลาพัก'], ['เน้นของกิน', 'เพิ่มร้านหรือย่านของกินเด่น'], ['เผื่อฝนตก', 'เปลี่ยนเป็นที่ในร่มเป็นหลัก'], ['เปลี่ยนทั้งวัน', 'จัดใหม่ทั้งวัน ไม่ซ้ำที่เดิม']];
+
 // ---------- Step 3: draft plan with day map and swaps ----------
-export function Draft({ plan, onSwapAsk, onSwapPick, disabled }: {
+export function Draft({ plan, onSwapAsk, onSwapPick, onDayTune, changed, answerId, disabled }: {
   plan: Itinerary; disabled?: boolean;
+  changed: string[]; // dates the last answer changed: marked, and the first one opened
+  answerId: number; // which answer this plan came from
+  onDayTune: (text: string) => void;
   onSwapAsk: (day: number, idx: number) => Promise<Alt[]>;
   onSwapPick: (day: number, idx: number, alt: Alt) => void;
 }) {
   const short = useWindowDimensions().height < 700;
-  const [day, setDay] = useState(0);
+  const [picked, setDay] = useState(0);
+  const day = Math.min(picked, plan.days.length - 1); // a plan being written starts with fewer days
   const [focus, setFocus] = useState<number | null>(null);
   const [swap, setSwap] = useState<{ idx: number; alts?: Alt[]; err?: string } | null>(null);
-  useEffect(() => { setFocus(null); setSwap(null); }, [day]);
-  const d = plan.days[Math.min(day, plan.days.length - 1)];
+  const asked = useRef(0); // suggestions that arrive after moving on are dropped
+  useEffect(() => { asked.current++; setFocus(null); setSwap(null); }, [day]);
+  const firstChanged = changed.length ? plan.days.findIndex(x => x.date === changed[0]) : -1;
+  useEffect(() => { if (firstChanged >= 0) setDay(firstChanged); }, [answerId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const d = plan.days[day];
   if (!d) return null;
   const pts = located(d.items);
   const pinOf = (idx: number) => pts.findIndex(p => p.name === d.items[idx]?.name && p.time === d.items[idx]?.time);
 
   async function ask(idx: number) {
+    const n = ++asked.current;
     if (swap?.idx === idx) { setSwap(null); return; }
     setFocus(idx); setSwap({ idx });
-    try { setSwap({ idx, alts: await onSwapAsk(day, idx) }); }
-    catch (e) { setSwap({ idx, err: (e as Error).message }); }
+    try { const alts = await onSwapAsk(day, idx); if (n === asked.current) setSwap({ idx, alts }); }
+    catch (e) { if (n === asked.current) setSwap({ idx, err: (e as Error).message }); }
   }
 
   return (
@@ -189,6 +237,7 @@ export function Draft({ plan, onSwapAsk, onSwapPick, disabled }: {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 20 }} style={{ marginHorizontal: -20 }}>
         {plan.days.map((x, i) => (
           <Pressable key={x.date} style={[s.dayChip, i === day && s.dayOn]} onPress={() => setDay(i)} accessibilityState={{ selected: i === day }}>
+            {changed.length < plan.days.length && changed.includes(x.date) && <View style={s.changedDot} accessibilityLabel="เพิ่งปรับ" />}
             <Text style={[s.dayT, i === day && { color: '#fff', fontFamily: F.bold }]}>วัน {i + 1}</Text>
           </Pressable>
         ))}
@@ -240,6 +289,14 @@ export function Draft({ plan, onSwapAsk, onSwapPick, disabled }: {
           );
         })}
       </View>
+      <View style={{ gap: 8 }}>
+        <Text style={s.small}>ปรับเฉพาะวัน {day + 1}</Text>
+        <View style={s.chips}>
+          {DAY_TUNES.map(([label, what]) => (
+            <Pressable key={label} style={[s.chip, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => onDayTune(`วันที่ ${day + 1}: ${what}`)} accessibilityRole="button"><Text style={s.chipT}>{label}</Text></Pressable>
+          ))}
+        </View>
+      </View>
     </View>
   );
 }
@@ -274,6 +331,17 @@ export function Dock({ quick, onQuick, primary, input, setInput, onSend, busy, p
 }
 
 const s = StyleSheet.create({
+  progress: { gap: 8, padding: 14, borderRadius: 20, backgroundColor: C.soft },
+  progressRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  progressT: { flex: 1, fontFamily: F.body, fontSize: 14, lineHeight: 21, color: C.ink },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: C.bg },
+  choiceT: { fontFamily: F.bold, fontSize: 15, lineHeight: 22, color: C.ink },
+  box: { width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
+  boxOn: { backgroundColor: C.ink, borderColor: C.ink },
+  answered: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: C.soft },
+  askT: { fontFamily: F.bold, fontSize: 18, lineHeight: 26, color: C.ink },
+  skip: { minHeight: 44, alignSelf: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  changedDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.accent },
   headRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   round: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
   label: { flexDirection: 'row', alignItems: 'center', gap: 5 },
@@ -297,20 +365,13 @@ const s = StyleSheet.create({
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#D5D5DA' },
   dotOn: { width: 18, backgroundColor: C.ink },
-  q: { padding: 14, borderRadius: 20, borderWidth: 1, borderColor: C.line, gap: 10 },
-  qT: { fontFamily: F.bold, fontSize: 15, color: C.ink },
-  seg: { flexDirection: 'row', gap: 4, backgroundColor: C.soft, borderRadius: 16, padding: 4 },
-  segI: { flex: 1, minHeight: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  segOn: { backgroundColor: '#fff', shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
-  segT: { fontFamily: F.body, fontSize: 14, color: C.muted },
   chips: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line, paddingHorizontal: 14 },
-  chipOn: { backgroundColor: C.ink, borderColor: C.ink },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, borderRadius: 22, backgroundColor: C.soft, paddingHorizontal: 14 },
   chipT: { fontFamily: F.body, fontSize: 14, color: C.ink },
   primary: { minHeight: 52, borderRadius: 26, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
   primaryT: { fontFamily: F.bold, fontSize: 16, color: '#fff' },
   summary: { flexDirection: 'row', padding: 12, borderRadius: 16, backgroundColor: '#F6F5F2' },
-  dayChip: { minHeight: 40, borderRadius: 20, borderWidth: 1, borderColor: C.line, paddingHorizontal: 16, justifyContent: 'center' },
+  dayChip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, borderRadius: 20, borderWidth: 1, borderColor: C.line, paddingHorizontal: 16 },
   dayOn: { backgroundColor: C.ink, borderColor: C.ink },
   dayT: { fontFamily: F.body, fontSize: 13.5, color: C.ink },
   theme: { fontFamily: F.bold, fontSize: 17, color: C.ink },

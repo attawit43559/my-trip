@@ -84,7 +84,7 @@ const OPTIONS = [
   { title: 'ฮอกไกโด', base: 'ซัปโปโร', country: 'JP', lat: 43.06, lon: 141.35, weather: '0–9° · ยังมีหิมะ', why: 'หนาวที่สุด คุณแม่ชอบ', tradeoff: 'ซากุระยังไม่บาน', tags: ['หนาว', 'สวนสัตว์'] },
 ];
 const ASK = [
-  { id: 'stays', q: 'ที่พักกี่ที่', type: 'one', choices: [{ label: '1 ที่', hint: 'ไม่ต้องย้ายกระเป๋า' }, { label: '2 ที่', hint: 'โตเกียว 5 คืน + คาวากุจิโกะ 2 คืน' }, { label: '3 ที่', hint: 'ได้เห็นหลายที่ แต่ย้ายบ่อย' }], default: [1] },
+  { id: 'stays', q: 'ที่พักกี่ที่', type: 'one', choices: [{ label: '1 ที่', hint: 'ไม่ต้องย้ายกระเป๋า' }, { label: '2 ที่', hint: 'โตเกียว 5 คืน + คาวากุจิโกะ 2 คืน' }, { label: '3 ที่', hint: 'ได้เห็นหลายที่ แต่ย้ายบ่อย' }], default: 1 },
   { id: 'pace', q: 'จังหวะเที่ยว', type: 'one', choices: [{ label: 'สบายๆ', hint: '2–3 ที่ต่อวัน มีพักบ่าย' }, { label: 'กลางๆ' }, { label: 'เต็มวัน' }], default: [0] },
   { id: 'must', q: 'ต้องมีในทริป', type: 'many', choices: [{ label: 'ดิสนีย์' }, { label: 'ชมซากุระ' }, { label: 'ออนเซ็น' }, { label: 'พิพิธภัณฑ์รถไฟ' }], default: [0, 1] },
 ];
@@ -97,6 +97,7 @@ const ITIN = { title: 'ญี่ปุ่น โตเกียว + ฟูจ�
     { time: '18:00', name: 'กลับที่พัก', place_query: 'Shinjuku', type: 'hotel', note: '', rain_alt: null, lat: 35.6938, lon: 139.7034 },
   ] })) };
 const ALTS = [{ name: 'สวนสัตว์อุเอโนะ', note: 'แพนด้า · เดิน 5 นาที', place_query: 'Ueno Zoo', type: 'sight', lat: 35.7164, lon: 139.7713 }, { name: 'teamLab Planets', note: 'ในร่ม · ถ้าฝนตก', place_query: 'teamLab Planets Tokyo', type: 'sight', lat: 35.649, lon: 139.789 }, { name: 'KidZania', note: 'เด็กเล่นได้ทั้งบ่าย', place_query: 'KidZania Tokyo', type: 'sight', lat: 35.6456, lon: 139.7856 }];
+const TUNE = [{ label: 'วันที่ 3 ตัดเหลือ 3 ที่', hint: 'ลูกได้พักบ่าย กลับโรงแรมก่อน 5 โมง' }, { label: 'เพิ่มออนเซ็นที่คาวากุจิโกะ', hint: 'ย้ายไปนอนคาวากุจิโกะ 1 คืน' }, { label: 'เริ่มทุกวันหลัง 10 โมง', hint: 'ไม่ต้องรีบตื่น' }, { label: 'เพิ่มที่ในร่มเผื่อฝน' }];
 const nextYear = m => `${new Date().getUTCFullYear() + 1}-${m}`;
 const WHENS = [
   { label: 'ต้นเมษายน ซากุระบาน', start: nextYear('04-03'), end: nextYear('04-08'), why: 'อากาศเย็นสบาย ซากุระบานพอดี เด็กเดินเที่ยวได้ทั้งวัน', tradeoff: 'คนเยอะ ที่พักแพงกว่าปกติ', tags: ['ซากุระ', 'เย็นสบาย'] },
@@ -117,11 +118,27 @@ async function fakeGemini(route) {
     : { when: 'exact', start: '2027-04-03', end: '2027-04-10', countries: ['JP'], cities: [], brief: { who: '4 คน มีลูกเล็ก', where: 'ญี่ปุ่น' } });
   else if (sys.includes('ปรับแผนทริป')) text = JSON.stringify(ALTS);
   else if (/```when/.test(lastUser)) text = 'ญี่ปุ่นไปได้หลายช่วงครับ 3 ช่วงนี้เหมาะกับลูกเล็กที่สุด\n' + fence('when', WHENS) + fence('quick', ['อยากหนีร้อน', 'ขอช่วงคนน้อย']);
-  else if (/จัดแผนรายวัน/.test(lastUser)) text = 'จัดแผน 4 วันให้แล้วครับ แตะปุ่มสลับข้างจุดไหนก็ได้เพื่อให้เสนอที่อื่นแทน\n' + fence('json', ITIN) + fence('quick', ['ขอวันพักผ่อนเพิ่ม', 'ย้ายดิสนีย์เป็นวันที่ 3']);
+  else if (/^(วันที่ 2:|ปรับแผน:)/.test(lastUser.split('---').pop().trim())) text = 'วันที่ 2 เบาลงแล้วครับ เหลือช่วงเช้า\n' + fence('days', [{ ...ITIN.days[1], items: [ITIN.days[1].items[0], ITIN.days[1].items[4]] }]) + fence('tune', TUNE.slice(1));
+  else if (/จัดแผนรายวัน/.test(lastUser)) text = 'จัดแผน 4 วันให้แล้วครับ แตะปุ่มสลับข้างจุดไหนก็ได้เพื่อให้เสนอที่อื่นแทน\n' + fence('json', ITIN) + fence('tune', TUNE);
   else if (!/เลือก ต้นเมษายน/.test(lastUser) && /^.*เลือก /m.test(lastUser.split('---').pop().trim().split('\n')[0])) text = 'ขออีก 3 ข้อ แล้วจะจัดแผนรายวันให้ครับ\n' + fence('ask', ASK) + fence('quick', ['คุณแม่เดินไม่ไกล']);
   else text = 'ช่วง **3–10 เม.ย. 2570** ซากุระบาน ไม่ชนสงกรานต์ มี 3 แบบที่เหมาะกับลูกเล็กครับ\n' + fence('options', OPTIONS) + fence('quick', ['อยากให้เย็นกว่านี้', 'บินไม่เกิน 6 ชม.', 'ขอดูที่อื่น']);
-  route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }) });
+  const part = (t, end) => JSON.stringify({ candidates: [{ content: { parts: [{ text: t }] }, ...(end ? { finishReason: 'STOP' } : {}) }] });
+  if (!/streamGenerateContent/.test(route.request().url())) return route.fulfill({ status: 200, contentType: 'application/json', body: part(text, true) });
+  const bits = text.match(/[\s\S]{1,60}/g);
+  route.fulfill({ status: 200, contentType: 'text/event-stream', body: bits.map((t, i) => `data: ${part(t, i === bits.length - 1)}\r\n\r\n`).join('') });
 }
+
+// Playwright delivers an answer in one go; when window.dripMs is set, hand it to the app bit by bit (cut anywhere, also inside a Thai letter).
+const drip = () => {
+  const real = window.fetch;
+  window.fetch = async (u, o) => {
+    const r = await real(u, o);
+    const ms = +localStorage.getItem('dripMs');
+    if (!ms || !/streamGenerateContent/.test(String(u)) || !r.ok) return r;
+    const b = new Uint8Array(await r.arrayBuffer()); let i = 0;
+    return new Response(new ReadableStream({ async pull(c) { if (i >= b.length) return c.close(); await new Promise(f => setTimeout(f, ms)); c.enqueue(b.slice(i, i += 301)); } }), { status: 200 });
+  };
+};
 
 async function seed(pg, trips) {
   await pg.goto('http://localhost:8099/'); await pg.evaluate(t => { localStorage.clear(); localStorage.setItem('trips', JSON.stringify(t)); }, trips);
@@ -132,6 +149,7 @@ async function seed(pg, trips) {
   const report = []; let problems = 0;
   for (const [dev, w, h] of SIZES) {
     const pg = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: 'Asia/Bangkok' });
+    await pg.addInitScript(drip);
     const errs = []; pg.on('pageerror', e => errs.push(e.message)); pg.on('console', m => m.type() === 'error' && !/Failed to load resource|tile|openstreetmap/i.test(m.text()) && errs.push(m.text()));
     for (const [scr, url, trips] of ONLY_FLOWS ? [] : SCREENS) {
       errs.length = 0;
@@ -179,7 +197,31 @@ async function seed(pg, trips) {
       await shotAudit('ai-1-where');
       await pg.getByText('เลือกแบบนี้').first().click(); await pg.waitForSelector('text=ที่พักกี่ที่', { timeout: 15000 }); await pg.waitForTimeout(400);
       await shotAudit('ai-2-style');
-      await pg.getByText('จัดแผนรายวัน', { exact: true }).first().click(); await pg.waitForSelector('text=ร่างทริป', { timeout: 15000 });
+      // one question at a time: tap, type an answer, tick several, then change an earlier one
+      await pg.getByText('2 ที่', { exact: true }).click(); await pg.waitForSelector('text=จังหวะเที่ยว');
+      await pg.getByPlaceholder('หรือพิมพ์คำตอบเอง').fill('ตื่นสาย กลับเร็ว'); await pg.getByLabel('ส่ง', { exact: true }).click(); await pg.waitForSelector('text=ต้องมีในทริป'); await pg.waitForTimeout(400);
+      await shotAudit('ai-2-many');
+      await pg.getByText('ออนเซ็น', { exact: true }).click(); await pg.getByText('ต่อไป', { exact: true }).click(); await pg.waitForTimeout(500);
+      await pg.getByLabel(/^ที่พักกี่ที่: 2 ที่/).click(); await pg.getByText('1 ที่', { exact: true }).click(); await pg.waitForTimeout(500);
+      await shotAudit('ai-2-done');
+      await pg.evaluate(() => localStorage.setItem('dripMs', '60'));
+      await pg.getByText('จัดแผนรายวัน', { exact: true }).click(); await pg.waitForSelector('text=/กำลังจัดวันที่ [23]/', { timeout: 15000 });
+      if (!(await pg.getByText('ร่างทริป').count())) throw new Error('แผนไม่ขึ้นทีละวัน');
+      await shotAudit('ai-3-live');
+      await pg.waitForSelector('text=อยากปรับตรงไหนอีกไหม', { timeout: 30000 }); await pg.evaluate(() => localStorage.removeItem('dripMs'));
+      const sent = await pg.evaluate(() => JSON.parse(localStorage.getItem('ideas:chat')).filter(m => m.role === 'user').pop().text);
+      for (const x of ['ที่พักกี่ที่: 1 ที่', 'จังหวะเที่ยว: ตื่นสาย กลับเร็ว', 'ออนเซ็น']) if (!sent.includes(x)) throw new Error('คำตอบไม่ครบ: ' + sent);
+      // change one day only, then go back
+      await pg.getByText('วัน 2', { exact: true }).click(); await pg.getByText('เบาลง', { exact: true }).click(); await pg.waitForSelector('text=ปรับวัน 2 แล้ว', { timeout: 15000 }); await pg.waitForTimeout(500);
+      await shotAudit('ai-3-tuned');
+      const planNow = () => pg.evaluate(() => JSON.parse(localStorage.getItem('ideas:plan')).days.map(d => d.items.length).join());
+      if (await planNow() !== '5,2,5,5') throw new Error('แก้เฉพาะวันไม่ถูก: ' + await planNow());
+      await pg.getByText('กลับไปแผนเดิม', { exact: true }).click(); await pg.waitForTimeout(400);
+      if (await planNow() !== '5,5,5,5') throw new Error('ย้อนกลับไม่ได้: ' + await planNow());
+      await pg.getByText('วันที่ 3 ตัดเหลือ 3 ที่', { exact: true }).click(); await pg.getByText('เพิ่มที่ในร่มเผื่อฝน', { exact: true }).click(); await pg.waitForTimeout(300);
+      await shotAudit('ai-3-tune');
+      if (!(await pg.getByText('ปรับแผนตามที่เลือก (2)', { exact: true }).count())) throw new Error('ไม่มีปุ่มปรับตามที่เลือก');
+      await pg.getByText('วันที่ 3 ตัดเหลือ 3 ที่', { exact: true }).click(); await pg.getByText('เพิ่มที่ในร่มเผื่อฝน', { exact: true }).click();
       await pg.getByText('วัน 2', { exact: true }).click(); await pg.waitForTimeout(400);
       await shotAudit('ai-3-days');
       await pg.getByLabel('ให้ AI เสนอที่อื่นแทน สวนอุเอโนะ').click(); await pg.waitForSelector('text=teamLab Planets', { timeout: 15000 });

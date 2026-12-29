@@ -88,7 +88,18 @@ const placeLine = (p: ServerPlace) =>
 // keep the AI prompt short: the 30 best known, plus up to 10 more kid places
 const forPrompt = (l: ServerPlace[]) => [...l.slice(0, 30), ...l.slice(30).filter(p => p.kids).slice(0, 10)];
 
-export async function buildFactSheet(intent: Intent): Promise<string | null> {
+// "found" is one short line for the user, shown while the AI is still working.
+export type FactSheet = { text: string; found: string };
+const recent = new Map<string, FactSheet>(); // the same trip is asked about many times in a chat
+export async function buildFactSheet(intent: Intent): Promise<FactSheet | null> {
+  const key = JSON.stringify([intent.start, intent.end, intent.countries, intent.cities.map(c => c.name)]);
+  const hit = recent.get(key);
+  if (hit) return hit;
+  const made = await makeFactSheet(intent);
+  if (made?.whole) { if (recent.size > 5) recent.clear(); recent.set(key, made); }
+  return made;
+}
+async function makeFactSheet(intent: Intent): Promise<(FactSheet & { whole: boolean }) | null> {
   if (!intent.start || !intent.end) return null;
   const { start, end } = intent;
   const from = shift(start, -7), to = shift(end, 7);
@@ -155,7 +166,7 @@ export async function buildFactSheet(intent: Intent): Promise<string | null> {
   const near = await Promise.all(top.map(async c => {
     const sp = Array.isArray(srv?.places) ? srv.places.find(x => x?.name === c.name && x.country === c.country) : undefined;
     if (sp?.status === 'done' && Array.isArray(sp.list) && sp.list.length) return { src: 'Wikidata', lines: forPrompt(sp.list).map(placeLine) };
-    const ps = await placesNear(c.lat, c.lon).catch(() => []);
+    const ps = await Promise.race([placesNear(c.lat, c.lon).catch(() => []), new Promise<[]>(r => setTimeout(() => r([]), 6000))]);
     return { src: 'OpenStreetMap', lines: ps.map(p => `- ${p.name} [${p.kind}] ${p.lat},${p.lon}`) };
   }));
   for (const [i, c] of top.entries()) {
@@ -163,12 +174,18 @@ export async function buildFactSheet(intent: Intent): Promise<string | null> {
     lines.push('', `## Real places near ${c.name} (${near[i].src}; best known first; prefer these and copy their lat/lon)`);
     lines.push(...near[i].lines);
   }
-  return lines.join('\n');
+  const c0 = cities[0] && srv?.climate.find(x => x.name === cities[0].name && x.country === cities[0].country);
+  const w0 = c0 && 'months' in c0 ? windowClimate(c0.months, start, end) : null;
+  const nPlaces = near.reduce((n, x) => n + x.lines.length, 0);
+  const found = [w0 && `อากาศ ${degrees(w0)}`, ev.length && `เทศกาล ${ev.length} งาน`, nPlaces && `ที่เที่ยวจริง ${nPlaces} แห่ง`].filter(Boolean).join(' · ');
+  return { text: lines.join('\n'), found, whole: !!srv && nPlaces > 0 };
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-export type WhenSheet = { text: string; from: string; to: string; weather: (start: string, end: string) => string | null; notes: (start: string, end: string) => string[] };
+const degrees = (w: { min: number; max: number }) => (w.min < 0 ? `${w.min}° ถึง ${w.max}°` : `${w.min}–${w.max}°`);
+
+export type WhenSheet = { text: string; found: string; from: string; to: string; weather: (start: string, end: string) => string | null; notes: (start: string, end: string) => string[] };
 
 // "When is a good time to go?": the next 12 months for the place the user named, so the AI picks
 // windows from real climate, Thai long weekends, local holidays, events and cheap months.
@@ -219,11 +236,11 @@ export async function buildWhenSheet(intent: Intent, today: string): Promise<Whe
 
   return {
     text: lines.join('\n'), from, to,
+    found: [clim.length && 'อากาศทั้ง 12 เดือน', thaiLong.length && `วันหยุดยาวไทย ${thaiLong.length} ช่วง`, ev.length && `เทศกาล ${ev.length} งาน`].filter(Boolean).join(' · '),
     weather: (start, end) => {
       const w = clim[0] && windowClimate(clim[0].months, start, end);
       if (!w) return null;
-      const t = w.min < 0 ? `${w.min}° ถึง ${w.max}°` : `${w.min}–${w.max}°`;
-      return `${t} · ${w.max <= 3 ? 'ฝนหรือหิมะ' : 'ฝน'}ราว ${w.rainyPct}% ของวัน`;
+      return `${degrees(w)} · ${w.max <= 3 ? 'ฝนหรือหิมะ' : 'ฝน'}ราว ${w.rainyPct}% ของวัน`;
     },
     // Holiday overlaps are worked out here, because the AI tends to miss them.
     notes: (start, end) => {

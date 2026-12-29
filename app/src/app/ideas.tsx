@@ -1,14 +1,15 @@
 // Plan with AI (round-6 design): the AI proposes, the user taps. Three steps:
 // 1 where and when (destinations on a minimal map + cards; good times to go if none was given), 2 style (tap-to-answer questions),
 // 3 day plan (day map, swap any stop for an AI suggestion). Quick replies and a text box
-// at the bottom let the user nudge any step. "ใส่ลงทริป" turns the draft into a trip.
+// at the bottom let the user nudge any step. Answers appear as they are written: cards one by one, the plan day by day.
+// "ใส่ลงทริป" turns the draft into a trip.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ScrollViewInstance } from 'react-native';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getApiKey, loadJSON } from '../lib/storage';
-import { Alt, Option, parseAsk, parseOptions, parseQuick, parseWhen, pickTime, planTurn, stripBlocks, suggestSwap, When, withPlan } from '../lib/planner';
+import { Alt, changedDays, forgetTrip, Live, Option, parseAsk, parseItinerary, parseOptions, parseQuick, parseTune, parseWhen, pickTime, planTurn, Stage, stripBlocks, suggestSwap, Tap, When, withPlan } from '../lib/planner';
 import { ChatMsg, emptyBrief, emptyProfile, Itinerary, K, usePersisted } from '../lib/state';
 import { createFromItinerary, updateFromItinerary, useTrips } from '../lib/trips';
 import { AiError } from '../lib/ai';
@@ -18,14 +19,16 @@ import type { Brief } from '../lib/types';
 import { C, F } from '../lib/theme';
 import Markdown from '../lib/Markdown';
 import BriefBar from '../lib/plan/BriefBar';
-import { Destinations, Dock, Draft, Questions, StepHeader, Whens } from '../lib/plan/parts';
+import { Destinations, Dock, Draft, Progress, Questions, SKIP, StepHeader, TuneList, Whens } from '../lib/plan/parts';
 
 const STARTERS = ['เมษายน อยากไปที่อากาศเย็น ๆ ไม่ไกลจากไทย เที่ยวกับลูกเล็ก', 'ปลายปีอยากไปญี่ปุ่น 6 วัน ไปโซนไหนดี', 'กรกฎาคม อยากไปยุโรป 9 วัน เน้นธรรมชาติ'];
 const DEFAULT_QUICK = [
   ['อยากให้เย็นกว่านี้', 'บินไม่เกิน 6 ชม.', 'ขอดูที่อื่น'],
   ['คุณแม่เดินไม่ไกล', 'อยากได้ห้องติดสถานี'],
-  ['ขอวันพักผ่อนเพิ่ม', 'ลดจำนวนที่เที่ยวต่อวัน'],
+  [],
 ];
+const DEFAULT_TUNE = [{ label: 'ขอวันพักผ่อนเพิ่ม' }, { label: 'ลดจำนวนที่เที่ยวต่อวัน' }, { label: 'เดินทางระหว่างวันให้น้อยลง' }];
+const NONE: string[] = [];
 
 function errorText(e: unknown) {
   const st = e instanceof AiError ? e.status : undefined;
@@ -49,35 +52,43 @@ export default function PlanWithAI() {
   const [brief, setBrief, briefReady] = usePersisted(K.brief, emptyBrief);
   const trips = useTrips();
   const [input, setInput] = useState('');
-  const [stage, setStage] = useState<string | null>(null);
+  const [stage, setStage] = useState<Stage | null>(null);
+  const [live, setLive] = useState<Live | null>(null); // the answer being written
+  const [answers, setAnswers] = useState<{ at: number; list: (string | null)[] }>({ at: -1, list: [] });
+  const [tunePick, setTunePick] = useState<{ at: number; on: string[] }>({ at: -1, on: [] });
   const [error, setError] = useState<string | null>(null);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [slotOpen, setSlotOpen] = useState(false);
   const allReady = chatReady && profileReady && planReady && choiceReady && savedReady && briefReady;
-  const [dockH, setDockH] = useState(150);
+  // With the keyboard up there is only room for the text box, so the rest of the dock and the trip bar step aside.
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    const ios = Platform.OS === 'ios';
+    const a = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', () => setTyping(true));
+    const b = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setTyping(false));
+    return () => { a.remove(); b.remove(); };
+  }, []);
   const scroll = useRef<ScrollViewInstance>(null);
   const { q } = useLocalSearchParams<{ q?: string }>();
   const asked = useRef(false);
 
   useFocusEffect(useCallback(() => { getApiKey().then(k => setHasKey(!!k)); }, []));
-  // While waiting, show the bottom (your message + spinner). When a reply lands, scroll to where the reply
-  // starts rather than the very end, so its text and cards are read from the top.
+  // Keep the start of the newest answer near the top, from the first word to the finished cards.
+  const briefWas = useRef<{ at: number; brief: Brief } | null>(null); // trip bar before the last question, for undo
   const replyY = useRef(0);
+  const busy = !!stage;
   useEffect(() => {
-    const t = setTimeout(() => {
-      const lastMsg = chat[chat.length - 1];
-      if (!stage && lastMsg?.role === 'assistant') scroll.current?.scrollTo({ y: Math.max(0, replyY.current - 8), animated: true });
-      else scroll.current?.scrollToEnd({ animated: true });
-    }, 120);
+    if (!chat.length) return;
+    const t = setTimeout(() => scroll.current?.scrollTo({ y: Math.max(0, replyY.current - 8), animated: true }), 120);
     return () => clearTimeout(t);
-  }, [chat.length, stage]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [chat.length, busy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Coming from the "new trip" screen: start a fresh plan with that question.
   useEffect(() => {
     if (!q || asked.current || !allReady) return;
     asked.current = true;
     setPlan(null); setChoice(null); setSavedAs(null); setBrief(emptyBrief);
-    send(q, []);
+    send(q, { base: [] });
   }, [q, allReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Back on this screen while an answer is still being worked on: wait for it instead of offering a retry.
@@ -85,7 +96,7 @@ export default function PlanWithAI() {
     const r = q ? null : runningAnswer();
     if (!r || !allReady) return;
     let live = true;
-    setStage('กำลังคิดคำตอบ');
+    setStage({ done: [], now: 'กำลังคิดคำตอบ' });
     r.done.finally(async () => {
       const [c, p, o, b] = await Promise.all([loadJSON<ChatMsg[]>(K.chat, []), loadJSON<Itinerary | null>(K.plan, null), loadJSON<Option | null>(K.choice, null), loadJSON<Brief>(K.brief, emptyBrief)]);
       if (!live || !isCurrent(r.id)) return;
@@ -94,32 +105,40 @@ export default function PlanWithAI() {
     return () => { live = false; };
   }, [allReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function send(text: string, base: ChatMsg[] = chat) {
+  async function send(text: string, { base = chat, tap }: { base?: ChatMsg[]; tap?: Tap } = {}) {
     const t = text.trim(); if (!t || stage) return;
     const key = await getApiKey();
     if (!key) { setInput(t); router.push('/ai-key'); return; }
     const next: ChatMsg[] = [...base, { role: 'user', text: t, at: Date.now() }];
-    setChat(next); setInput(''); setError(null); setStage('กำลังอ่านโจทย์');
+    setChat(next); setInput(''); setError(null); setStage({ done: [], now: 'กำลังอ่านโจทย์' }); setLive(null);
+    Keyboard.dismiss();
+    setAnswers({ at: -1, list: [] }); setTunePick({ at: -1, on: [] });
+    briefWas.current = { at: next.length, brief };
     await startRun(async run => {
       try {
-        const res = await planTurn(key, profile, next, x => { if (isCurrent(run)) setStage(x); }, b => isCurrent(run) && setBrief(base.length ? keepKnown(brief, b) : b));
+        const res = await planTurn(key, profile, next, {
+          tap,
+          onStage: x => { if (isCurrent(run)) setStage(x); },
+          onLive: x => { if (isCurrent(run)) setLive(x); },
+          onBrief: b => { if (isCurrent(run)) setBrief(base.length ? keepKnown(brief, b) : b); },
+        });
         if (!isCurrent(run)) return;
         setChat([...next, { role: 'assistant', text: res.text, at: Date.now() }]);
         if (res.itinerary) setPlan(res.itinerary);
         else if (parseOptions(res.text).length || parseWhen(res.text).length) { setPlan(null); setChoice(null); }
-        else if (parseAsk(res.text).length) setPlan(null); // questions again (new destination): the old day plan no longer applies
+        else if (parseAsk(res.text).length && plan) { setPlan(null); setChoice(null); } // questions again (new destination): the old day plan no longer applies
       } catch (e) {
         if (isCurrent(run)) setError(errorText(e));
-      } finally { if (isCurrent(run)) setStage(null); }
+      } finally { if (isCurrent(run)) { setStage(null); setLive(null); } }
     });
   }
 
-  const choose = (o: Option) => { setChoice(o); send(`เลือก ${o.title} (พักที่ ${o.base})`); };
-  const chooseWhen = (w: When) => send(pickTime(w));
-  const reset = () => askDiscard(() => { cancelRun(); setStage(null); setChat([]); setPlan(null); setChoice(null); setSavedAs(null); setBrief(emptyBrief); setError(null); });
+  const choose = (o: Option) => { setChoice(o); send(`เลือก ${o.title} (พักที่ ${o.base})`, { tap: { option: o } }); };
+  const chooseWhen = (w: When) => send(pickTime(w), { tap: { when: w } });
+  const reset = () => askDiscard(() => { cancelRun(); setStage(null); setLive(null); setChat([]); setPlan(null); setChoice(null); setSavedAs(null); setBrief(emptyBrief); setError(null); setAnswers({ at: -1, list: [] }); setTunePick({ at: -1, on: [] }); });
   const lastMsg = chat[chat.length - 1];
   const unanswered = !stage && lastMsg?.role === 'user' ? lastMsg.text : null;
-  const retry = () => { if (unanswered) send(unanswered, chat.slice(0, -1)); };
+  const retry = () => { if (unanswered) send(unanswered, { base: chat.slice(0, -1) }); };
 
   async function swapAsk(day: number, idx: number) {
     const key = await getApiKey();
@@ -173,7 +192,51 @@ export default function PlanWithAI() {
   const whens = last ? parseWhen(last.text) : [];
   const step = plan ? 2 : whens.length ? 0 : choice || asks.length ? 1 : 0;
   const quickRaw = (last && parseQuick(last.text).length ? parseQuick(last.text) : chat.length ? DEFAULT_QUICK[step] : []) ?? [];
-  const quick = (options.length || whens.length) && !plan ? quickRaw.filter(q => !q.startsWith('เลือก')) : quickRaw;
+  const asking = !busy && !plan && asks.length > 0;
+  const quick = plan || asking ? [] : options.length || whens.length ? quickRaw.filter(q => !q.startsWith('เลือก')) : quickRaw;
+
+  // Style questions are answered one by one on the phone; the AI gets all answers in one message.
+  const given = asks.map((_, i) => (answers.at === lastIdx ? answers.list[i] ?? null : null));
+  const answer = (i: number, v: string | null) => {
+    setAnswers({ at: lastIdx, list: given.map((x, k) => (k === i ? v : x)) });
+    setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 120);
+  };
+  const submitAnswers = (extra?: string) => {
+    const of = (id: string) => { const v = given[asks.findIndex(a => a.id === id)]; return v && v !== SKIP ? v : undefined; };
+    const known = { ...(of('who') && { who: of('who') }), ...(of('budget') && { budget: of('budget') }) };
+    send([...asks.map((a, i) => `${a.q}: ${given[i] ?? SKIP}`), ...(extra ? [`เพิ่มเติม: ${extra}`] : []), 'จัดแผนรายวันให้หน่อย'].join('\n'), { tap: { brief: known } });
+  };
+  // The trip bar while questions are open: answer the matching question, or take the answers so far along.
+  const sendSlot = (t: string) => {
+    const [, slot, v] = t.match(/^(ผู้เดินทาง|งบ): ([\s\S]+)$/) ?? [];
+    const i = asking && slot ? asks.findIndex(a => a.id === (slot === 'งบ' ? 'budget' : 'who')) : -1;
+    if (i >= 0) { setBrief({ ...brief, [slot === 'งบ' ? 'budget' : 'who']: v }); answer(i, v); return; }
+    const sofar = asking ? asks.flatMap((a, k) => (given[k] ? [`${a.q}: ${given[k]}`] : [])) : [];
+    send([...sofar, t].join('\n'));
+  };
+  // Typing while a question is open answers that question.
+  const openAsk = asking ? given.findIndex(x => x == null) : -1;
+  const sendInput = () => {
+    const t = input.trim(); if (!t) return;
+    if (!asking) { send(t); return; }
+    setInput(''); Keyboard.dismiss();
+    if (openAsk >= 0) answer(openAsk, t); else submitAnswers(t);
+  };
+
+  // What the last answer changed in the plan, and the way back.
+  const before = plan && !busy && last === lastMsg && chat[lastIdx - 2]?.role === 'assistant' && parseItinerary(last?.text ?? '') ? parseItinerary(chat[lastIdx - 2].text) : null;
+  const changed = before ? changedDays(before, plan) : NONE;
+  const undo = () => {
+    if (!before) return;
+    if (briefWas.current?.at === chat.length - 1) setBrief(briefWas.current.brief);
+    forgetTrip(); setChat(chat.slice(0, -2)); setPlan(before);
+  };
+  const tuneOn = plan && tunePick.at === lastIdx ? tunePick.on : NONE;
+  const tunes = plan && last ? parseTune(last.text) : [];
+  const shownPlan = busy ? live?.plan ?? (live?.options.length || live?.whens.length ? null : plan) : plan;
+  const shownOptions = busy ? live?.options ?? [] : plan ? [] : options;
+  const shownWhens = busy ? live?.whens ?? [] : plan ? [] : whens;
+  const cardKey = busy ? chat.length : lastIdx; // the same cards stay in place when the answer is complete
   const title = plan?.title || choice?.title || (chat[0]?.text ?? 'วางแผนทริปใหม่');
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -182,11 +245,11 @@ export default function PlanWithAI() {
       {/* Header stays put with a solid background, so chat never scrolls under the status bar. */}
       <View style={[s.head, { paddingTop: inset.top + 6 }]}>
         <StepHeader title={title} step={step} onBack={back} onReset={chat.length ? reset : undefined} />
-        <BriefBar brief={{ ...brief, who: brief.who ?? (profile.travelers || null) }} onSend={t => send(t)} onOpenChange={setSlotOpen} disabled={!!stage} />
+        {(!typing || slotOpen) && <BriefBar brief={{ ...brief, who: brief.who ?? (profile.travelers || null) }} onSend={sendSlot} onOpenChange={setSlotOpen} disabled={busy} />}
       </View>
-      {/* The dock is absolute, so it needs its own box that shrinks above the keyboard. */}
+      {/* The chat and the dock share what is left above the keyboard, so the text box is always in view. */}
       <View style={{ flex: 1 }}>
-        <ScrollView ref={scroll} contentContainerStyle={{ paddingTop: 16, paddingHorizontal: 20, paddingBottom: (slotOpen ? 0 : dockH) + 16, gap: 16 }} keyboardShouldPersistTaps="handled">
+        <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 16, paddingHorizontal: 20, paddingBottom: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
 
           {hasKey === false && (
             <Pressable style={s.notice} onPress={() => router.push('/ai-key')}>
@@ -205,19 +268,31 @@ export default function PlanWithAI() {
           {chat.map((m, i) => m.role === 'user' ? (
             m.text.startsWith('เลือก ')
               ? <Text key={i} style={s.picked}>✓ {showPick(m.text)}</Text>
-              : <View key={i} style={s.me}><Text style={s.meT}>{m.text}</Text></View>
+              : <View key={i} style={s.me}><Text style={s.meT}>{m.text.replace(/\nจัดแผนรายวันให้หน่อย$/, '')}</Text></View>
           ) : (
             <View key={i} style={i === lastIdx ? null : { opacity: 0.75 }} onLayout={i === lastIdx ? e => { replyY.current = e.nativeEvent.layout.y; } : undefined}>
               <Markdown text={stripBlocks(m.text)} />
             </View>
           ))}
 
-          {!stage && options.length > 0 && !plan && <Destinations key={lastIdx} options={options} onChoose={choose} disabled={!!stage} />}
-          {!stage && whens.length > 0 && !plan && <Whens key={`w${lastIdx}`} whens={whens} onChoose={chooseWhen} />}
-          {!stage && asks.length > 0 && !plan && <Questions key={lastIdx} asks={asks} onSubmit={t => send(t)} disabled={!!stage} />}
-          {plan && <Draft key={`d${lastIdx}`} plan={plan} disabled={!!stage} onSwapAsk={swapAsk} onSwapPick={swapPick} />}
+          {stage && (
+            <View style={{ gap: 12 }} onLayout={e => { replyY.current = e.nativeEvent.layout.y; }}>
+              <Progress stage={stage} />
+              {!!live?.text && <Markdown text={live.text} />}
+            </View>
+          )}
+          {shownOptions.length > 0 && <Destinations key={`o${cardKey}`} options={shownOptions} onChoose={choose} disabled={busy} />}
+          {shownWhens.length > 0 && <Whens key={`w${cardKey}`} whens={shownWhens} onChoose={chooseWhen} disabled={busy} />}
+          {asking && <Questions key={`q${lastIdx}`} asks={asks} answers={given} onAnswer={answer} onSubmit={() => submitAnswers()} />}
+          {changed.length > 0 && plan && (
+            <View style={s.changed}>
+              <Text style={[s.small, { flex: 1, color: C.ink }]}>{changed.length === plan.days.length ? 'ปรับทั้งแผนแล้ว' : `ปรับวัน ${changed.map(d => plan.days.findIndex(x => x.date === d) + 1).join(', ')} แล้ว`}</Text>
+              <Pressable style={s.undo} onPress={undo} accessibilityRole="button"><Text style={s.undoT}>กลับไปแผนเดิม</Text></Pressable>
+            </View>
+          )}
+          {shownPlan && <Draft plan={shownPlan} changed={changed} answerId={lastIdx} disabled={busy} onSwapAsk={swapAsk} onSwapPick={swapPick} onDayTune={t => send(t, { tap: {} })} />}
+          {plan && !busy && <TuneList tunes={tunes.length ? tunes : DEFAULT_TUNE} on={tuneOn} onToggle={l => setTunePick({ at: lastIdx, on: tuneOn.includes(l) ? tuneOn.filter(x => x !== l) : [...tuneOn, l] })} />}
 
-          {stage && <View style={s.stage}><ActivityIndicator color={C.ink} /><Text style={s.small}>{stage}</Text></View>}
           {unanswered && chatReady && (
             <View style={{ gap: 10, alignItems: 'flex-start' }}>
               <Text style={error ? s.err : s.small}>{error ?? 'AI ยังไม่ได้ตอบข้อความล่าสุด'}</Text>
@@ -226,22 +301,24 @@ export default function PlanWithAI() {
           )}
         </ScrollView>
 
-        {!slotOpen && <View style={s.dock} onLayout={e => setDockH(e.nativeEvent.layout.height)}>
+        {!slotOpen && (
           <Dock
-            quick={quick} onQuick={t => send(t)} busy={!!stage}
-            primary={plan ? { label: saved ? 'เปิดทริปนี้' : 'ใส่ลงทริป', onPress: save } : null}
-            input={input} setInput={setInput} onSend={() => send(input)}
-            placeholder={plan ? 'บอกสิ่งที่อยากปรับ เช่น ขอพักบ่าย' : 'พิมพ์ปรับเพิ่ม เช่น ไม่อยากเดินเยอะ'}
-            bottom={Math.max(inset.bottom, 12) + 4}
+            quick={typing || busy ? [] : quick} onQuick={t => send(t)} busy={!!stage}
+            primary={typing ? null : tuneOn.length && !busy ? { label: `ปรับแผนตามที่เลือก (${tuneOn.length})`, onPress: () => send(`ปรับแผน: ${tuneOn.join(' / ')}`, { tap: {} }) } : plan ? { label: saved ? 'เปิดทริปนี้' : 'ใส่ลงทริป', onPress: save } : null}
+            input={input} setInput={setInput} onSend={sendInput}
+            placeholder={openAsk >= 0 ? 'หรือพิมพ์คำตอบเอง' : plan ? 'บอกสิ่งที่อยากปรับ เช่น ขอพักบ่าย' : 'พิมพ์ปรับเพิ่ม เช่น ไม่อยากเดินเยอะ'}
+            bottom={typing ? 8 : Math.max(inset.bottom, 12) + 4}
           />
-        </View>}
+        )}
       </View>
     </KeyboardAvoidingView>
   );
 }
 
 const s = StyleSheet.create({
-  dock: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  changed: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 4, paddingVertical: 4, borderRadius: 20, backgroundColor: C.soft },
+  undo: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 10 },
+  undoT: { fontFamily: F.bold, fontSize: 14, color: C.ink, textDecorationLine: 'underline' },
   head: { paddingHorizontal: 20, paddingBottom: 12, gap: 12, backgroundColor: C.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line, zIndex: 2 },
   h1: { fontFamily: F.displayBold, fontSize: 24, lineHeight: 34, color: C.ink },
   small: { fontFamily: F.body, fontSize: 14, lineHeight: 21, color: C.muted },
@@ -252,7 +329,6 @@ const s = StyleSheet.create({
   me: { alignSelf: 'flex-end', maxWidth: '82%', backgroundColor: C.ink, borderRadius: 20, borderBottomRightRadius: 6, paddingHorizontal: 14, paddingVertical: 10 },
   meT: { fontFamily: F.body, color: '#fff', fontSize: 15, lineHeight: 22 },
   picked: { alignSelf: 'flex-end', fontFamily: F.body, fontSize: 13, color: C.muted },
-  stage: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
   retry: { minHeight: 44, borderRadius: 22, backgroundColor: C.soft, paddingHorizontal: 18, justifyContent: 'center' },
   retryT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
   err: { fontFamily: F.body, color: C.danger },
