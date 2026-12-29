@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ScrollViewInstance } from 'react-native';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { Alt, Ask, Option } from '../planner';
+import { Alt, Ask, Option, When } from '../planner';
 import { Itinerary } from '../types';
-import { thaiRange } from '../dates';
+import { daysUntil, thaiRange } from '../dates';
 import { C, F } from '../theme';
 import { MarkArt } from '../LineArt';
 import Glass from '../Glass';
@@ -13,7 +13,7 @@ import Icon from '../Icon';
 import PlanMap, { located } from '../PlanMap';
 import OptionMap from './OptionMap';
 
-export const STEPS = ['ที่ไหน', 'สไตล์', 'แผนรายวัน', 'ยืนยัน'];
+export const STEPS = ['ที่ไหน เมื่อไร', 'สไตล์', 'แผนรายวัน'];
 
 export function StepHeader({ title, step, onBack, onReset }: { title: string; step: number; onBack: () => void; onReset?: () => void }) {
   return (
@@ -26,7 +26,7 @@ export function StepHeader({ title, step, onBack, onReset }: { title: string; st
         </View>
         {onReset && <Pressable style={s.textBtn} onPress={onReset}><Text style={s.textBtnT}>เริ่มใหม่</Text></Pressable>}
       </View>
-      <View style={{ flexDirection: 'row', gap: 6 }} accessibilityLabel={`ขั้นที่ ${step + 1} จาก 4: ${STEPS[step]}`}>
+      <View style={{ flexDirection: 'row', gap: 6 }} accessibilityLabel={`ขั้นที่ ${step + 1} จาก ${STEPS.length}: ${STEPS[step]}`}>
         {STEPS.map((n, i) => (
           <View key={n} style={{ flex: 1, gap: 6 }}>
             <View style={{ height: 3, borderRadius: 2, backgroundColor: i <= step ? C.ink : '#E6E6E9' }} />
@@ -79,6 +79,32 @@ export function Destinations({ options, onChoose, disabled }: { options: Option[
       {options.length > 1 && (
         <View style={s.dots}>{options.map((_, i) => <View key={i} style={[s.dot, i === on && s.dotOn]} />)}</View>
       )}
+    </View>
+  );
+}
+
+// ---------- Step 1, when no time was given: good times to go ----------
+export function Whens({ whens, onChoose, disabled }: { whens: When[]; onChoose: (w: When) => void; disabled?: boolean }) {
+  const [on, setOn] = useState(0);
+  const pick = whens[Math.min(on, whens.length - 1)];
+  return (
+    <View style={{ gap: 10 }}>
+      {whens.map((w, i) => (
+        <Pressable key={w.start + i} style={[s.card, i === on && s.cardOn]} onPress={() => setOn(i)} accessibilityRole="radio" accessibilityState={{ checked: i === on }}>
+          <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Text style={s.cardT}>{w.label}</Text>
+            {i === 0 && <Text style={s.rec}>แนะนำ</Text>}
+          </View>
+          <Text style={s.small}>{thaiRange(w.start, w.end)} · {daysUntil(w.end, w.start) + 1} วัน{w.weather ? `\n${w.weather}` : ''}</Text>
+          {!!w.notes?.length && <Text style={s.small}>{w.notes.join('\n')}</Text>}
+          {!!w.why && <Text style={s.why}>{w.why}</Text>}
+          {!!w.tradeoff && <Text style={s.small}>ข้อควรรู้: {w.tradeoff}</Text>}
+          {!!w.tags?.length && <View style={s.tags}>{w.tags.slice(0, 3).map(t => <Text key={t} style={s.tag}>{t}</Text>)}</View>}
+        </Pressable>
+      ))}
+      <Pressable style={[s.primary, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => onChoose(pick)} accessibilityRole="button">
+        <Text style={s.primaryT}>เลือกช่วงนี้</Text>
+      </Pressable>
     </View>
   );
 }

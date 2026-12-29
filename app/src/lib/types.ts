@@ -21,7 +21,17 @@ export type Itinerary = {
 
 export type Profile = { travelers: string; style: string; webSearch?: boolean };
 
+/** What is known about the trip so far, as short Thai text for the slot bar (null = not said yet). */
+export type Brief = { who: string | null; when: string | null; where: string | null; budget: string | null; places: string | null };
+
 export type Intent = {
+  brief: Brief;
+  /** exact = dates given or chosen; month = only a month/season; none = no time given, or asks when to go */
+  when: 'exact' | 'month' | 'none';
+  /** the user named or picked one city, island or region, not just a country */
+  narrow: boolean;
+  /** trip length the user asked for, if any */
+  days: number | null;
   start: string | null;
   end: string | null;
   countries: string[];

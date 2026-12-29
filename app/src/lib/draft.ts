@@ -4,8 +4,8 @@ import { useCallback, useState } from 'react';
 import { Alert, Platform } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { loadJSON, saveJSON } from './storage';
-import { ChatMsg, Itinerary, K } from './state';
-import { parseAsk, type Option } from './planner';
+import { ChatMsg, emptyBrief, Itinerary, K } from './state';
+import { parseAsk, parseWhen, type Option } from './planner';
 import { STEPS } from './plan/parts';
 import type { Trip } from './trips';
 
@@ -22,7 +22,7 @@ async function loadDraft(trips: Trip[] | null): Promise<Draft | null> {
   const first = chat.find(m => m.role === 'user')?.text ?? 'แผนทริป';
   const last = [...chat].reverse().find(m => m.role === 'assistant');
   // Same rule as the AI screen's step header.
-  const step = plan ? 2 : choice || (last && parseAsk(last.text).length) ? 1 : 0;
+  const step = plan ? 2 : last && parseWhen(last.text).length ? 0 : choice || (last && parseAsk(last.text).length) ? 1 : 0;
   return { title: plan?.title || choice?.title || first, step };
 }
 
@@ -40,10 +40,10 @@ export function useOpenDraft(trips: Trip[] | null) {
 }
 
 async function clearDraft() {
-  await Promise.all([saveJSON(K.chat, []), saveJSON(K.plan, null), saveJSON(K.choice, null)]);
+  await Promise.all([saveJSON(K.chat, []), saveJSON(K.plan, null), saveJSON(K.choice, null), saveJSON(K.brief, emptyBrief), saveJSON(K.savedPlan, null)]);
 }
 
-function askDiscard(after: () => void) {
+export function askDiscard(after: () => void) {
   const go = async () => { await clearDraft(); after(); };
   const msg = 'บทสนทนากับ AI และแผนที่ยังไม่ได้ใส่ลงทริปจะหายไป';
   if (Platform.OS === 'web') { if (window.confirm(`ทิ้งแผนที่ค้างไว้?\n${msg}`)) go(); return; }

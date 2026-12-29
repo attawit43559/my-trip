@@ -97,15 +97,26 @@ const ITIN = { title: 'ญี่ปุ่น โตเกียว + ฟูจ�
     { time: '18:00', name: 'กลับที่พัก', place_query: 'Shinjuku', type: 'hotel', note: '', rain_alt: null, lat: 35.6938, lon: 139.7034 },
   ] })) };
 const ALTS = [{ name: 'สวนสัตว์อุเอโนะ', note: 'แพนด้า · เดิน 5 นาที', place_query: 'Ueno Zoo', type: 'sight', lat: 35.7164, lon: 139.7713 }, { name: 'teamLab Planets', note: 'ในร่ม · ถ้าฝนตก', place_query: 'teamLab Planets Tokyo', type: 'sight', lat: 35.649, lon: 139.789 }, { name: 'KidZania', note: 'เด็กเล่นได้ทั้งบ่าย', place_query: 'KidZania Tokyo', type: 'sight', lat: 35.6456, lon: 139.7856 }];
+const nextYear = m => `${new Date().getUTCFullYear() + 1}-${m}`;
+const WHENS = [
+  { label: 'ต้นเมษายน ซากุระบาน', start: nextYear('04-03'), end: nextYear('04-08'), why: 'อากาศเย็นสบาย ซากุระบานพอดี เด็กเดินเที่ยวได้ทั้งวัน', tradeoff: 'คนเยอะ ที่พักแพงกว่าปกติ', tags: ['ซากุระ', 'เย็นสบาย'] },
+  { label: 'ปลายพฤศจิกายน ใบไม้แดง', start: nextYear('11-20'), end: nextYear('11-25'), why: 'ใบไม้เปลี่ยนสี ฝนน้อย', tradeoff: 'ไม่ตรงวันหยุดยาวไทย', tags: ['ใบไม้แดง'] },
+  { label: 'กลางพฤษภาคม คนน้อย', start: nextYear('05-15'), end: nextYear('05-20'), why: 'หลังวันหยุดยาวของญี่ปุ่น คนน้อยลง', tradeoff: 'ใกล้เปิดเทอม', tags: ['คนน้อย'] },
+];
+let failNext = false; // one failed answer, to check the retry button
 function fakeGemini(route) {
+  if (failNext) return route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"message":"high demand"}}' });
   const body = JSON.parse(route.request().postData() || '{}');
   const sys = body.systemInstruction?.parts?.[0]?.text || '';
   const lastUser = (body.contents || []).filter(c => c.role === 'user').pop()?.parts?.[0]?.text || '';
   let text;
-  if (sys.startsWith('Extract')) text = JSON.stringify({ start: '2027-04-03', end: '2027-04-10', countries: ['JP'], cities: [] });
+  if (sys.startsWith('Extract')) text = JSON.stringify(/ไม่รู้ไปเมื่อไร/.test(lastUser) && !/เลือก ต้นเมษายน/.test(lastUser)
+    ? { when: 'none', days: null, start: null, end: null, countries: ['JP'], cities: [], brief: { who: 'มีลูกเล็ก', where: 'ญี่ปุ่น' } }
+    : { when: 'exact', start: '2027-04-03', end: '2027-04-10', countries: ['JP'], cities: [], brief: { who: '4 คน มีลูกเล็ก', where: 'ญี่ปุ่น' } });
   else if (sys.includes('ปรับแผนทริป')) text = JSON.stringify(ALTS);
+  else if (/```when/.test(lastUser)) text = 'ญี่ปุ่นไปได้หลายช่วงครับ 3 ช่วงนี้เหมาะกับลูกเล็กที่สุด\n' + fence('when', WHENS) + fence('quick', ['อยากหนีร้อน', 'ขอช่วงคนน้อย']);
   else if (/จัดแผนรายวัน/.test(lastUser)) text = 'จัดแผน 4 วันให้แล้วครับ แตะปุ่มสลับข้างจุดไหนก็ได้เพื่อให้เสนอที่อื่นแทน\n' + fence('json', ITIN) + fence('quick', ['ขอวันพักผ่อนเพิ่ม', 'ย้ายดิสนีย์เป็นวันที่ 3']);
-  else if (/^.*เลือก /m.test(lastUser.split('---').pop().trim().split('\n')[0])) text = 'ขออีก 3 ข้อ แล้วจะจัดแผนรายวันให้ครับ\n' + fence('ask', ASK) + fence('quick', ['คุณแม่เดินไม่ไกล']);
+  else if (!/เลือก ต้นเมษายน/.test(lastUser) && /^.*เลือก /m.test(lastUser.split('---').pop().trim().split('\n')[0])) text = 'ขออีก 3 ข้อ แล้วจะจัดแผนรายวันให้ครับ\n' + fence('ask', ASK) + fence('quick', ['คุณแม่เดินไม่ไกล']);
   else text = 'ช่วง **3–10 เม.ย. 2570** ซากุระบาน ไม่ชนสงกรานต์ มี 3 แบบที่เหมาะกับลูกเล็กครับ\n' + fence('options', OPTIONS) + fence('quick', ['อยากให้เย็นกว่านี้', 'บินไม่เกิน 6 ชม.', 'ขอดูที่อื่น']);
   route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }) });
 }
@@ -174,6 +185,33 @@ async function seed(pg, trips) {
       await pg.getByText('สวนสัตว์อุเอโนะ', { exact: true }).click(); await pg.waitForTimeout(300);
       await pg.getByText('ใส่ลงทริป', { exact: true }).click(); await pg.waitForURL(/\/trip\//, { timeout: 5000 }); await pg.waitForTimeout(1800); await pg.screenshot({ path: `${shots}/${dev}__ai-4-saved.png` });
       if (!(await pg.getByText('สวนสัตว์อุเอโนะ').count()) && !(await pg.getByText('วัดเซ็นโซจิ').count())) throw new Error('แผนไม่ถูกใส่ลงทริป');
+      // the swapped stop is in the chat the AI reads next, and saving a changed plan updates the same trip
+      if (!(await pg.evaluate(() => localStorage.getItem('ideas:chat').includes('Ueno Zoo')))) throw new Error('ที่ที่สลับไม่อยู่ในแชต');
+      await pg.goto('http://localhost:8099/ideas'); await pg.waitForSelector('text=ร่างทริป'); await pg.waitForTimeout(500);
+      await pg.getByLabel('ให้ AI เสนอที่อื่นแทน สวนอุเอโนะ').click(); await pg.getByText('KidZania', { exact: true }).click(); await pg.waitForTimeout(300);
+      pg.once('dialog', d => d.accept());
+      await pg.getByText('ใส่ลงทริป', { exact: true }).click(); await pg.waitForURL(/\/trip\//, { timeout: 5000 }); await pg.waitForTimeout(500);
+      const saved = await pg.evaluate(() => JSON.parse(localStorage.getItem('trips')));
+      if (saved.length !== 1 || !JSON.stringify(saved).includes('KidZania')) throw new Error(`อัปเดตทริปเดิมไม่ได้ (มี ${saved.length} ทริป)`);
+      await pg.unroute(/generativelanguage\.googleapis\.com/);
+    });
+    await flow('AI แนะนำช่วงเวลา แถบสรุป และลองอีกครั้ง', async () => {
+      await pg.route(/generativelanguage\.googleapis\.com/, fakeGemini);
+      await seed(pg, []); await pg.evaluate(() => localStorage.setItem('gemini_api_key', 'test'));
+      const audited = async name => { const f = await pg.evaluate(audit); report.push({ dev, scr: name, found: f }); problems += f.filter(x => !['small-tap', 'tiny-text', 'truncated'].includes(x[0])).length; await pg.screenshot({ path: `${shots}/${dev}__${name}.png` }); };
+      failNext = true;
+      await pg.goto('http://localhost:8099/ideas?q=' + encodeURIComponent('อยากไปญี่ปุ่นกับลูกเล็ก ไม่รู้ไปเมื่อไรดี')); await pg.waitForSelector('text=ลองอีกครั้ง', { timeout: 40000 }); await audited('ai-0-retry');
+      failNext = false;
+      await pg.getByText('ลองอีกครั้ง', { exact: true }).click(); await pg.waitForSelector('text=เลือกช่วงนี้', { timeout: 40000 }); await pg.waitForTimeout(500);
+      await audited('ai-0-when');
+      await pg.getByLabel(/ยังไม่ได้บอกงบ/).click(); await pg.waitForTimeout(300); await audited('ai-0-brief');
+      await pg.getByLabel(/ยังไม่ได้บอกงบ/).click();
+      await pg.getByText('เลือกช่วงนี้', { exact: true }).click(); await pg.waitForSelector('text=เลือกแบบนี้', { timeout: 40000 }); await pg.waitForTimeout(500);
+      await audited('ai-0-then-where');
+      if (await pg.getByText('2027-04-03', { exact: false }).count()) throw new Error('วันที่แบบ ISO โผล่บนจอ');
+      let asked = false; pg.once('dialog', d => { asked = true; d.dismiss(); });
+      await pg.getByText('เริ่มใหม่', { exact: true }).click(); await pg.waitForTimeout(300);
+      if (!asked || !(await pg.getByText('เลือกแบบนี้').count())) throw new Error('เริ่มใหม่ไม่ถามก่อน');
       await pg.unroute(/generativelanguage\.googleapis\.com/);
     });
     await pg.close();
