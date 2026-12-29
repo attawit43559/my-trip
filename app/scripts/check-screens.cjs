@@ -84,7 +84,7 @@ const OPTIONS = [
   { title: 'ฮอกไกโด', base: 'ซัปโปโร', country: 'JP', lat: 43.06, lon: 141.35, weather: '0–9° · ยังมีหิมะ', why: 'หนาวที่สุด คุณแม่ชอบ', tradeoff: 'ซากุระยังไม่บาน', tags: ['หนาว', 'สวนสัตว์'] },
 ];
 const ASK = [
-  { id: 'stays', q: 'ที่พักกี่ที่', type: 'one', choices: [{ label: '1 ที่', hint: 'ไม่ต้องย้ายกระเป๋า' }, { label: '2 ที่', hint: 'โตเกียว 5 คืน + คาวากุจิโกะ 2 คืน' }, { label: '3 ที่', hint: 'ได้เห็นหลายที่ แต่ย้ายบ่อย' }], default: [1] },
+  { id: 'stays', q: 'ที่พักกี่ที่', type: 'one', choices: [{ label: '1 ที่', hint: 'ไม่ต้องย้ายกระเป๋า' }, { label: '2 ที่', hint: 'โตเกียว 5 คืน + คาวากุจิโกะ 2 คืน' }, { label: '3 ที่', hint: 'ได้เห็นหลายที่ แต่ย้ายบ่อย' }], default: 1 },
   { id: 'pace', q: 'จังหวะเที่ยว', type: 'one', choices: [{ label: 'สบายๆ', hint: '2–3 ที่ต่อวัน มีพักบ่าย' }, { label: 'กลางๆ' }, { label: 'เต็มวัน' }], default: [0] },
   { id: 'must', q: 'ต้องมีในทริป', type: 'many', choices: [{ label: 'ดิสนีย์' }, { label: 'ชมซากุระ' }, { label: 'ออนเซ็น' }, { label: 'พิพิธภัณฑ์รถไฟ' }], default: [0, 1] },
 ];

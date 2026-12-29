@@ -133,16 +133,18 @@ function block<T>(text: string, name: string): T | null {
 }
 export function parseOptions(text: string): Option[] {
   const j = block<Option[]>(text, 'options');
-  return Array.isArray(j) ? j.filter(o => o && o.title).slice(0, 3) : [];
+  return Array.isArray(j) ? j.filter(o => o && o.title).map(tagged).slice(0, 3) : [];
 }
+// Tags should be a list; now and then they come as one string.
+const tagged = <T extends { tags?: string[] }>(o: T): T => (o.tags && !Array.isArray(o.tags) ? { ...o, tags: [String(o.tags)] } : o);
 const isDay = (x: unknown): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x) && !isNaN(+new Date(x + 'T00:00:00Z'));
 export function parseWhen(text: string): When[] {
   const j = block<When[]>(text, 'when');
-  return Array.isArray(j) ? j.filter(w => w && w.label && isDay(w.start) && isDay(w.end) && w.start <= w.end && daysUntil(w.start) >= 0).slice(0, 3) : [];
+  return Array.isArray(j) ? j.filter(w => w && w.label && isDay(w.start) && isDay(w.end) && w.start <= w.end && daysUntil(w.start) >= 0).map(tagged).slice(0, 3) : [];
 }
 export function parseAsk(text: string): Ask[] {
   const j = block<Ask[]>(text, 'ask');
-  return Array.isArray(j) ? j.filter(a => a && a.q && Array.isArray(a.choices)).map(a => ({ ...a, choices: a.choices.filter(c => c && c.label) })).filter(a => a.choices.length).slice(0, 5) : [];
+  return Array.isArray(j) ? j.filter(a => a && a.q && Array.isArray(a.choices)).map(a => ({ ...a, default: [a.default ?? []].flat().filter(n => typeof n === 'number'), choices: a.choices.filter(c => c && c.label) })).filter(a => a.choices.length).slice(0, 5) : [];
 }
 export function parseTune(text: string): Tune[] {
   const j = block<Tune[]>(text, 'tune');
@@ -178,11 +180,14 @@ const cleanDays = (days: unknown): Itinerary['days'] => (Array.isArray(days) ? d
 function cleanPlan(j: Itinerary | null): Itinerary | null {
   const days = cleanDays(j?.days);
   if (!j || !days.length) return null;
-  return { ...j, title: j.title ?? '', start: j.start ?? days[0].date, end: j.end ?? days[days.length - 1].date, stays: (Array.isArray(j.stays) ? j.stays : []).map(x => ({ ...x, nights: x.nights ?? [] })), days };
+  return { ...j, title: j.title ?? '', start: j.start ?? days[0].date, end: j.end ?? days[days.length - 1].date, stays: (Array.isArray(j.stays) ? j.stays : []).filter(x => x && typeof x === 'object').map(x => ({ ...x, nights: x.nights ?? [] })), days };
 }
 function mergeDays(plan: Itinerary, changed: Itinerary['days']): Itinerary | null {
   const by = new Map(changed.filter(d => d.items.length).map(d => [d.date, d]));
-  return plan.days.some(d => by.has(d.date)) ? { ...plan, days: plan.days.map(d => by.get(d.date) ?? d) } : null;
+  const days = [...plan.days.map(d => by.get(d.date) ?? d), ...[...by.values()].filter(d => !plan.days.some(x => x.date === d.date))].sort((a, b) => (a.date < b.date ? -1 : 1));
+  // A day may be added at either end; a date that leaves a gap means the answer is about something else.
+  if (!by.size || days.some((d, i) => i > 0 && daysUntil(d.date, days[i - 1].date) !== 1)) return null;
+  return { ...plan, start: days[0].date, end: days[days.length - 1].date, days };
 }
 /** The day plan being tuned; none once the chat has gone back to choosing a time, a place or a style. */
 function latestPlan(history: ChatMsg[]): Itinerary | null {
@@ -202,7 +207,7 @@ export function changedDays(a: Itinerary | null, b: Itinerary | null): string[] 
 }
 
 // An answer that announces cards or a plan must contain ones the app can read.
-const readable = (t: string) => !/```(json|days|options|when|ask)/.test(t) || !!parseItinerary(t) || cleanDays(block(t, 'days')).length > 0 || parseOptions(t).length > 0 || parseWhen(t).length > 0 || parseAsk(t).length > 0;
+const readable = (t: string, plan: Itinerary | null) => !/```(json|days|options|when|ask)/.test(t) || !!parseItinerary(t) || !!(plan && mergeDays(plan, cleanDays(block(t, 'days')))) || parseOptions(t).length > 0 || parseWhen(t).length > 0 || parseAsk(t).length > 0;
 
 /** What can already be shown from an answer that is still being written: whole cards, whole stops. */
 export type Live = { text: string; options: Option[]; whens: When[]; plan: Itinerary | null; writing: string | null };
@@ -227,8 +232,8 @@ export function readLive(text: string, plan: Itinerary | null): Live {
   const blocks = [...text.matchAll(/```([a-z]+)/g)].map(m => m[1]);
   return {
     text: stripBlocks(text),
-    options: list<Option>('options').filter(o => o && o.title).slice(0, 3),
-    whens: list<When>('when').filter(w => w && w.label && isDay(w.start) && isDay(w.end)).slice(0, 3),
+    options: list<Option>('options').filter(o => o && o.title).map(tagged).slice(0, 3),
+    whens: list<When>('when').filter(w => w && w.label && isDay(w.start) && isDay(w.end)).map(tagged).slice(0, 3),
     plan: changed.length && plan ? mergeDays(plan, changed) : cleanPlan(openJson<Itinerary>(text, 'json', false)),
     writing: blocks[blocks.length - 1] ?? null,
   };
@@ -249,6 +254,8 @@ type Opts = { tap?: Tap; onStage?: (s: Stage) => void; onBrief?: (b: Brief) => v
 
 // The latest trip details for the chat being worked on (a chat is known by when it started).
 let known: { chat: number; intent: Intent } | null = null;
+/** After an undo: read the trip details from the chat again. */
+export const forgetTrip = () => { known = null; };
 const km = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180)) * 111;
 
 function intentFromTap(chat: number, tap?: Tap): Intent | null {
@@ -291,6 +298,7 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
     }
   } catch { /* answer without facts rather than fail */ }
   stage(plan ? 'กำลังปรับแผนให้' : 'กำลังคิดคำตอบ');
+  const tooSoon = !plan && (!!whenSheet || !!stepGuard(history, !!intent?.narrow)); // no day plan before time, place and style are chosen
   if (!whenSheet) {
     const orders = plan ? [TUNE_STEP] : [stepGuard(history, !!intent?.narrow), intent && missingStep(intent.brief, profile)].filter(Boolean);
     if (orders.length) facts = [facts, ...orders].filter(Boolean).join('\n\n');
@@ -306,6 +314,7 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
     if (Date.now() - shown < 150) return;
     shown = Date.now();
     const live = readLive(soFar, plan);
+    if (tooSoon) live.plan = null;
     live.whens = live.whens.map(noted);
     onLive?.(live);
     if (live.writing === 'json' && live.plan) stage(`กำลังจัดวันที่ ${live.plan.days.length}${total >= live.plan.days.length ? ` จาก ${total}` : ''}`);
@@ -318,9 +327,11 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
   let res = { text: '', model: '' };
   for (let i = 0; ; i++) {
     res = await stream(apiKey, ANSWER_SYSTEM(profile), turns, show, { search: !!profile.webSearch });
-    if (readable(res.text)) break;
+    // Before there is a plan every answer comes with something to tap; one without has usually broken off.
+    const ok = readable(res.text, plan) && !(tooSoon && !i && parseItinerary(res.text));
+    if (ok && (plan || i || res.text.includes('```'))) break;
     if (i) throw new AiError('unreadable answer');
-    stage('คำตอบไม่ครบ กำลังลองใหม่ให้');
+    stage('กำลังเรียบเรียงใหม่อีกรอบ');
   }
   let { text } = res;
   const whens = parseWhen(text).map(noted);

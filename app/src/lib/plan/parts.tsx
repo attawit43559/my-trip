@@ -199,9 +199,10 @@ export function TuneList({ tunes, on, onToggle }: { tunes: Tune[]; on: string[];
 const DAY_TUNES = [['เบาลง', 'ลดจำนวนที่เที่ยว เผื่อเวลาพัก'], ['เน้นของกิน', 'เพิ่มร้านหรือย่านของกินเด่น'], ['เผื่อฝนตก', 'เปลี่ยนเป็นที่ในร่มเป็นหลัก'], ['เปลี่ยนทั้งวัน', 'จัดใหม่ทั้งวัน ไม่ซ้ำที่เดิม']];
 
 // ---------- Step 3: draft plan with day map and swaps ----------
-export function Draft({ plan, onSwapAsk, onSwapPick, onDayTune, changed, disabled }: {
+export function Draft({ plan, onSwapAsk, onSwapPick, onDayTune, changed, answerId, disabled }: {
   plan: Itinerary; disabled?: boolean;
   changed: string[]; // dates the last answer changed: marked, and the first one opened
+  answerId: number; // which answer this plan came from
   onDayTune: (text: string) => void;
   onSwapAsk: (day: number, idx: number) => Promise<Alt[]>;
   onSwapPick: (day: number, idx: number, alt: Alt) => void;
@@ -211,19 +212,21 @@ export function Draft({ plan, onSwapAsk, onSwapPick, onDayTune, changed, disable
   const day = Math.min(picked, plan.days.length - 1); // a plan being written starts with fewer days
   const [focus, setFocus] = useState<number | null>(null);
   const [swap, setSwap] = useState<{ idx: number; alts?: Alt[]; err?: string } | null>(null);
-  useEffect(() => { setFocus(null); setSwap(null); }, [day]);
+  const asked = useRef(0); // suggestions that arrive after moving on are dropped
+  useEffect(() => { asked.current++; setFocus(null); setSwap(null); }, [day]);
   const firstChanged = changed.length ? plan.days.findIndex(x => x.date === changed[0]) : -1;
-  useEffect(() => { if (firstChanged >= 0) setDay(firstChanged); }, [changed.join(), firstChanged]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (firstChanged >= 0) setDay(firstChanged); }, [answerId]); // eslint-disable-line react-hooks/exhaustive-deps
   const d = plan.days[day];
   if (!d) return null;
   const pts = located(d.items);
   const pinOf = (idx: number) => pts.findIndex(p => p.name === d.items[idx]?.name && p.time === d.items[idx]?.time);
 
   async function ask(idx: number) {
+    const n = ++asked.current;
     if (swap?.idx === idx) { setSwap(null); return; }
     setFocus(idx); setSwap({ idx });
-    try { setSwap({ idx, alts: await onSwapAsk(day, idx) }); }
-    catch (e) { setSwap({ idx, err: (e as Error).message }); }
+    try { const alts = await onSwapAsk(day, idx); if (n === asked.current) setSwap({ idx, alts }); }
+    catch (e) { if (n === asked.current) setSwap({ idx, err: (e as Error).message }); }
   }
 
   return (
@@ -234,7 +237,7 @@ export function Draft({ plan, onSwapAsk, onSwapPick, onDayTune, changed, disable
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 20 }} style={{ marginHorizontal: -20 }}>
         {plan.days.map((x, i) => (
           <Pressable key={x.date} style={[s.dayChip, i === day && s.dayOn]} onPress={() => setDay(i)} accessibilityState={{ selected: i === day }}>
-            {changed.includes(x.date) && <View style={s.changedDot} accessibilityLabel="เพิ่งปรับ" />}
+            {changed.length < plan.days.length && changed.includes(x.date) && <View style={s.changedDot} accessibilityLabel="เพิ่งปรับ" />}
             <Text style={[s.dayT, i === day && { color: '#fff', fontFamily: F.bold }]}>วัน {i + 1}</Text>
           </Pressable>
         ))}
@@ -331,11 +334,11 @@ const s = StyleSheet.create({
   progress: { gap: 8, padding: 14, borderRadius: 20, backgroundColor: C.soft },
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   progressT: { flex: 1, fontFamily: F.body, fontSize: 14, lineHeight: 21, color: C.ink },
-  choice: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, borderWidth: 1, borderColor: C.line, backgroundColor: C.bg },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: C.bg },
   choiceT: { fontFamily: F.bold, fontSize: 15, lineHeight: 22, color: C.ink },
   box: { width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
   boxOn: { backgroundColor: C.ink, borderColor: C.ink },
-  answered: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, backgroundColor: C.soft },
+  answered: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: C.soft },
   askT: { fontFamily: F.bold, fontSize: 18, lineHeight: 26, color: C.ink },
   skip: { minHeight: 44, alignSelf: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   changedDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.accent },
@@ -363,7 +366,7 @@ const s = StyleSheet.create({
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#D5D5DA' },
   dotOn: { width: 18, backgroundColor: C.ink },
   chips: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line, paddingHorizontal: 14 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, borderRadius: 22, backgroundColor: C.soft, paddingHorizontal: 14 },
   chipT: { fontFamily: F.body, fontSize: 14, color: C.ink },
   primary: { minHeight: 52, borderRadius: 26, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
   primaryT: { fontFamily: F.bold, fontSize: 16, color: '#fff' },

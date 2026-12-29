@@ -9,7 +9,7 @@ import { Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView,
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getApiKey, loadJSON } from '../lib/storage';
-import { Alt, changedDays, Live, Option, parseAsk, parseItinerary, parseOptions, parseQuick, parseTune, parseWhen, pickTime, planTurn, Stage, stripBlocks, suggestSwap, Tap, When, withPlan } from '../lib/planner';
+import { Alt, changedDays, forgetTrip, Live, Option, parseAsk, parseItinerary, parseOptions, parseQuick, parseTune, parseWhen, pickTime, planTurn, Stage, stripBlocks, suggestSwap, Tap, When, withPlan } from '../lib/planner';
 import { ChatMsg, emptyBrief, emptyProfile, Itinerary, K, usePersisted } from '../lib/state';
 import { createFromItinerary, updateFromItinerary, useTrips } from '../lib/trips';
 import { AiError } from '../lib/ai';
@@ -74,6 +74,7 @@ export default function PlanWithAI() {
 
   useFocusEffect(useCallback(() => { getApiKey().then(k => setHasKey(!!k)); }, []));
   // Keep the start of the newest answer near the top, from the first word to the finished cards.
+  const briefWas = useRef<{ at: number; brief: Brief } | null>(null); // trip bar before the last question, for undo
   const replyY = useRef(0);
   const busy = !!stage;
   useEffect(() => {
@@ -111,6 +112,8 @@ export default function PlanWithAI() {
     const next: ChatMsg[] = [...base, { role: 'user', text: t, at: Date.now() }];
     setChat(next); setInput(''); setError(null); setStage({ done: [], now: 'กำลังอ่านโจทย์' }); setLive(null);
     Keyboard.dismiss();
+    setAnswers({ at: -1, list: [] }); setTunePick({ at: -1, on: [] });
+    briefWas.current = { at: next.length, brief };
     await startRun(async run => {
       try {
         const res = await planTurn(key, profile, next, {
@@ -123,7 +126,7 @@ export default function PlanWithAI() {
         setChat([...next, { role: 'assistant', text: res.text, at: Date.now() }]);
         if (res.itinerary) setPlan(res.itinerary);
         else if (parseOptions(res.text).length || parseWhen(res.text).length) { setPlan(null); setChoice(null); }
-        else if (parseAsk(res.text).length) setPlan(null); // questions again (new destination): the old day plan no longer applies
+        else if (parseAsk(res.text).length && plan) { setPlan(null); setChoice(null); } // questions again (new destination): the old day plan no longer applies
       } catch (e) {
         if (isCurrent(run)) setError(errorText(e));
       } finally { if (isCurrent(run)) { setStage(null); setLive(null); } }
@@ -132,7 +135,7 @@ export default function PlanWithAI() {
 
   const choose = (o: Option) => { setChoice(o); send(`เลือก ${o.title} (พักที่ ${o.base})`, { tap: { option: o } }); };
   const chooseWhen = (w: When) => send(pickTime(w), { tap: { when: w } });
-  const reset = () => askDiscard(() => { cancelRun(); setStage(null); setLive(null); setChat([]); setPlan(null); setChoice(null); setSavedAs(null); setBrief(emptyBrief); setError(null); });
+  const reset = () => askDiscard(() => { cancelRun(); setStage(null); setLive(null); setChat([]); setPlan(null); setChoice(null); setSavedAs(null); setBrief(emptyBrief); setError(null); setAnswers({ at: -1, list: [] }); setTunePick({ at: -1, on: [] }); });
   const lastMsg = chat[chat.length - 1];
   const unanswered = !stage && lastMsg?.role === 'user' ? lastMsg.text : null;
   const retry = () => { if (unanswered) send(unanswered, { base: chat.slice(0, -1) }); };
@@ -203,6 +206,14 @@ export default function PlanWithAI() {
     const known = { ...(of('who') && { who: of('who') }), ...(of('budget') && { budget: of('budget') }) };
     send([...asks.map((a, i) => `${a.q}: ${given[i] ?? SKIP}`), ...(extra ? [`เพิ่มเติม: ${extra}`] : []), 'จัดแผนรายวันให้หน่อย'].join('\n'), { tap: { brief: known } });
   };
+  // The trip bar while questions are open: answer the matching question, or take the answers so far along.
+  const sendSlot = (t: string) => {
+    const [, slot, v] = t.match(/^(ผู้เดินทาง|งบ): ([\s\S]+)$/) ?? [];
+    const i = asking && slot ? asks.findIndex(a => a.id === (slot === 'งบ' ? 'budget' : 'who')) : -1;
+    if (i >= 0) { setBrief({ ...brief, [slot === 'งบ' ? 'budget' : 'who']: v }); answer(i, v); return; }
+    const sofar = asking ? asks.flatMap((a, k) => (given[k] ? [`${a.q}: ${given[k]}`] : [])) : [];
+    send([...sofar, t].join('\n'));
+  };
   // Typing while a question is open answers that question.
   const openAsk = asking ? given.findIndex(x => x == null) : -1;
   const sendInput = () => {
@@ -215,7 +226,11 @@ export default function PlanWithAI() {
   // What the last answer changed in the plan, and the way back.
   const before = plan && !busy && last === lastMsg && chat[lastIdx - 2]?.role === 'assistant' && parseItinerary(last?.text ?? '') ? parseItinerary(chat[lastIdx - 2].text) : null;
   const changed = before ? changedDays(before, plan) : NONE;
-  const undo = () => { if (before) { setChat(chat.slice(0, -2)); setPlan(before); } };
+  const undo = () => {
+    if (!before) return;
+    if (briefWas.current?.at === chat.length - 1) setBrief(briefWas.current.brief);
+    forgetTrip(); setChat(chat.slice(0, -2)); setPlan(before);
+  };
   const tuneOn = plan && tunePick.at === lastIdx ? tunePick.on : NONE;
   const tunes = plan && last ? parseTune(last.text) : [];
   const shownPlan = busy ? live?.plan ?? (live?.options.length || live?.whens.length ? null : plan) : plan;
@@ -230,7 +245,7 @@ export default function PlanWithAI() {
       {/* Header stays put with a solid background, so chat never scrolls under the status bar. */}
       <View style={[s.head, { paddingTop: inset.top + 6 }]}>
         <StepHeader title={title} step={step} onBack={back} onReset={chat.length ? reset : undefined} />
-        {(!typing || slotOpen) && <BriefBar brief={{ ...brief, who: brief.who ?? (profile.travelers || null) }} onSend={t => send(t)} onOpenChange={setSlotOpen} disabled={busy} />}
+        {(!typing || slotOpen) && <BriefBar brief={{ ...brief, who: brief.who ?? (profile.travelers || null) }} onSend={sendSlot} onOpenChange={setSlotOpen} disabled={busy} />}
       </View>
       {/* The chat and the dock share what is left above the keyboard, so the text box is always in view. */}
       <View style={{ flex: 1 }}>
@@ -275,7 +290,7 @@ export default function PlanWithAI() {
               <Pressable style={s.undo} onPress={undo} accessibilityRole="button"><Text style={s.undoT}>กลับไปแผนเดิม</Text></Pressable>
             </View>
           )}
-          {shownPlan && <Draft plan={shownPlan} changed={changed} disabled={busy} onSwapAsk={swapAsk} onSwapPick={swapPick} onDayTune={t => send(t, { tap: {} })} />}
+          {shownPlan && <Draft plan={shownPlan} changed={changed} answerId={lastIdx} disabled={busy} onSwapAsk={swapAsk} onSwapPick={swapPick} onDayTune={t => send(t, { tap: {} })} />}
           {plan && !busy && <TuneList tunes={tunes.length ? tunes : DEFAULT_TUNE} on={tuneOn} onToggle={l => setTunePick({ at: lastIdx, on: tuneOn.includes(l) ? tuneOn.filter(x => x !== l) : [...tuneOn, l] })} />}
 
           {unanswered && chatReady && (
@@ -301,7 +316,7 @@ export default function PlanWithAI() {
 }
 
 const s = StyleSheet.create({
-  changed: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 4, paddingVertical: 4, borderRadius: 18, backgroundColor: C.soft },
+  changed: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 4, paddingVertical: 4, borderRadius: 20, backgroundColor: C.soft },
   undo: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 10 },
   undoT: { fontFamily: F.bold, fontSize: 14, color: C.ink, textDecorationLine: 'underline' },
   head: { paddingHorizontal: 20, paddingBottom: 12, gap: 12, backgroundColor: C.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line, zIndex: 2 },

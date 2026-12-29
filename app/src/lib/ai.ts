@@ -64,6 +64,13 @@ export async function generate(apiKey: string, system: string, turns: Turn[], op
   throw lastErr ?? new AiError('AI unavailable');
 }
 
+// Every iPhone build should have TextDecoder; the fallback keeps answers readable if one does not.
+const utf8 = (b: Uint8Array): string => {
+  if (typeof TextDecoder !== 'undefined') return new TextDecoder().decode(b);
+  let s = ''; for (const x of b) s += '%' + x.toString(16).padStart(2, '0');
+  return decodeURIComponent(s);
+};
+
 /** Like generate(), but hands over the text as it is being written. onText gets everything so far; if a model
  *  breaks off and the next one takes over, it starts again from the beginning. */
 export async function stream(apiKey: string, system: string, turns: Turn[], onText: (soFar: string) => void, opts: { search?: boolean } = {}) {
@@ -105,7 +112,6 @@ export async function stream(apiKey: string, system: string, turns: Turn[], onTe
         if (t) { text += t; onText(text); }
       };
       const reader = r.body!.getReader();
-      const dec = new TextDecoder();
       // Decode whole lines only, so a Thai letter split over two chunks is never broken.
       let rest = new Uint8Array(0);
       for (;;) {
@@ -116,11 +122,11 @@ export async function stream(apiKey: string, system: string, turns: Turn[], onTe
         const nl = buf.lastIndexOf(10);
         if (nl < 0) { rest = buf; continue; }
         rest = buf.slice(nl + 1);
-        for (const l of dec.decode(buf.slice(0, nl)).split(/\r?\n/)) line(l);
+        for (const l of utf8(buf.slice(0, nl)).split(/\r?\n/)) line(l);
       }
-      if (rest.length) line(dec.decode(rest));
-      // No finish reason means the connection was cut half way: do not pass half a plan off as an answer.
-      if (!text || !finish) throw new AiError('answer was cut off');
+      if (rest.length) line(utf8(rest));
+      // Anything but a normal stop (cut connection, safety or recitation stop) leaves half an answer: try the next model.
+      if (!text || finish !== 'STOP') throw new AiError('answer was cut off');
       preferred = model;
       return { text, model };
     } catch (e) {
