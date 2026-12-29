@@ -86,7 +86,6 @@ export function Destinations({ options, onChoose, disabled }: { options: Option[
 // ---------- Step 1, when no time was given: good times to go ----------
 export function Whens({ whens, onChoose, disabled }: { whens: When[]; onChoose: (w: When) => void; disabled?: boolean }) {
   const [on, setOn] = useState(0);
-  const pick = whens[Math.min(on, whens.length - 1)];
   return (
     <View style={{ gap: 10 }}>
       {whens.map((w, i) => (
@@ -100,11 +99,13 @@ export function Whens({ whens, onChoose, disabled }: { whens: When[]; onChoose: 
           {!!w.why && <Text style={s.why}>{w.why}</Text>}
           {!!w.tradeoff && <Text style={s.small}>ข้อควรรู้: {w.tradeoff}</Text>}
           {!!w.tags?.length && <View style={s.tags}>{w.tags.slice(0, 3).map(t => <Text key={t} style={s.tag}>{t}</Text>)}</View>}
+          {i === on && (
+            <Pressable style={[s.pick, s.pickOn, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => onChoose(w)} accessibilityRole="button">
+              <Text style={[s.pickT, { color: C.bg }]}>เลือกช่วงนี้</Text>
+            </Pressable>
+          )}
         </Pressable>
       ))}
-      <Pressable style={[s.primary, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => onChoose(pick)} accessibilityRole="button">
-        <Text style={s.primaryT}>เลือกช่วงนี้</Text>
-      </Pressable>
     </View>
   );
 }
