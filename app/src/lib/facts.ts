@@ -92,7 +92,7 @@ const forPrompt = (l: ServerPlace[]) => [...l.slice(0, 30), ...l.slice(30).filte
 export type FactSheet = { text: string; found: string };
 const recent = new Map<string, FactSheet>(); // the same trip is asked about many times in a chat
 export async function buildFactSheet(intent: Intent): Promise<FactSheet | null> {
-  const key = JSON.stringify([intent.start, intent.end, intent.countries, intent.cities.map(c => c.name)]);
+  const key = JSON.stringify([intent.when, intent.start, intent.end, intent.countries, intent.cities.map(c => c.name)]);
   const hit = recent.get(key);
   if (hit) return hit;
   const made = await makeFactSheet(intent);
@@ -129,6 +129,12 @@ async function makeFactSheet(intent: Intent): Promise<(FactSheet & { whole: bool
   for (const cc of ccs) if (!hol[cc]) lines.push(`- (no holiday data for ${cc}; say it must be checked)`);
   for (const cc of partial) lines.push(`- (holiday data for ${cc} covers only part of this window; say the rest must be checked)`);
   for (const cc of ccs) for (const n of srv?.holidays[cc]?.notes ?? []) lines.push(`- (${cc}: ${n})`);
+
+  // Only a month was given: the exact days are still open, so show which long weekends are around.
+  if (intent.when === 'month') {
+    const near = longWeekends(12, shift(start, -31)).filter(w => w.start <= shift(end, 31));
+    lines.push('', '## Thai long weekends around this window (only these; call no other dates a long weekend)', ...(near.length ? near.map(w => `- ${w.start} to ${w.end} (${w.days} days) ${w.name}`) : ['- none']));
+  }
 
   const sak = intent.countries.includes('JP') ? await sakura().catch(() => ({} as Awaited<ReturnType<typeof sakura>>)) : {};
   const cities = intent.cities.slice(0, 8);

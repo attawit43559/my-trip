@@ -2,6 +2,7 @@
 import { AiError, generate, LITE, MODELS, stream, Turn } from './ai';
 import { buildFactSheet, buildWhenSheet, WhenSheet } from './facts';
 import { daysUntil, thaiRange, todayISO } from './dates';
+import { longWeekends } from './windows';
 import { Brief, ChatMsg, Intent, Itinerary, ItineraryItem, Profile, Stay } from './types';
 
 const today = todayISO;
@@ -63,11 +64,12 @@ const WHEN_STEP = (w: WhenSheet, days: number | null) => `คำสั่งจ�
 - quick ให้เป็นคำขอปรับ เช่น ["อยากหนีร้อน","ขอช่วงคนน้อย"] ไม่ใช่คำว่าเลือก`;
 
 // Used when the trip details could not be read (AI busy): the time must still not be skipped.
-const ASK_TIME = `ถ้าผู้ใช้ยังไม่ได้บอกวัน เดือน หรือฤดูที่จะไป ให้ถามเรื่องนี้ก่อนอย่างอื่น โดยเสนอ 3 ช่วงใน 12 เดือนข้างหน้าในบล็อก \`\`\`when เป็น JSON array: [{"label":str,"start":"YYYY-MM-DD","end":"YYYY-MM-DD","why":str,"tradeoff":str,"tags":[str]}] และยังไม่ต้องใส่บล็อก options, ask หรือ json`;
+const ASK_TIME = `ถ้าผู้ใช้ยังไม่ได้บอกวัน เดือน หรือฤดูที่จะไป ให้ถามเรื่องนี้ก่อนอย่างอื่นแทนขั้น 1 และ 2 โดยเสนอ 3 ช่วงใน 12 เดือนข้างหน้าในบล็อก \`\`\`when เป็น JSON array: [{"label":str,"start":"YYYY-MM-DD","end":"YYYY-MM-DD","why":str,"tradeoff":str,"tags":[str]}] และยังไม่ต้องใส่บล็อก options, ask หรือ json`;
 
 // The style step is where the AI asks for what is still missing, so nothing is asked twice.
-function missingStep(b: Brief, profile: Profile, when?: Intent['when']): string | null {
-  const miss = [when === 'month' && 'จะไปวันไหนของช่วงที่บอก ตัวเลือกเป็นช่วงวันจริง 3 ช่วงในช่วงนั้น เขียนวันเดือนปีครบ และบอกว่าตรงวันหยุดยาวหรือคนน้อย (id "dates")',!b.who && !profile.travelers && 'ไปกันกี่คน มีเด็กหรือผู้สูงอายุไหม (id "who")', !b.budget && 'งบต่อคนประมาณไหน รวมตั๋วเครื่องบิน ตัวเลือกเป็นช่วงเงินบาทที่เป็นไปได้จริง (id "budget")'].filter(Boolean);
+function missingStep(b: Brief, profile: Profile, when?: Intent['when'], start?: string | null): string | null {
+  const long = when === 'month' && start ? longWeekends(12).filter(w => w.start.slice(0, 7) === start.slice(0, 7)).map(w => `${w.start} ถึง ${w.end} ${w.name}`).join(', ') : '';
+  const miss = [when === 'month' && `จะไปวันไหนของช่วงที่บอก ต้องมี 3 ตัวเลือกพอดี เป็นช่วงวันจริงในช่วงนั้น เขียนวันเดือนปีครบ: ${long ? `ช่วงวันหยุดยาว (${long})` : 'ต้นเดือน'} เสาร์อาทิตย์ธรรมดา และกลางสัปดาห์ที่คนน้อย${long ? '' : ' และห้ามบอกว่าเป็นวันหยุดยาว'} (id "dates")`,!b.who && !profile.travelers && 'ไปกันกี่คน มีเด็กหรือผู้สูงอายุไหม (id "who")', !b.budget && 'งบต่อคนประมาณไหน รวมตั๋วเครื่องบิน ตัวเลือกเป็นช่วงเงินบาทที่เป็นไปได้จริง (id "budget")'].filter(Boolean);
   return miss.length ? `ข้อมูลที่ยังขาด: ${miss.join(' / ')} · ถ้าคำตอบนี้มีบล็อก ask ให้ถามข้อที่ขาดเป็นข้อแรก ๆ (type one รวมทั้งหมดไม่เกิน 5 ข้อ) ถ้าเคยถามแล้วไม่ต้องถามซ้ำ` : null;
 }
 
@@ -195,8 +197,21 @@ export const stayOn = (plan: Itinerary, date: string) => plan.stays.find(s => s.
 /** The plan with another place to sleep: for all nights of the stay it replaces, or all nights still without one. */
 export function withStay(plan: Itinerary, date: string, next: Stay): Itinerary {
   const old = stayOn(plan, date);
-  if (old) return { ...plan, stays: plan.stays.map(s => (s === old ? { ...next, nights: old.nights } : s)) };
-  return { ...plan, stays: [...plan.stays, { ...next, nights: nightsOf(plan).filter(d => !stayOn(plan, d)) }] };
+  if (!old) return { ...plan, stays: [...plan.stays, { ...next, nights: nightsOf(plan).filter(d => !stayOn(plan, d)) }] };
+  // Check-in and check-out stops follow along, so the day list and the map do not keep the old hotel.
+  const rename = (it: ItineraryItem, night: boolean): ItineraryItem => {
+    const had = it.name.includes(old.name), out = /เช็[กค]เอา/.test(it.name), checkIn = /เช็[กค]อิน/.test(it.name);
+    if (it.type !== 'hotel' || !(night || had || out)) return it;
+    const name = had ? it.name.replace(old.name, next.name) : checkIn ? `เช็กอิน ${next.name}` : out ? (night ? it.name : `เช็กเอาต์ ${next.name}`) : /ที่พัก|โรงแรม/.test(it.name) ? it.name : next.name;
+    return out && night && !had ? it : { ...it, name, place_query: `${next.name} ${next.area}`.trim(), lat: null, lon: null };
+  };
+  const nights = old.nights;
+  const last = plan.days.findIndex(d => d.date === nights[nights.length - 1]);
+  return {
+    ...plan,
+    stays: plan.stays.map(s => (s === old ? { ...next, nights } : s)),
+    days: plan.days.map((d, i) => (nights.includes(d.date) || i === last + 1 ? { ...d, items: d.items.map(it => rename(it, nights.includes(d.date))) } : d)),
+  };
 }
 export const pricesLink = (s: Stay) => `https://www.google.com/travel/search?q=${encodeURIComponent([s.name, s.area].filter(Boolean).join(' '))}`;
 
@@ -207,18 +222,27 @@ export function parseItinerary(text: string): Itinerary | null {
 // The screens rely on these lists being there; the model sometimes leaves one out.
 const cleanDays = (days: unknown): Itinerary['days'] => (Array.isArray(days) ? days : [])
   .filter(d => d && isDay(d.date)).map(d => ({ ...d, theme: d.theme ?? '', items: (Array.isArray(d.items) ? d.items : []).filter((x: ItineraryItem) => x && x.name) }));
-function cleanPlan(j: Itinerary | null): Itinerary | null {
+export function cleanPlan(j: Itinerary | null): Itinerary | null {
   const days = cleanDays(j?.days);
   if (!j || !days.length) return null;
   return { ...j, title: j.title ?? '', start: j.start ?? days[0].date, end: j.end ?? days[days.length - 1].date, stays: cleanStays(j.stays, days.slice(0, -1).map(d => d.date)), days };
 }
 // The model may leave the nights out or write a number; every stay needs its dates to show up on the right days.
 function cleanStays(stays: unknown, nights: string[]): Stay[] {
-  const out = (Array.isArray(stays) ? stays : []).filter((x): x is Stay => !!x && typeof x === 'object' && (!!x.name || !!x.area))
-    .map(x => ({ ...x, name: String(x.name || x.area), area: String(x.area ?? ''), note: x.note ? String(x.note) : undefined, price: x.price ? String(x.price) : undefined, nights: (Array.isArray(x.nights) ? x.nights : []).filter(isDay) }));
-  const left = nights.filter(n => !out.some(s => s.nights.includes(n)));
-  const open = out.filter(s => !s.nights.length);
-  return open.length === 1 ? out.map(s => (s === open[0] ? { ...s, nights: left } : s)) : out;
+  const list = (Array.isArray(stays) ? stays : []).filter(x => !!x && typeof x === 'object' && (!!x.name || !!x.area));
+  const taken = new Set<string>();
+  const out = list.map(x => {
+    const own: string[] = (Array.isArray(x.nights) ? x.nights : []).filter((n: string) => nights.includes(n) && !taken.has(n));
+    own.forEach(n => taken.add(n));
+    return { name: String(x.name || x.area), area: String(x.area ?? ''), note: x.note ? String(x.note) : undefined, price: x.price ? String(x.price) : undefined, nights: own, count: typeof x.nights === 'number' ? x.nights : 0 };
+  });
+  if (out.length === 1) return out.map(({ count: _, ...s }) => ({ ...s, nights }));
+  return out.map(({ count, ...s }) => {
+    if (s.nights.length) return s;
+    const free = nights.filter(n => !taken.has(n)).slice(0, count || 1);
+    free.forEach(n => taken.add(n));
+    return { ...s, nights: free };
+  }).filter(s => s.nights.length);
 }
 function mergeDays(plan: Itinerary, changed: Itinerary['days']): Itinerary | null {
   const by = new Map(changed.filter(d => d.items.length).map(d => [d.date, d]));
@@ -240,8 +264,8 @@ function latestPlan(history: ChatMsg[]): Itinerary | null {
 /** Dates whose stops differ between two versions of a plan. */
 export function changedDays(a: Itinerary | null, b: Itinerary | null): string[] {
   if (!a || !b) return [];
-  const sig = (d?: Itinerary['days'][number]) => JSON.stringify(d?.items.map(x => [x.time, x.name]));
-  return b.days.filter(d => sig(d) !== sig(a.days.find(x => x.date === d.date))).map(d => d.date);
+  const sig = (p: Itinerary, date: string) => JSON.stringify([p.days.find(x => x.date === date)?.items.map(x => [x.time, x.name]), stayOn(p, date)?.name]);
+  return b.days.filter(d => sig(b, d.date) !== sig(a, d.date)).map(d => d.date);
 }
 
 // An answer that announces cards or a plan must contain ones the app can read.
@@ -338,7 +362,7 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
   stage(plan ? 'กำลังปรับแผนให้' : 'กำลังคิดคำตอบ');
   const tooSoon = !plan && (!!whenSheet || !!stepGuard(history, !!intent?.narrow)); // no day plan before time, place and style are chosen
   if (!whenSheet) {
-    const orders = plan ? [TUNE_STEP] : [stepGuard(history, !!intent?.narrow), !intent && ASK_TIME, intent && missingStep(intent.brief, profile, intent.when)].filter(Boolean);
+    const orders = plan ? [TUNE_STEP] : [stepGuard(history, !!intent?.narrow), !intent && !history.slice(0, -1).some(m => m.role === 'assistant') && ASK_TIME, intent && missingStep(intent.brief, profile, intent.when, intent.start)].filter(Boolean);
     if (orders.length) facts = [facts, ...orders].filter(Boolean).join('\n\n');
   }
   const turns = toTurns(history);

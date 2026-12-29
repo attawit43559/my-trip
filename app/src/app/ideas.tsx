@@ -3,13 +3,13 @@
 // 3 day plan (day map, swap any stop for an AI suggestion). Quick replies and a text box
 // at the bottom let the user nudge any step. Answers appear as they are written: cards one by one, the plan day by day.
 // "ใส่ลงทริป" turns the draft into a trip.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ScrollViewInstance } from 'react-native';
 import { Alert, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getApiKey, loadJSON } from '../lib/storage';
-import { Alt, changedDays, forgetTrip, Live, Option, parseAsk, parseItinerary, parseOptions, parseQuick, parseTune, parseWhen, pickTime, planTurn, Stage, stripBlocks, suggestStays, suggestSwap, Tap, When, withPlan, withStay } from '../lib/planner';
+import { Alt, changedDays, cleanPlan, forgetTrip, Live, Option, parseAsk, parseItinerary, parseOptions, parseQuick, parseTune, parseWhen, pickTime, planTurn, Stage, stripBlocks, suggestStays, suggestSwap, Tap, When, withPlan, withStay } from '../lib/planner';
 import { ChatMsg, emptyBrief, emptyProfile, Itinerary, K, usePersisted } from '../lib/state';
 import { createFromItinerary, updateFromItinerary, useTrips } from '../lib/trips';
 import { AiError } from '../lib/ai';
@@ -47,7 +47,9 @@ export default function PlanWithAI() {
   const inset = useSafeAreaInsets();
   const [chat, setChat, chatReady] = usePersisted<ChatMsg[]>(K.chat, []);
   const [profile, , profileReady] = usePersisted(K.profile, emptyProfile);
-  const [plan, setPlan, planReady] = usePersisted<Itinerary | null>(K.plan, null);
+  const [storedPlan, setPlan, planReady] = usePersisted<Itinerary | null>(K.plan, null);
+  // Plans saved by an earlier version may lack the dates of a stay.
+  const plan = useMemo(() => cleanPlan(storedPlan), [storedPlan]);
   const [choice, setChoice, choiceReady] = usePersisted<Option | null>(K.choice, null);
   const [savedAs, setSavedAs, savedReady] = usePersisted<{ sig: string; id: string } | null>(K.savedPlan, null);
   const [brief, setBrief, briefReady] = usePersisted(K.brief, emptyBrief);

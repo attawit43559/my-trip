@@ -96,7 +96,7 @@ export default function TripScreen() {
   const di = Math.min(day ?? todayIdx(trip), trip.days.length - 1);
   const done = trip.packing.filter(p => p.done).length;
   const d = trip.days[di];
-  const stay = d && trip.stays.find(st => st.nights.includes(d.date));
+  const stay = d && trip.stays.find(st => Array.isArray(st.nights) && st.nights.includes(d.date));
   const prog = d ? dayProgress(d, d.date === todayISO()) : { cur: -1, next: -1, nowMin: 0 };
 
   async function invitePress() {

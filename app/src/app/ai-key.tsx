@@ -119,7 +119,7 @@ const s = StyleSheet.create({
   ghost: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 16, borderRadius: 999, backgroundColor: C.soft },
   ghostT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: 1.5, borderColor: C.ink, paddingBottom: 6 },
-  input: { flex: 1, fontFamily: F.body, fontSize: 16, color: C.ink, paddingVertical: 8 },
+  input: { flex: 1, minWidth: 0, fontFamily: F.body, fontSize: 16, color: C.ink, paddingVertical: 8 },
   pasteBtn: { minHeight: 44, minWidth: 60, paddingHorizontal: 14, borderRadius: 999, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
   done: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.soft, borderRadius: 20, paddingLeft: 16, paddingRight: 6, minHeight: 56 },
   small44: { minHeight: 44, paddingHorizontal: 10, justifyContent: 'center' },
