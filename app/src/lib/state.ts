@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ChatMsg, Itinerary, Profile } from './types';
+import { Brief, ChatMsg, Itinerary, Profile } from './types';
 import { loadJSON, saveJSON } from './storage';
 
 export function usePersisted<T>(key: string, initial: T) {
@@ -10,6 +10,7 @@ export function usePersisted<T>(key: string, initial: T) {
   return [value, set, ready] as const;
 }
 
-export const K = { chat: 'ideas:chat', profile: 'profile', plan: 'ideas:plan', savedPlan: 'ideas:savedPlan', choice: 'ideas:choice' };
+export const K = { chat: 'ideas:chat', profile: 'profile', plan: 'ideas:plan', savedPlan: 'ideas:savedPlan', choice: 'ideas:choice', brief: 'ideas:brief' };
+export const emptyBrief: Brief = { who: null, when: null, where: null, budget: null, places: null };
 export const emptyProfile: Profile = { travelers: '', style: '' };
 export type { ChatMsg, Itinerary, Profile };

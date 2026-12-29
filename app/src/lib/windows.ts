@@ -26,7 +26,7 @@ const SHORT: Record<string, string> = {
 const NOT_OFF = new Set(["National Children's Day"]);
 const NO_NAME = new Set(['Bridge Public Holiday']);
 
-type Hol = [date: string, name: string]; // name '' = day off without its own label
+export type Hol = [date: string, name: string]; // name '' = day off without its own label
 const base = (n: string) => n.replace(/\s*\((substitute|in lieu)\)\s*$/i, '');
 function label(en: string, local?: string | null): string | null {
   const b = base(en);
@@ -34,6 +34,10 @@ function label(en: string, local?: string | null): string | null {
   if (NO_NAME.has(b)) return '';
   return SHORT[b] ?? (local ? local.replace(/^ชดเชย/, '') : b);
 }
+
+/** Backend holiday rows as [date, chip label], without days that are not days off. */
+export const toHols = (list: { date: string; name: string; name_local?: string | null }[]): Hol[] =>
+  list.flatMap(h => { const l = label(h.name, h.name_local); return l === null ? [] : [[h.date, l] as Hol]; });
 
 const BUNDLED: Hol[] = [['2026-12-31', 'ปีใหม่'], ...(th.holidays as [string, string][]).map(([d, n]) => [d, label(n) ?? ''] as Hol), ['2028-01-03', 'ปีใหม่']];
 
@@ -71,7 +75,7 @@ async function fetchThai(from: string): Promise<Hol[] | null> {
     const res = await Promise.race([call, new Promise<null>(r => setTimeout(() => r(null), 8000))]);
     const list = res && !res.error ? res.data?.holidays?.TH?.list : null;
     if (!list?.length) return null;
-    return list.flatMap(h => { const l = label(h.name, h.name_local); return l === null ? [] : [[h.date, l] as Hol]; });
+    return toHols(list);
   } catch { return null; }
 }
 

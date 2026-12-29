@@ -130,6 +130,16 @@ export async function createFromItinerary(p: Itinerary) {
   return t.id;
 }
 
+/** Put a re-tuned AI plan into the trip made from it earlier; expenses, packing, people and notes stay. */
+export async function updateFromItinerary(id: string, p: Itinerary) {
+  const byDate = new Map(p.days.map(d => [d.date, d]));
+  await updateTrip(id, t => ({
+    ...t, name: p.title, start: p.start, end: p.end, stays: p.stays ?? [],
+    days: [...datesBetween(p.start, p.end).map(date => byDate.get(date) ?? { date, theme: '', items: [] }),
+      ...p.days.filter(d => d.date < p.start || d.date > p.end)],
+  }));
+}
+
 export async function updateTrip(id: string, fn: (t: Trip) => Trip) {
   const all = await load();
   commit(all.map(t => (t.id === id ? { ...fn(structuredClone(t)), updatedAt: Date.now() } : t)));

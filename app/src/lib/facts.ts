@@ -6,6 +6,7 @@ import { Intent } from './types';
 import { loadJSON, saveJSON } from './storage';
 import { placesNear } from './places';
 import { supabase } from './supabase';
+import { longWeekends, toHols } from './windows';
 import th from '../data/th-holidays-2027.json';
 import bundledEvents from '../data/events.json';
 
@@ -62,10 +63,10 @@ export type ServerFare = { for: string; country: string; matched: string; low_th
 export type ServerPlace = { id: string; name: string; name_th: string | null; name_local: string | null; kinds: string[]; kids: boolean; indoor: boolean; lat: number; lon: number; website: string | null; links: number };
 
 // One request for everything; 20 s covers the first visit to a new city (the server fetches and stores its climate).
-async function serverFacts(intent: Intent, from: string, to: string, countries: string[]): Promise<ServerFacts | null> {
+async function serverFacts(intent: Intent, from: string, to: string, countries: string[], placesFor = 2): Promise<ServerFacts | null> {
   if (!supabase) return null;
   try {
-    const call = supabase.functions.invoke<ServerFacts>('trip-facts', { body: { from, to, countries, cities: intent.cities.slice(0, 8), placesFor: 2 } });
+    const call = supabase.functions.invoke<ServerFacts>('trip-facts', { body: { from, to, countries, cities: intent.cities.slice(0, 8), placesFor } });
     const timeout = new Promise<null>(r => setTimeout(() => r(null), 20000));
     const res = await Promise.race([call, timeout]);
     if (!res || res.error || !res.data?.holidays || !Array.isArray(res.data.climate) || !Array.isArray(res.data.events)) return null;
@@ -163,6 +164,74 @@ export async function buildFactSheet(intent: Intent): Promise<string | null> {
     lines.push(...near[i].lines);
   }
   return lines.join('\n');
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export type WhenSheet = { text: string; from: string; to: string; weather: (start: string, end: string) => string | null; notes: (start: string, end: string) => string[] };
+
+// "When is a good time to go?": the next 12 months for the place the user named, so the AI picks
+// windows from real climate, Thai long weekends, local holidays, events and cheap months.
+export async function buildWhenSheet(intent: Intent, today: string): Promise<WhenSheet> {
+  const from = shift(today, 14), to = shift(today, 379);
+  const dest = intent.countries.filter(c => c !== 'TH');
+  const cities = intent.cities.slice(0, 3);
+  const srv = await serverFacts({ ...intent, cities }, from, to, ['TH', ...dest], 0);
+  const lines = [`# Best-time fact sheet, ${from} to ${to} (live data prepared by the app; use these numbers, do not invent others)`];
+
+  const clim = cities.flatMap(c => {
+    const x = srv?.climate.find(v => v.name === c.name && v.country === c.country);
+    return x && 'months' in x ? [{ name: c.name, months: x.months }] : [];
+  });
+  lines.push('', '## Climate by month (min–max °C, % of days with rain)');
+  for (const c of clim) lines.push(`- ${c.name}: ${[...c.months].sort((a, b) => a.month - b.month).map(m => `${MONTHS[m.month - 1]} ${Math.round(m.tmin)}–${Math.round(m.tmax)}° ${Math.round(m.rainy_pct)}%`).join('; ')}`);
+  if (clim[0]) {
+    // rain, plus a penalty for days that are cold (below 12°) or hot (above 27°) on average
+    const score = (m: Month) => { const t = (m.tmin + m.tmax) / 2; return m.rainy_pct + Math.max(0, 12 - t) * 3 + Math.max(0, t - 27) * 3; };
+    const best = [...clim[0].months].sort((a, b) => score(a) - score(b)).slice(0, 4);
+    lines.push(`- Most comfortable months in ${clim[0].name}, best first: ${best.map(m => MONTHS[m.month - 1]).join(', ')}`);
+  }
+  if (!clim.length) lines.push('- no data; give no temperatures and say the weather must be checked');
+
+  const thai = srv?.holidays.TH?.list;
+  lines.push('', '## Thai long weekends (few leave days needed, but flights cost more)');
+  const thaiLong = longWeekends(12, from, thai?.length ? toHols(thai) : undefined).filter(w => w.start <= to);
+  for (const w of thaiLong) lines.push(`- ${w.start} to ${w.end} (${w.days} days) ${w.name}`);
+
+  for (const cc of dest) {
+    const h = srv?.holidays[cc];
+    lines.push('', `## ${cc} public holidays (expect crowds)`);
+    if (h?.list.length) lines.push(h.list.map(x => `${x.date} ${x.name}`).join('; ')); else lines.push('- no data; say it must be checked');
+  }
+  const ev = (srv?.events ?? []).filter(e => intent.countries.includes(e.country));
+  if (ev.length) {
+    lines.push('', '## Verified events');
+    for (const e of ev) lines.push(`- ${e.name}, ${e.city}: ${e.start_date} to ${e.end_date}${e.kids ? ' (family-friendly)' : ''}`);
+  }
+  const sak = intent.countries.includes('JP') ? await sakura().catch(() => ({} as Awaited<ReturnType<typeof sakura>>)) : {};
+  for (const c of cities) {
+    const j = JMA[c.name.toLowerCase().split(/[\s(,]/)[0]];
+    const sk = j ? sak[j] : undefined;
+    if (sk?.normal) lines.push(`- ${c.name}: sakura full bloom (JMA normal) ${sk.normal}`);
+  }
+  const fares = (Array.isArray(srv?.fares) ? srv.fares : []).filter(f => f.cheap_month);
+  if (fares.length) lines.push('', '## Flights from Bangkok', ...fares.map(f => `- ${f.for}: often cheapest in ${MONTHS[f.cheap_month! - 1]}`));
+
+  return {
+    text: lines.join('\n'), from, to,
+    weather: (start, end) => {
+      const w = clim[0] && windowClimate(clim[0].months, start, end);
+      if (!w) return null;
+      const t = w.min < 0 ? `${w.min}° ถึง ${w.max}°` : `${w.min}–${w.max}°`;
+      return `${t} · ${w.max <= 3 ? 'ฝนหรือหิมะ' : 'ฝน'}ราว ${w.rainyPct}% ของวัน`;
+    },
+    // Holiday overlaps are worked out here, because the AI tends to miss them.
+    notes: (start, end) => {
+      const th = thaiLong.find(w => w.start <= end && w.end >= start);
+      const busy = new Set(dest.flatMap(cc => srv?.holidays[cc]?.list ?? []).map(h => h.date).filter(d => d >= start && d <= end)).size;
+      return [th && `ตรงวันหยุดยาวไทย: ${th.name}`, busy && `ปลายทางมีวันหยุด ${busy} วัน คนอาจเยอะ`].filter((x): x is string => !!x);
+    },
+  };
 }
 
 // "Check real price" link: Google Flights search from Bangkok for these dates.

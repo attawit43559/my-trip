@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ScrollViewInstance } from 'react-native';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { Alt, Ask, Option } from '../planner';
+import { Alt, Ask, Option, When } from '../planner';
 import { Itinerary } from '../types';
-import { thaiRange } from '../dates';
+import { daysUntil, thaiRange } from '../dates';
 import { C, F } from '../theme';
 import { MarkArt } from '../LineArt';
 import Glass from '../Glass';
@@ -13,7 +13,7 @@ import Icon from '../Icon';
 import PlanMap, { located } from '../PlanMap';
 import OptionMap from './OptionMap';
 
-export const STEPS = ['ที่ไหน', 'สไตล์', 'แผนรายวัน', 'ยืนยัน'];
+export const STEPS = ['ที่ไหน เมื่อไร', 'สไตล์', 'แผนรายวัน'];
 
 export function StepHeader({ title, step, onBack, onReset }: { title: string; step: number; onBack: () => void; onReset?: () => void }) {
   return (
@@ -26,7 +26,7 @@ export function StepHeader({ title, step, onBack, onReset }: { title: string; st
         </View>
         {onReset && <Pressable style={s.textBtn} onPress={onReset}><Text style={s.textBtnT}>เริ่มใหม่</Text></Pressable>}
       </View>
-      <View style={{ flexDirection: 'row', gap: 6 }} accessibilityLabel={`ขั้นที่ ${step + 1} จาก 4: ${STEPS[step]}`}>
+      <View style={{ flexDirection: 'row', gap: 6 }} accessibilityLabel={`ขั้นที่ ${step + 1} จาก ${STEPS.length}: ${STEPS[step]}`}>
         {STEPS.map((n, i) => (
           <View key={n} style={{ flex: 1, gap: 6 }}>
             <View style={{ height: 3, borderRadius: 2, backgroundColor: i <= step ? C.ink : '#E6E6E9' }} />
@@ -40,7 +40,7 @@ export function StepHeader({ title, step, onBack, onReset }: { title: string; st
 
 // ---------- Step 1: destinations on a map + cards ----------
 export function Destinations({ options, onChoose, disabled }: { options: Option[]; onChoose: (o: Option) => void; disabled?: boolean }) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const [on, setOn] = useState(0);
   const ref = useRef<ScrollViewInstance>(null);
   // One card fills the content width (20pt margins like the rest of the screen); no half-cut neighbour.
@@ -48,7 +48,7 @@ export function Destinations({ options, onChoose, disabled }: { options: Option[
   const go = (i: number) => { setOn(i); ref.current?.scrollTo({ x: i * (cardW + 20), animated: true }); };
   return (
     <View style={{ gap: 12 }}>
-      <View style={s.mapBox}><OptionMap options={options} on={on} onPick={go} /></View>
+      <View style={s.mapBox}><OptionMap options={options} on={on} onPick={go} height={height < 700 ? 130 : 230} /></View>
       <ScrollView
         ref={ref} horizontal showsHorizontalScrollIndicator={false} snapToInterval={cardW + 20} decelerationRate="fast"
         contentContainerStyle={{ gap: 20, paddingHorizontal: 20 }} style={{ marginHorizontal: -20 }}
@@ -79,6 +79,33 @@ export function Destinations({ options, onChoose, disabled }: { options: Option[
       {options.length > 1 && (
         <View style={s.dots}>{options.map((_, i) => <View key={i} style={[s.dot, i === on && s.dotOn]} />)}</View>
       )}
+    </View>
+  );
+}
+
+// ---------- Step 1, when no time was given: good times to go ----------
+export function Whens({ whens, onChoose, disabled }: { whens: When[]; onChoose: (w: When) => void; disabled?: boolean }) {
+  const [on, setOn] = useState(0);
+  return (
+    <View style={{ gap: 10 }}>
+      {whens.map((w, i) => (
+        <Pressable key={w.start + i} style={[s.card, i === on && s.cardOn]} onPress={() => setOn(i)} accessibilityRole="radio" accessibilityState={{ checked: i === on }}>
+          <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Text style={s.cardT}>{w.label}</Text>
+            {i === 0 && <Text style={s.rec}>แนะนำ</Text>}
+          </View>
+          <Text style={s.small}>{thaiRange(w.start, w.end)} · {daysUntil(w.end, w.start) + 1} วัน{w.weather ? `\n${w.weather}` : ''}</Text>
+          {!!w.notes?.length && <Text style={s.small}>{w.notes.join('\n')}</Text>}
+          {!!w.why && <Text style={s.why}>{w.why}</Text>}
+          {!!w.tradeoff && <Text style={s.small}>ข้อควรรู้: {w.tradeoff}</Text>}
+          {!!w.tags?.length && <View style={s.tags}>{w.tags.slice(0, 3).map(t => <Text key={t} style={s.tag}>{t}</Text>)}</View>}
+          {i === on && (
+            <Pressable style={[s.pick, s.pickOn, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => onChoose(w)} accessibilityRole="button">
+              <Text style={[s.pickT, { color: C.bg }]}>เลือกช่วงนี้</Text>
+            </Pressable>
+          )}
+        </Pressable>
+      ))}
     </View>
   );
 }
@@ -132,11 +159,12 @@ export function Questions({ asks, onSubmit, disabled }: { asks: Ask[]; onSubmit:
 }
 
 // ---------- Step 3: draft plan with day map and swaps ----------
-export function Draft({ plan, onSwapAsk, onSwapPick }: {
-  plan: Itinerary;
+export function Draft({ plan, onSwapAsk, onSwapPick, disabled }: {
+  plan: Itinerary; disabled?: boolean;
   onSwapAsk: (day: number, idx: number) => Promise<Alt[]>;
   onSwapPick: (day: number, idx: number, alt: Alt) => void;
 }) {
+  const short = useWindowDimensions().height < 700;
   const [day, setDay] = useState(0);
   const [focus, setFocus] = useState<number | null>(null);
   const [swap, setSwap] = useState<{ idx: number; alts?: Alt[]; err?: string } | null>(null);
@@ -144,7 +172,7 @@ export function Draft({ plan, onSwapAsk, onSwapPick }: {
   const d = plan.days[Math.min(day, plan.days.length - 1)];
   if (!d) return null;
   const pts = located(d.items);
-  const pinOf = (idx: number) => pts.findIndex(p => p.name === d.items[idx].name && p.time === d.items[idx].time);
+  const pinOf = (idx: number) => pts.findIndex(p => p.name === d.items[idx]?.name && p.time === d.items[idx]?.time);
 
   async function ask(idx: number) {
     if (swap?.idx === idx) { setSwap(null); return; }
@@ -168,7 +196,7 @@ export function Draft({ plan, onSwapAsk, onSwapPick }: {
       {!!d.theme && <Text style={s.theme}>{d.theme}</Text>}
       {pts.length > 0 && (
         <View style={{ marginHorizontal: -20 }}>
-          <PlanMap items={d.items} focus={focus != null ? pinOf(focus) : undefined} onPick={i => setFocus(d.items.findIndex(it => it.name === pts[i].name && it.time === pts[i].time))} height={190} />
+          <PlanMap items={d.items} focus={focus != null ? pinOf(focus) : undefined} onPick={i => setFocus(d.items.findIndex(it => it.name === pts[i].name && it.time === pts[i].time))} height={short ? 120 : 190} />
         </View>
       )}
       <View>
@@ -186,7 +214,7 @@ export function Draft({ plan, onSwapAsk, onSwapPick }: {
                   <Text style={s.small} numberOfLines={2}>{[it.time, it.note].filter(Boolean).join(' · ')}</Text>
                 </View>
                 {it.type !== 'transport' && it.type !== 'hotel' && (
-                  <Pressable style={[s.swap, swap?.idx === i && { backgroundColor: C.ink }]} onPress={() => ask(i)} accessibilityLabel={`ให้ AI เสนอที่อื่นแทน ${it.name}`}>
+                  <Pressable style={[s.swap, swap?.idx === i && { backgroundColor: C.ink }, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => ask(i)} accessibilityLabel={`ให้ AI เสนอที่อื่นแทน ${it.name}`}>
                     <Icon name="swap" size={16} color={swap?.idx === i ? '#fff' : C.ink} />
                   </Pressable>
                 )}
@@ -199,7 +227,7 @@ export function Draft({ plan, onSwapAsk, onSwapPick }: {
                   {!!swap.alts && (
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 20 }}>
                       {swap.alts.map(a => (
-                        <Pressable key={a.name} style={s.alt} onPress={() => { onSwapPick(day, i, a); setSwap(null); }}>
+                        <Pressable key={a.name} style={s.alt} disabled={disabled} onPress={() => { onSwapPick(day, i, a); setSwap(null); }}>
                           <Text style={s.altT}>{a.name}</Text>
                           <Text style={s.small} numberOfLines={2}>{a.note}</Text>
                         </Pressable>
@@ -295,7 +323,7 @@ const s = StyleSheet.create({
   alts: { paddingLeft: 38, paddingVertical: 10, gap: 8 },
   alt: { width: 150, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: C.line, gap: 2 },
   altT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
-  dock: { paddingTop: 10, gap: 10, backgroundColor: 'rgba(255,255,255,0.96)' },
+  dock: { paddingTop: 10, gap: 10, backgroundColor: C.bg },
   quick: { minHeight: 40, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: '#fff', paddingHorizontal: 14, justifyContent: 'center' },
   quickT: { fontFamily: F.body, fontSize: 13.5, color: C.ink },
   inputBar: { marginHorizontal: 16, borderRadius: 28, flexDirection: 'row', alignItems: 'flex-end', paddingLeft: 16, paddingRight: 6, paddingVertical: 6, gap: 8 },
