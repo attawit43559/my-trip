@@ -17,7 +17,8 @@ const ROOM = 14_000_000; // letters of base64, about 10 MB: Gemini takes 20 MB a
 type Shot = Pic & { uri: string; name?: string }; // with a name: a PDF
 const bare = (b64: string) => b64.replace(/^data:[^,]*,/, '');
 
-export default function HaveSheet({ have, first, ticket, onRead, onUse, onClose }: {
+export default function HaveSheet({ page, have, first, ticket, onRead, onUse, onClose }: {
+  page?: boolean; // the screen itself instead of a sheet over it: iOS drops a sheet that opens while another screen is still sliding in or out, and nothing would show
   have: Have | null; first?: string; ticket?: boolean; // opened from the question about flights
   onRead: (text: string, pics: Pic[]) => Promise<Have>; onUse: (h: Have) => void; onClose: () => void;
 }) {
@@ -89,9 +90,8 @@ export default function HaveSheet({ have, first, ticket, onRead, onUse, onClose 
     ['เรื่องอื่น', 'other', got.other.map(t => [t, ''])],
   ] as const).filter(g => g[2].length);
 
-  return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal={!busy} onRequestClose={onClose}>
-      <KeyboardPad height={kb} style={{ flex: 1, backgroundColor: C.bg, paddingTop: Platform.OS === 'ios' ? 8 : inset.top }}>
+  const body = (
+      <KeyboardPad height={kb} style={{ flex: 1, backgroundColor: C.bg, paddingTop: Platform.OS === 'ios' && !page ? 8 : inset.top }}>
         <View style={s.head}>
           <Text style={s.title}>{adding ? (ticket ? 'ใส่ข้อมูลตั๋ว' : 'ใส่ข้อมูลที่มีอยู่แล้ว') : fresh ? 'อ่านได้ตามนี้ ถูกไหม' : 'ข้อมูลที่ใส่ไว้แล้ว'}</Text>
           <Pressable style={s.close} onPress={onClose} accessibilityRole="button"><Text style={s.closeT}>{got !== (have ?? nothing) ? 'ยกเลิก' : 'ปิด'}</Text></Pressable>
@@ -155,8 +155,8 @@ export default function HaveSheet({ have, first, ticket, onRead, onUse, onClose 
             : <Pressable style={s.primary} onPress={() => onUse(got)} accessibilityRole="button"><Text style={s.primaryT}>ใช้ข้อมูลนี้</Text></Pressable>}
         </View>
       </KeyboardPad>
-    </Modal>
   );
+  return page ? body : <Modal visible animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal={!busy} onRequestClose={onClose}>{body}</Modal>;
 }
 
 const s = StyleSheet.create({
