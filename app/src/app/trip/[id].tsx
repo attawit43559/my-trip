@@ -27,13 +27,15 @@ function DayStrip({ trip, day, setDay }: { trip: Trip; day: number; setDay: (i: 
   const ref = useRef<{ scrollTo: (o: { x: number; animated: boolean }) => void } | null>(null);
   useEffect(() => { ref.current?.scrollTo({ x: Math.max(0, day * 54 - 120), animated: false }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const today = todayISO();
+  // Up to a week fits the width; only longer trips scroll.
+  const week = trip.days.length <= 7;
   return (
-    <ScrollView ref={ref as never} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 4 }} style={{ flexGrow: 0, marginHorizontal: -6 }}>
+    <ScrollView ref={ref as never} horizontal scrollEnabled={!week} showsHorizontalScrollIndicator={false} contentContainerStyle={week ? { flexGrow: 1, width: '100%', gap: 2 } : { gap: 4 }} style={{ flexGrow: 0, marginHorizontal: week ? 0 : -6 }}>
       {trip.days.map((d, i) => {
         const [dow, n] = dayParts(d.date);
         const on = i === day;
         return (
-          <Pressable key={d.date} onPress={() => setDay(i)} style={[s.dayCell, on && s.dayOn]} accessibilityLabel={`วันที่ ${i + 1}`} accessibilityState={{ selected: on }}>
+          <Pressable key={d.date} onPress={() => setDay(i)} style={[s.dayCell, week && { width: undefined, flex: 1, maxWidth: 56 }, on && s.dayOn]} accessibilityLabel={`วันที่ ${i + 1}`} accessibilityState={{ selected: on }}>
             <Text style={[s.dow, on && { color: 'rgba(255,255,255,0.7)' }]}>{dow}</Text>
             <Text style={[s.dnum, on && { color: '#fff' }]}>{n}</Text>
             <View style={[s.todayDot, d.date === today && { backgroundColor: on ? '#fff' : C.accent }]} />

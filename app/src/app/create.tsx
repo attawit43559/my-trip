@@ -90,17 +90,16 @@ export default function Create() {
         {wins.length > 0 && (
           <View style={{ gap: 10 }}>
             <Text style={s.small}>วันหยุดยาวที่ใกล้ที่สุด</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chipScroll} contentContainerStyle={s.chips}>
+            <View style={s.chips}>
               {wins.map(w => (
                 <Pressable key={w.start} style={[s.chip, s.winChip]} onPress={() => pick(w)}>
                   <Icon name={ICON[w.name] ?? 'leaf'} size={16} />
-                  <View>
-                    <Text style={s.chipT} numberOfLines={1}>{w.name} · {w.days} วัน</Text>
-                    <Text style={s.chipS} numberOfLines={1}>{thaiRange(w.start, w.end)}</Text>
-                  </View>
+                  <Text style={s.chipT} numberOfLines={1}>{w.name}</Text>
+                  <Text style={s.chipS}>{thaiRange(w.start, w.end).replace(/ \d{4}/g, '').replace(' – ', '–')}</Text>
+                  <Text style={s.chipS}>{w.days} วัน</Text>
                 </Pressable>
               ))}
-            </ScrollView>
+            </View>
           </View>
         )}
 
@@ -132,10 +131,9 @@ const s = StyleSheet.create({
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, borderBottomWidth: 1.5, borderColor: C.ink, paddingBottom: 10 },
   input: { flex: 1, fontFamily: F.body, fontSize: 18, lineHeight: 26, color: C.ink, paddingVertical: 6, maxHeight: 120 },
   send: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
-  chipScroll: { marginHorizontal: -24 },
-  chips: { flexDirection: 'row', gap: 8, paddingHorizontal: 24 },
-  winChip: { width: 196 },
+  chips: { flexDirection: 'row', gap: 8 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: C.line, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
+  winChip: { flex: 1, minWidth: 0, flexDirection: 'column', alignItems: 'flex-start', gap: 2, paddingHorizontal: 10 },
   chipT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
   chipS: { fontFamily: F.body, fontSize: 12, color: C.muted },
   keyNote: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.soft, borderRadius: 16, padding: 14 },
