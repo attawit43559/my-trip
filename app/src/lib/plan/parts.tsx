@@ -159,7 +159,7 @@ export function Questions({ asks, answers, onAnswer, onSubmit, disabled }: {
       {asks.map((x, i) => answers[i] != null && (
         <Pressable key={x.id + i} style={s.answered} onPress={() => onAnswer(i, null)} disabled={disabled} accessibilityRole="button" accessibilityLabel={`${x.q}: ${answers[i]} แตะเพื่อเปลี่ยน`}>
           <View style={{ flex: 1 }}><Text style={s.small}>{x.q}</Text><Text style={s.choiceT}>{answers[i]}</Text></View>
-          <Icon name="edit" size={16} color={C.muted} />
+          <Text style={[s.small, { color: C.ink, textDecorationLine: 'underline' }]}>เปลี่ยน</Text>
         </Pressable>
       ))}
       {a ? (
@@ -177,7 +177,7 @@ export function Questions({ asks, answers, onAnswer, onSubmit, disabled }: {
               <Text style={s.primaryT}>ต่อไป</Text>
             </Pressable>
           )}
-          <Pressable style={s.skip} disabled={disabled} onPress={() => onAnswer(cur, SKIP)} accessibilityRole="button"><Text style={s.textBtnT}>ข้อนี้ให้ AI เลือกให้</Text></Pressable>
+          {a.id !== 'flight' && <Pressable style={s.skip} disabled={disabled} onPress={() => onAnswer(cur, SKIP)} accessibilityRole="button"><Text style={s.textBtnT}>ข้อนี้ให้ AI เลือกให้</Text></Pressable>}
         </View>
       ) : (
         <View style={{ gap: 8 }}>
@@ -191,7 +191,7 @@ export function Questions({ asks, answers, onAnswer, onSubmit, disabled }: {
 
 // ---------- Step 3: places that fit the answers; tick the ones to go to, then the days are planned around them ----------
 const KINDS: [Place['kind'], string][] = [['sight', 'ที่เที่ยว'], ['activity', 'กิจกรรม'], ['food', 'ของกิน']];
-export function PlacePicker({ places, on, onToggle, days, base, about, onAsk, disabled }: { places: Place[]; on: string[]; onToggle: (name: string) => void; days: number; base: Base | null; about: string; onAsk: AskInfo; disabled?: boolean }) {
+export function PlacePicker({ places, on, onToggle, days, full, base, about, onAsk, disabled }: { places: Place[]; on: string[]; onToggle: (name: string) => void; days: number; full: number; /* days left after the flights */ base: Base | null; about: string; onAsk: AskInfo; disabled?: boolean }) {
   const [open, setOpen] = useState<Place | null>(null);
   const [pics, setPics] = useState<Record<string, WikiPlace>>({});
   // Photos are fetched once the list is complete: all of them together.
@@ -204,7 +204,7 @@ export function PlacePicker({ places, on, onToggle, days, base, about, onAsk, di
     <View style={{ gap: 14 }}>
       <View>
         <Text style={s.askT}>อยากไปที่ไหนบ้าง</Text>
-        <Text style={s.small}>เลือกได้หลายที่{days > 1 ? ` ทริป ${days} วันกำลังดีราว ${days * 2}–${days * 3} ที่` : ''}{base ? `\nเวลารวมคิดจากไปกลับ${base.name}` : ''}</Text>
+        <Text style={s.small}>เลือกได้หลายที่{days > 1 ? ` แนะนำ ${full * 2}–${full * 3} ที่\nทริป ${days} วัน${full < days ? ` หักเวลาเดินทางแล้วเที่ยวได้ราว ${full} วัน` : ''}` : ''}{base ? `\nเวลารวมคิดจากไปกลับ${base.name}` : ''}</Text>
       </View>
       {KINDS.map(([kind, title]) => {
         const list = places.filter(p => p.kind === kind);
@@ -376,7 +376,7 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={s.rowT}>{it.name}</Text>
-                  <Text style={s.small} numberOfLines={2}>{[it.time, it.note].filter(Boolean).join(' · ')}</Text>
+                  <Text style={s.small} numberOfLines={2}>{[it.time, it.fixed && 'ที่คุณใส่ไว้', it.note].filter(Boolean).join(' · ')}</Text>
                 </View>
                 {it.type !== 'transport' && it.type !== 'hotel' && (
                   <Pressable style={[s.swap, swap?.idx === i && { backgroundColor: C.ink }, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => ask(i)} accessibilityLabel={`ให้ AI เสนอที่อื่นแทน ${it.name}`}>
@@ -401,7 +401,7 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
           );
         })}
       </View>
-      {day < plan.days.length - 1 && <StayRow key={d.date} stay={stayOn(plan, d.date)} disabled={disabled} onAsk={() => onStayAsk(d.date)} onPick={x => onStayPick(d.date, x)} />}
+      {day < plan.days.length - 1 && !plan.overnight?.includes(d.date) && <StayRow key={d.date} stay={stayOn(plan, d.date)} disabled={disabled} onAsk={() => onStayAsk(d.date)} onPick={x => onStayPick(d.date, x)} />}
       <View style={{ gap: 8 }}>
         <Text style={s.small}>ปรับเฉพาะวัน {day + 1}</Text>
         <View style={s.chips}>

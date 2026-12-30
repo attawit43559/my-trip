@@ -5,7 +5,7 @@ import { Alert, Platform } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { loadJSON, saveJSON } from './storage';
 import { ChatMsg, emptyBrief, Itinerary, K } from './state';
-import { parseAsk, parsePlaces, parseWhen, type Option } from './planner';
+import { parseAsk, parsePlaces, parseWhen, stripBlocks, type Option } from './planner';
 import { STEPS } from './plan/parts';
 import type { Trip } from './trips';
 
@@ -19,7 +19,7 @@ async function loadDraft(trips: Trip[] | null): Promise<Draft | null> {
   const savedAs = await loadJSON<{ sig: string; id: string } | null>(K.savedPlan, null);
   // Already put into a trip, and that trip still exists: nothing left to continue.
   if (plan && savedAs?.sig === JSON.stringify(plan) && trips?.some(t => t.id === savedAs.id)) return null;
-  const first = chat.find(m => m.role === 'user')?.text ?? 'แผนทริป';
+  const first = stripBlocks(chat.find(m => m.role === 'user')?.text ?? '') || 'แผนทริป';
   const last = [...chat].reverse().find(m => m.role === 'assistant');
   // Same rule as the AI screen's step header.
   const step = plan ? 3 : last && parsePlaces(last.text).length ? 2 : last && parseWhen(last.text).length ? 0 : choice || (last && parseAsk(last.text).length) ? 1 : 0;
@@ -55,7 +55,7 @@ export function startRun(work: (id: number) => Promise<void>) {
 
 async function clearDraft() {
   cancelRun();
-  await Promise.all([saveJSON(K.chat, []), saveJSON(K.plan, null), saveJSON(K.choice, null), saveJSON(K.brief, emptyBrief), saveJSON(K.savedPlan, null)]);
+  await Promise.all([saveJSON(K.chat, []), saveJSON(K.plan, null), saveJSON(K.choice, null), saveJSON(K.brief, emptyBrief), saveJSON(K.savedPlan, null), saveJSON(K.have, null)]);
 }
 
 export function askDiscard(after: () => void) {

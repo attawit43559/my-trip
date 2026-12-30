@@ -79,7 +79,7 @@ function audit() {
 // ---- canned AI answers so the planning screens can be checked without a real key ----
 const fence = (name, v) => '```' + name + '\n' + JSON.stringify(v) + '\n```';
 const OPTIONS = [
-  { title: 'โตเกียว + ฟูจิ', base: 'ชินจูกุ', country: 'JP', lat: 35.69, lon: 139.7, weather: '10–17° · ซากุระเต็มที่', why: 'ซากุระบานพอดี เดินทางง่าย มีดิสนีย์ให้ลูก', tradeoff: 'คนเยอะ', tags: ['เดินน้อย', 'ดิสนีย์', 'วิวฟูจิ'] },
+  { title: 'โตเกียว + ฟูจิ', base: 'ชินจูกุ', city: 'Tokyo', country: 'JP', lat: 35.69, lon: 139.7, weather: '10–17° · ซากุระเต็มที่', why: 'ซากุระบานพอดี เดินทางง่าย มีดิสนีย์ให้ลูก', tradeoff: 'คนเยอะ', tags: ['เดินน้อย', 'ดิสนีย์', 'วิวฟูจิ'] },
   { title: 'โอซาก้า + เกียว교โต', base: 'นัมบะ', country: 'JP', lat: 34.67, lon: 135.5, weather: '11–19° · ซากุระเริ่มโรย', why: 'ของกินเยอะ มี USJ', tradeoff: 'ซากุระอาจโรย', tags: ['USJ', 'วัด'] },
   { title: 'ฮอกไกโด', base: 'ซัปโปโร', country: 'JP', lat: 43.06, lon: 141.35, weather: '0–9° · ยังมีหิมะ', why: 'หนาวที่สุด คุณแม่ชอบ', tradeoff: 'ซากุระยังไม่บาน', tags: ['หนาว', 'สวนสัตว์'] },
 ];
@@ -117,6 +117,8 @@ const WHENS = [
   { label: 'ปลายพฤศจิกายน ใบไม้แดง', start: nextYear('11-20'), end: nextYear('11-25'), why: 'ใบไม้เปลี่ยนสี ฝนน้อย', tradeoff: 'ไม่ตรงวันหยุดยาวไทย', tags: ['ใบไม้แดง'] },
   { label: 'กลางพฤษภาคม คนน้อย', start: nextYear('05-15'), end: nextYear('05-20'), why: 'หลังวันหยุดยาวของญี่ปุ่น คนน้อยลง', tradeoff: 'ใกล้เปิดเทอม', tags: ['คนน้อย'] },
 ];
+const HAVE = { where: 'โตเกียว', start: null, end: null, flights: [{ dir: 'out', code: 'TG640', from: 'กรุงเทพ', to: 'โตเกียว', dep: '2027-04-03T08:00', arr: '2027-04-03T16:10' }, { dir: 'back', code: 'TG641', from: 'โตเกียว', to: 'กรุงเทพ', dep: '2027-04-06T17:30', arr: '2027-04-06T22:30' }],
+  stays: [{ name: 'Mitsui Garden Hotel Ueno', area: 'อุเอโนะ', in: '2027-04-03', out: '2027-04-06' }], items: [{ date: '2027-04-05', time: '10:00', name: 'พิพิธภัณฑ์จิบลิ มิทากะ จองรอบไว้แล้ว', place_query: 'Ghibli Museum', type: 'sight', lat: 35.696, lon: 139.57 }], other: ['คุณแม่แพ้กุ้ง'] };
 let slowMs = 0; // slow answers, to check leaving or starting over while the AI is thinking
 let failNext = false; // one failed answer, to check the retry button
 async function fakeGemini(route) {
@@ -126,7 +128,8 @@ async function fakeGemini(route) {
   const sys = body.systemInstruction?.parts?.[0]?.text || '';
   const lastUser = (body.contents || []).filter(c => c.role === 'user').pop()?.parts?.[0]?.text || '';
   let text;
-  if (sys.startsWith('Extract')) text = JSON.stringify(/ไม่รู้ไปเมื่อไร/.test(lastUser) && !/เลือก ต้นเมษายน/.test(lastUser)
+  if (sys.startsWith('You read travel')) text = JSON.stringify(/ไม่มีอะไร/.test(lastUser) ? {} : HAVE);
+  else if (sys.startsWith('Extract')) text = JSON.stringify(/ไม่รู้ไปเมื่อไร/.test(lastUser) && !/เลือก ต้นเมษายน/.test(lastUser)
     ? { when: 'none', days: null, start: null, end: null, countries: ['JP'], cities: [], brief: { who: 'มีลูกเล็ก', where: 'ญี่ปุ่น' } }
     : { when: 'exact', start: '2027-04-03', end: '2027-04-10', countries: ['JP'], cities: [], brief: { who: '4 คน มีลูกเล็ก', where: 'ญี่ปุ่น' } });
   else if (sys.includes('เลือกที่พัก')) text = JSON.stringify([{ name: 'APA Hotel Shinjuku Kabukicho', area: 'ชินจูกุ', note: 'ใกล้สถานี', price: '2,000–3,000 บาท' }, { name: 'Keio Plaza Hotel Tokyo', area: 'ชินจูกุตะวันตก', note: 'มีห้องครอบครัว รถสนามบินจอดหน้าโรงแรม', price: '5,500–8,000 บาท' }]);
@@ -228,7 +231,9 @@ async function seed(pg, trips) {
       if (!(await pg.getByText(/บิน .*ชม\./).count())) throw new Error('ไม่มีชั่วโมงบินบนแผนที่');
       if (!(await pg.getByText('โอซาก้า + เกียวโต').count()) || (await pg.getByText('교').count())) throw new Error('ตัวอักษรภาษาอื่นยังหลุดมา');
       await shotAudit('ai-1-where');
-      await pg.getByText('เลือกแบบนี้').first().click(); await pg.waitForSelector('text=ที่พักกี่ที่', { timeout: 15000 }); await pg.waitForTimeout(400);
+      await pg.getByText('เลือกแบบนี้').first().click(); await pg.waitForSelector('text=จะบินช่วงไหน', { timeout: 15000 }); await pg.waitForTimeout(400);
+      await shotAudit('ai-2-flight');
+      await pg.getByText('ไปเช้า กลับค่ำ', { exact: true }).click(); await pg.waitForSelector('text=ที่พักกี่ที่'); await pg.waitForTimeout(300);
       await shotAudit('ai-2-style');
       // one question at a time: tap, type an answer, tick several, then change an earlier one
       await pg.getByText('2 ที่', { exact: true }).click(); await pg.waitForSelector('text=จังหวะเที่ยว');
@@ -252,6 +257,7 @@ async function seed(pg, trips) {
       await pg.waitForSelector('text=อยากปรับตรงไหนอีกไหม', { timeout: 30000 }); await pg.evaluate(() => localStorage.removeItem('dripMs'));
       const sent = await pg.evaluate(() => JSON.parse(localStorage.getItem('ideas:chat')).filter(m => m.role === 'user').slice(-2).map(m => m.text).join());
       if (!sent.includes('ที่อยากไป: วัดเซ็นโซจิ, โตเกียวสกายทรี, ตลาดนอกสึกิจิ, สวนอุเอโนะ, teamLab Planets, ตรอกโอโมอิเดะ')) throw new Error('ที่ที่เลือกไม่ครบ: ' + sent);
+      await pg.getByText('วัน 2', { exact: true }).click();
       await pg.getByText(/^(เดิน|รถ) \d+ นาที$/).first().waitFor({ timeout: 8000 });
       await shotAudit('ai-3-route');
       for (const x of ['ที่พักกี่ที่: 1 ที่', 'จังหวะเที่ยว: ตื่นสาย กลับเร็ว', 'ออนเซ็น']) if (!sent.includes(x)) throw new Error('คำตอบไม่ครบ: ' + sent);
@@ -265,9 +271,9 @@ async function seed(pg, trips) {
       await pg.getByText('วัน 2', { exact: true }).click(); await pg.getByText('เบาลง', { exact: true }).click(); await pg.waitForSelector('text=ปรับวัน 2 แล้ว', { timeout: 15000 }); await pg.waitForTimeout(500);
       await shotAudit('ai-3-tuned');
       const planNow = () => pg.evaluate(() => JSON.parse(localStorage.getItem('ideas:plan')).days.map(d => d.items.length).join());
-      if (await planNow() !== '5,2,5,5') throw new Error('แก้เฉพาะวันไม่ถูก: ' + await planNow());
+      if (await planNow() !== '2,2,5,6') throw new Error('แก้เฉพาะวันไม่ถูก: ' + await planNow());
       await pg.getByText('กลับไปแผนเดิม', { exact: true }).click(); await pg.waitForTimeout(400);
-      if (await planNow() !== '5,5,5,5') throw new Error('ย้อนกลับไม่ได้: ' + await planNow());
+      if (await planNow() !== '2,5,5,6') throw new Error('ย้อนกลับไม่ได้: ' + await planNow());
       await pg.getByText('วันที่ 3 ตัดเหลือ 3 ที่', { exact: true }).click(); await pg.getByText('เพิ่มที่ในร่มเผื่อฝน', { exact: true }).click(); await pg.waitForTimeout(300);
       await shotAudit('ai-3-tune');
       if (!(await pg.getByText('ปรับแผนตามที่เลือก (2)', { exact: true }).count())) throw new Error('ไม่มีปุ่มปรับตามที่เลือก');
@@ -281,15 +287,48 @@ async function seed(pg, trips) {
       await shotAudit('ai-3-swap');
       await pg.getByText('สวนสัตว์อุเอโนะ', { exact: true }).click(); await pg.waitForTimeout(300);
       await pg.getByText('ใส่ลงทริป', { exact: true }).click(); await pg.waitForURL(/\/trip\//, { timeout: 5000 }); await pg.waitForTimeout(1800); await pg.screenshot({ path: `${shots}/${dev}__ai-4-saved.png` });
-      if (!(await pg.getByText('สวนสัตว์อุเอโนะ').count()) && !(await pg.getByText('วัดเซ็นโซจิ').count())) throw new Error('แผนไม่ถูกใส่ลงทริป');
+      if (!(await pg.getByText('สวนสัตว์อุเอโนะ').count()) && !(await pg.getByText(/^บินไป/).count())) throw new Error('แผนไม่ถูกใส่ลงทริป');
       // the swapped stop is in the chat the AI reads next, and saving a changed plan updates the same trip
       if (!(await pg.evaluate(() => localStorage.getItem('ideas:chat').includes('Ueno Zoo')))) throw new Error('ที่ที่สลับไม่อยู่ในแชต');
-      await pg.goto('http://localhost:8099/ideas'); await pg.waitForSelector('text=ร่างทริป'); await pg.waitForTimeout(500);
+      await pg.goto('http://localhost:8099/ideas'); await pg.waitForSelector('text=ร่างทริป'); await pg.waitForTimeout(500); await pg.getByText('วัน 3', { exact: true }).click(); await pg.waitForTimeout(300);
       await pg.getByLabel('ให้ AI เสนอที่อื่นแทน สวนอุเอโนะ').click(); await pg.getByText('KidZania', { exact: true }).click(); await pg.waitForTimeout(300);
       pg.once('dialog', d => d.accept());
       await pg.getByText('ใส่ลงทริป', { exact: true }).click(); await pg.waitForURL(/\/trip\//, { timeout: 5000 }); await pg.waitForTimeout(500);
       const saved = await pg.evaluate(() => JSON.parse(localStorage.getItem('trips')));
       if (saved.length !== 1 || !JSON.stringify(saved).includes('KidZania')) throw new Error(`อัปเดตทริปเดิมไม่ได้ (มี ${saved.length} ทริป)`);
+      await pg.unroute(/generativelanguage\.googleapis\.com/);
+    });
+    await flow('ใส่ตั๋วและแผนที่มีอยู่แล้ว', async () => {
+      await pg.route(/generativelanguage\.googleapis\.com/, fakeGemini);
+      const audited = async name => { const f = await pg.evaluate(audit); report.push({ dev, scr: name, found: f }); problems += f.filter(x => !['small-tap', 'tiny-text', 'truncated'].includes(x[0])).length; await pg.screenshot({ path: `${shots}/${dev}__${name}.png` }); };
+      const readIn = async t => { await pg.getByLabel('ข้อมูลที่มีอยู่แล้ว').fill(t); await pg.getByText('ให้ AI อ่าน', { exact: true }).click(); };
+      const plan = () => pg.evaluate(() => JSON.parse(localStorage.getItem('ideas:plan')));
+      const good = async at => { const p = await plan(), d3 = p.days[2].items.find(x => x.name.includes('จิบลิ')); if (!d3?.fixed || d3.time !== '10:00' || p.stays[0].name !== 'Mitsui Garden Hotel Ueno' || p.stays.length !== 1 || !p.days[0].items[0].name.includes('TG640') || !p.days[3].items.at(-1).name.includes('TG641') || p.days[3].items.some(x => x.time > '14:00')) throw new Error(`ข้อมูลเดิมไม่อยู่ในแผน (${at}): ` + JSON.stringify(p.days.map(d => d.items.map(x => x.time + x.name)))); };
+      // from the new-trip screen
+      await seed(pg, []); await pg.evaluate(() => localStorage.setItem('gemini_api_key', 'test'));
+      await pg.goto('http://localhost:8099/create'); await pg.waitForTimeout(1200); await pg.getByText('มีตั๋ว ที่พัก หรือแผนบางส่วนแล้ว', { exact: true }).click(); await pg.waitForSelector('text=เลือกรูปหรือภาพหน้าจอ'); await pg.waitForTimeout(700);
+      await audited('have-1-add');
+      await readIn('ไม่มีอะไร'); await pg.waitForSelector('text=/^ยังหาตั๋ว/');
+      await readIn('TG640 3 เม.ย.'); await pg.waitForSelector('text=อ่านได้ตามนี้ ถูกไหม'); await pg.waitForTimeout(300);
+      await audited('have-2-check');
+      await pg.getByText('ใช้ข้อมูลนี้', { exact: true }).click(); await pg.waitForSelector('text=เลือกแบบนี้', { timeout: 15000 }); await pg.waitForTimeout(700); await audited('have-3-where');
+      if (await pg.getByText('```').count() || await pg.getByText('"flights"').count()) throw new Error('ข้อมูลดิบโผล่บนจอ');
+      await pg.getByText('เลือกแบบนี้').first().click(); await pg.waitForSelector('text=ที่พักกี่ที่', { timeout: 15000 });
+      if (await pg.getByText('จะบินช่วงไหน').count()) throw new Error('ถามเที่ยวบินทั้งที่มีตั๋วแล้ว');
+      // from the question about flights: what was answered before stays
+      await seed(pg, []); await pg.evaluate(() => localStorage.setItem('gemini_api_key', 'test'));
+      await pg.goto('http://localhost:8099/ideas?q=' + encodeURIComponent('ญี่ปุ่นต้นเมษา 4 คน')); await pg.getByText('เลือกแบบนี้').first().click({ timeout: 15000 });
+      await pg.getByText('มีตั๋วแล้ว ใส่ข้อมูลตั๋ว', { exact: true }).click({ timeout: 15000 }); await pg.waitForTimeout(600); await readIn('TG640'); await pg.getByText('ใช้ข้อมูลนี้', { exact: true }).click(); await pg.waitForSelector('text=ที่พักกี่ที่'); await pg.waitForTimeout(600);
+      if (!(await pg.getByText('ตามตั๋วที่ใส่ไว้', { exact: true }).count())) throw new Error('คำถามเที่ยวบินไม่ถูกตอบจากตั๋ว');
+      await audited('have-4-ask');
+      await pg.getByText('1 ที่', { exact: true }).click(); await pg.getByText('กลางๆ', { exact: true }).click(); await pg.getByText('ต่อไป', { exact: true }).click(); await pg.getByText('ดูที่เที่ยวที่เหมาะกับเรา', { exact: true }).click();
+      await pg.getByText(/^จัดแผนจากที่เลือก/).click({ timeout: 15000 }); await pg.waitForSelector('text=อยากปรับตรงไหนอีกไหม', { timeout: 30000 }); await pg.waitForTimeout(600);
+      await good('ก่อนจัดแผน'); await audited('have-5-plan'); await pg.getByText('วัน 3', { exact: true }).click(); await pg.waitForTimeout(400); await audited('have-5-day3');
+      // added when there is a plan already
+      await seed(pg, []); await pg.evaluate(p => { localStorage.setItem('gemini_api_key', 'test'); localStorage.setItem('ideas:plan', JSON.stringify(p)); localStorage.setItem('ideas:chat', JSON.stringify([{ role: 'user', text: 'โตเกียว 4 วัน', at: 5 }, { role: 'assistant', text: 'ได้เลยครับ\n```json\n' + JSON.stringify(p) + '\n```', at: 6 }])); }, ITIN);
+      await pg.goto('http://localhost:8099/ideas'); await pg.getByText('มีตั๋ว ที่พัก หรือแผนบางส่วนแล้ว', { exact: true }).click({ timeout: 8000 }); await pg.waitForTimeout(600); await readIn('TG640'); await pg.getByText('ใช้ข้อมูลนี้', { exact: true }).click(); await pg.waitForSelector('text=/^ปรับ(ทั้งแผน|วัน).*แล้ว/', { timeout: 20000 }); await pg.waitForTimeout(500);
+      const p = await plan(); if (!p.days[2].items.some(x => x.name.includes('จิบลิ')) || p.stays[0].name !== 'Mitsui Garden Hotel Ueno') throw new Error('ใส่ข้อมูลลงแผนที่มีอยู่ไม่ได้');
+      await audited('have-6-merged');
       await pg.unroute(/generativelanguage\.googleapis\.com/);
     });
     await flow('AI แนะนำช่วงเวลา แถบสรุป และลองอีกครั้ง', async () => {

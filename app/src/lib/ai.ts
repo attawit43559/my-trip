@@ -7,7 +7,8 @@ import { fetch as streamFetch } from 'expo/fetch';
 export const LITE = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 export const MODELS = [...LITE, 'gemini-3.8-flash'];
 
-export type Turn = { role: 'user' | 'model'; text: string };
+export type Pic = { mime: string; data: string }; // base64
+export type Turn = { role: 'user' | 'model'; text: string; pics?: Pic[] };
 
 export class AiError extends Error {
   constructor(message: string, public status?: number) { super(message); }
@@ -94,7 +95,7 @@ export async function generate(apiKey: string, system: string, turns: Turn[], op
       headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
-        contents: turns.map(t => ({ role: t.role, parts: [{ text: t.text }] })),
+        contents: turns.map(t => ({ role: t.role, parts: [...(t.pics ?? []).map(p => ({ inlineData: { mimeType: p.mime, data: p.data } })), { text: t.text }] })),
         ...(opts.json ? { generationConfig: { responseMimeType: 'application/json' } } : {}),
       }),
     });
