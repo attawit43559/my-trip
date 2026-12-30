@@ -5,8 +5,8 @@
 // "ใส่ลงทริป" turns the draft into a trip.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ScrollViewInstance } from 'react-native';
-import { Alert, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { ActivityIndicator, Alert, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getApiKey, loadJSON } from '../lib/storage';
 import { Alt, changedDays, cleanPlan, firstPicks, forgetTrip, Live, MAKE_PLAN, Option, parseAsk, parseItinerary, parseOptions, parsePlaces, parseQuick, PICK_PLACES, sightDays, parseTune, parseWhen, pickTime, placeInfo, planTurn, Stage, stripBlocks, suggestStays, suggestSwap, Tap, tripBase, tripLength, When, withPlan, withStay } from '../lib/planner';
@@ -70,7 +70,7 @@ export default function PlanWithAI() {
   const [placePick, setPlacePick] = useState<{ at: number; on: string[] }>({ at: -1, on: [] });
   const [error, setError] = useState<string | null>(null);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
-  const [haveOpen, setHaveOpen] = useState<{ ticket?: boolean; first?: string; fresh?: boolean } | null>(null);
+  const [haveOpen, setHaveOpen] = useState<{ ticket?: boolean; first?: string; fresh?: boolean; page?: boolean } | null>(null);
   const [queued, setQueued] = useState<Have | null>(null); // used while an answer was still coming
   const [begun, setBegun] = useState(false); // until then a new trip shows nothing of the chat about another one
   const [pending, setPending, pendingReady] = usePersisted<Have | null>(K.have, null); // added while choosing: goes along with the next answer
@@ -87,18 +87,21 @@ export default function PlanWithAI() {
   // Keep the start of the newest answer near the top, from the first word to the finished cards.
   const briefWas = useRef<{ at: number; brief: Brief } | null>(null); // trip bar before the last question, for undo
   const replyY = useRef(0);
-  const busy = !!stage;
+  const busy = !!stage, onPage = !!haveOpen?.page;
+  // A swipe back would throw away the ticket being put in; that page has its own close button.
+  const nav = useNavigation();
+  useEffect(() => { nav.setOptions({ gestureEnabled: !onPage }); }, [nav, onPage]);
   useEffect(() => {
-    if (!chat.length) return;
+    if (!chat.length || onPage) return;
     const t = setTimeout(() => scroll.current?.scrollTo({ y: Math.max(0, replyY.current - 8), animated: true }), 120);
     return () => clearTimeout(t);
-  }, [chat.length, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [chat.length, busy, onPage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Coming from the "new trip" screen: start a fresh plan with that question.
   useEffect(() => {
     if ((!q && !withHave) || asked.current || !allReady) return;
     asked.current = true;
-    if (withHave) { setHaveOpen(withHave === 'trip' ? {} : { first: q, fresh: true }); return; } // for a new trip the open chat is only replaced once the details are used
+    if (withHave) { setHaveOpen(withHave === 'trip' ? { page: true } : { first: q, fresh: true, page: true }); return; } // for a new trip the open chat is only replaced once the details are used
     setPlan(null); setChoice(null); setSavedAs(null); setBrief(emptyBrief);
     send(q!, { base: [] });
   }, [q, allReady]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -307,10 +310,11 @@ export default function PlanWithAI() {
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   if (withHave && withHave !== 'trip' && !begun) return (
-    <View style={{ flex: 1, backgroundColor: C.bg }}>
-      {haveOpen && <HaveSheet have={null} first={haveOpen.first} onRead={haveRead} onUse={haveUse} onClose={() => { setHaveOpen(null); router.replace({ pathname: '/create', params: q ? { q } : {} }); }} />}
+    <View style={{ flex: 1, backgroundColor: C.bg, justifyContent: 'center' }}>
+      {!haveOpen ? <ActivityIndicator color={C.muted} /> : <HaveSheet page have={null} first={haveOpen.first} onRead={haveRead} onUse={haveUse} onClose={() => { setHaveOpen(null); router.replace({ pathname: '/create', params: q ? { q } : {} }); }} />}
     </View>
   );
+  if (haveOpen && onPage) return <HaveSheet page have={mine} onRead={haveRead} onUse={haveUse} onClose={() => setHaveOpen(null)} />;
   return (
     <KeyboardPad height={kb} style={{ flex: 1, backgroundColor: C.bg }}>
       {/* Header stays put with a solid background, so chat never scrolls under the status bar. */}

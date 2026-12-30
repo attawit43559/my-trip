@@ -307,7 +307,7 @@ async function seed(pg, trips) {
       const good = async at => { const p = await plan(), d3 = p.days[2].items.find(x => x.name.includes('จิบลิ')); if (!d3?.fixed || d3.time !== '10:00' || p.stays[0].name !== 'Mitsui Garden Hotel Ueno' || p.stays.length !== 1 || !p.days[0].items[0].name.includes('TG640') || !p.days[3].items.at(-1).name.includes('TG641') || p.days[3].items.some(x => x.time > '14:00')) throw new Error(`ข้อมูลเดิมไม่อยู่ในแผน (${at}): ` + JSON.stringify(p.days.map(d => d.items.map(x => x.time + x.name)))); };
       // from the new-trip screen
       await seed(pg, []); await pg.evaluate(() => localStorage.setItem('gemini_api_key', 'test'));
-      await pg.goto('http://localhost:8099/create'); await pg.waitForTimeout(1200); await pg.getByText('มีตั๋ว ที่พัก หรือแผนบางส่วนแล้ว', { exact: true }).click(); await pg.waitForSelector('text=เลือกไฟล์ PDF'); await pg.waitForTimeout(700);
+      await pg.goto('http://localhost:8099/create'); await pg.waitForTimeout(1200); await pg.getByText('มีตั๋ว ที่พัก หรือแผนบางส่วนแล้ว', { exact: true }).click(); await pg.waitForSelector('text=เลือกไฟล์ PDF'); await pg.waitForTimeout(700); if (await pg.locator('[role=dialog]').count()) throw new Error('ช่องใส่ตั๋วต้องเป็นหน้าในตัว: iOS ไม่แสดง sheet ที่เปิดระหว่างเปลี่ยนหน้า');
       await audited('have-1-add');
       const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.getByText('เลือกไฟล์ PDF', { exact: true }).click()]); await fc.setFiles({ name: 'E-ticket_receipt_TG640_BKK-NRT.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') });
       await pg.getByLabel(/^เอาไฟล์ E-ticket/).waitFor({ timeout: 5000 }); await audited('have-1-pdf');
