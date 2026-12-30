@@ -2,6 +2,7 @@
 // so every screen sees edits at once. Supabase sync will plug in behind this module.
 import { useEffect, useState } from 'react';
 import { loadJSON, saveJSON } from './storage';
+import type { Have } from './have';
 import { Itinerary, ItineraryDay, ItineraryItem } from './types';
 
 export type PackItem = { text: string; done: boolean };
@@ -15,6 +16,9 @@ export type Trip = {
   days: ItineraryDay[];
   packing: PackItem[];
   notes: string;
+  have?: Have | null; // tickets, rooms and stops the user put in, for the next time the AI works on this trip
+  way?: string; // what they said about flying
+  named?: boolean; // the user chose this name: the AI does not replace it
   people?: string[];
   expenses?: Expense[];
   source: 'ai' | 'manual';
@@ -118,10 +122,12 @@ export async function createTrip(name: string, start: string, end: string) {
   return t.id;
 }
 
-export async function createFromItinerary(p: Itinerary) {
+type Known = Pick<Trip, 'have' | 'way'>;
+export async function createFromItinerary(p: Itinerary, known: Known = {}) {
   const all = await load();
   const t = blank(p.title, p.start, p.end, 'ai');
   t.stays = p.stays ?? [];
+  Object.assign(t, known);
   // keep every date of the trip, filled from the AI plan where it has that day
   const byDate = new Map(p.days.map(d => [d.date, d]));
   t.days = t.days.map(d => byDate.get(d.date) ?? d);
@@ -131,10 +137,10 @@ export async function createFromItinerary(p: Itinerary) {
 }
 
 /** Put a re-tuned AI plan into the trip made from it earlier; expenses, packing, people and notes stay. */
-export async function updateFromItinerary(id: string, p: Itinerary) {
+export async function updateFromItinerary(id: string, p: Itinerary, known: Known = {}) {
   const byDate = new Map(p.days.map(d => [d.date, d]));
   await updateTrip(id, t => ({
-    ...t, name: p.title, start: p.start, end: p.end, stays: p.stays ?? [],
+    ...t, ...known, name: t.named || t.source === 'manual' ? t.name : p.title, start: p.start, end: p.end, stays: p.stays ?? [],
     days: [...datesBetween(p.start, p.end).map(date => byDate.get(date) ?? { date, theme: '', items: [] }),
       ...p.days.filter(d => d.date < p.start || d.date > p.end)],
   }));

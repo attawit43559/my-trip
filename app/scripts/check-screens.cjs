@@ -40,7 +40,7 @@ const past = { ...now, id: 'past', name: 'ทะเลกระบี่', start
 const next = { ...now, id: 'next', name: 'โซล เกาหลี', start: plus(40), end: plus(45), days: now.days.slice(0, 6).map((d, i) => ({ ...d, date: plus(40 + i) })) };
 
 const SIZES = [['iPhone-SE', 375, 667], ['iPhone-15', 393, 852], ['iPhone-ProMax', 430, 932]].filter(x => !process.env.ONLY || x[0] === process.env.ONLY);
-const ONLY_FLOWS = !!process.env.FLOWS;
+const ONLY_FLOWS = !!process.env.FLOWS || process.env.PART === '0';
 const SCREENS = [
   ['home', '/', [now, next, past]], ['home-past-only', '/', [past]], ['home-first', '/', []],
   ['create', '/create', []], ['new-trip', '/trip/new', []], ['ai-chat', '/ideas', []], ['settings', '/settings', []], ['ai-key', '/ai-key', []],
@@ -195,7 +195,8 @@ async function seed(pg, trips) {
     }
     // ---- bug flows ----
     errs.length = 0;
-    const flow = async (label, fn) => { try { await fn(); report.push({ dev, scr: 'flow:' + label, found: errs.splice(0).map(e => ['error', e]) }); } catch (e) { await pg.screenshot({ path: `${shots}/${dev}__FAIL-${label}.png` }).catch(() => {}); problems++; report.push({ dev, scr: 'flow:' + label, found: [['error', 'ขั้นตอนพัง: ' + e.message.split('\n')[0]], ...errs.splice(0).map(x => ['error', x])] }); } };
+    let nth = 0; // PART=0 or PART=1 runs half of the flows, so two runs can share the work
+    const flow = async (label, fn) => { if (process.env.PART && nth++ % 2 !== +process.env.PART) return; try { await fn(); report.push({ dev, scr: 'flow:' + label, found: errs.splice(0).map(e => ['error', e]) }); } catch (e) { await pg.screenshot({ path: `${shots}/${dev}__FAIL-${label}.png` }).catch(() => {}); problems++; report.push({ dev, scr: 'flow:' + label, found: [['error', 'ขั้นตอนพัง: ' + e.message.split('\n')[0]], ...errs.splice(0).map(x => ['error', x])] }); } };
     await flow('สร้างทริปเอง', async () => {
       await seed(pg, []); await pg.goto('http://localhost:8099/create'); await pg.waitForTimeout(1200);
       await pg.getByText('วางแผนเอง', { exact: true }).click(); await pg.waitForTimeout(800);
@@ -293,7 +294,7 @@ async function seed(pg, trips) {
       await pg.goto('http://localhost:8099/ideas'); await pg.waitForSelector('text=ร่างทริป'); await pg.waitForTimeout(500); await pg.getByText('วัน 3', { exact: true }).click(); await pg.waitForTimeout(300);
       await pg.getByLabel('ให้ AI เสนอที่อื่นแทน สวนอุเอโนะ').click(); await pg.getByText('KidZania', { exact: true }).click(); await pg.waitForTimeout(300);
       pg.once('dialog', d => d.accept());
-      await pg.getByText('ใส่ลงทริป', { exact: true }).click(); await pg.waitForURL(/\/trip\//, { timeout: 5000 }); await pg.waitForTimeout(500);
+      await pg.getByText('อัปเดตทริปนี้', { exact: true }).click(); await pg.waitForURL(/\/trip\//, { timeout: 5000 }); await pg.waitForTimeout(500);
       const saved = await pg.evaluate(() => JSON.parse(localStorage.getItem('trips')));
       if (saved.length !== 1 || !JSON.stringify(saved).includes('KidZania')) throw new Error(`อัปเดตทริปเดิมไม่ได้ (มี ${saved.length} ทริป)`);
       await pg.unroute(/generativelanguage\.googleapis\.com/);
@@ -306,8 +307,12 @@ async function seed(pg, trips) {
       const good = async at => { const p = await plan(), d3 = p.days[2].items.find(x => x.name.includes('จิบลิ')); if (!d3?.fixed || d3.time !== '10:00' || p.stays[0].name !== 'Mitsui Garden Hotel Ueno' || p.stays.length !== 1 || !p.days[0].items[0].name.includes('TG640') || !p.days[3].items.at(-1).name.includes('TG641') || p.days[3].items.some(x => x.time > '14:00')) throw new Error(`ข้อมูลเดิมไม่อยู่ในแผน (${at}): ` + JSON.stringify(p.days.map(d => d.items.map(x => x.time + x.name)))); };
       // from the new-trip screen
       await seed(pg, []); await pg.evaluate(() => localStorage.setItem('gemini_api_key', 'test'));
-      await pg.goto('http://localhost:8099/create'); await pg.waitForTimeout(1200); await pg.getByText('มีตั๋ว ที่พัก หรือแผนบางส่วนแล้ว', { exact: true }).click(); await pg.waitForSelector('text=เลือกรูปหรือภาพหน้าจอ'); await pg.waitForTimeout(700);
+      await pg.goto('http://localhost:8099/create'); await pg.waitForTimeout(1200); await pg.getByText('มีตั๋ว ที่พัก หรือแผนบางส่วนแล้ว', { exact: true }).click(); await pg.waitForSelector('text=เลือกไฟล์ PDF'); await pg.waitForTimeout(700);
       await audited('have-1-add');
+      const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.getByText('เลือกไฟล์ PDF', { exact: true }).click()]); await fc.setFiles({ name: 'E-ticket_receipt_TG640_BKK-NRT.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') });
+      await pg.getByLabel(/^เอาไฟล์ E-ticket/).waitFor({ timeout: 5000 }); await audited('have-1-pdf');
+      const [rq] = await Promise.all([pg.waitForRequest(r => /generateContent/.test(r.url())), pg.getByText('ให้ AI อ่าน', { exact: true }).click()]); if (JSON.parse(rq.postData()).contents[0].parts[0].inlineData?.data !== Buffer.from('%PDF-1.4 test').toString('base64')) throw new Error('ไฟล์ PDF ไม่ถูกส่งไปอ่าน');
+      await pg.waitForSelector('text=อ่านได้ตามนี้ ถูกไหม'); await pg.getByText('ใส่เพิ่ม', { exact: true }).click();
       await readIn('ไม่มีอะไร'); await pg.waitForSelector('text=/^ยังหาตั๋ว/');
       await readIn('TG640 3 เม.ย.'); await pg.waitForSelector('text=อ่านได้ตามนี้ ถูกไหม'); await pg.waitForTimeout(300);
       await audited('have-2-check');
@@ -329,6 +334,37 @@ async function seed(pg, trips) {
       await pg.goto('http://localhost:8099/ideas'); await pg.getByText('มีตั๋ว ที่พัก หรือแผนบางส่วนแล้ว', { exact: true }).click({ timeout: 8000 }); await pg.waitForTimeout(600); await readIn('TG640'); await pg.getByText('ใช้ข้อมูลนี้', { exact: true }).click(); await pg.waitForSelector('text=/^ปรับ(ทั้งแผน|วัน).*แล้ว/', { timeout: 20000 }); await pg.waitForTimeout(500);
       const p = await plan(); if (!p.days[2].items.some(x => x.name.includes('จิบลิ')) || p.stays[0].name !== 'Mitsui Garden Hotel Ueno') throw new Error('ใส่ข้อมูลลงแผนที่มีอยู่ไม่ได้');
       await audited('have-6-merged');
+      await pg.unroute(/generativelanguage\.googleapis\.com/);
+    });
+    await flow('AI กับทริปที่เลือก ไม่ปนกับทริปอื่น', async () => {
+      await pg.route(/generativelanguage\.googleapis\.com/, fakeGemini);
+      const other = { ...ITIN, title: 'ฉงชิ่ง 4 วัน' }, mk = (id, p) => ({ ...now, id, name: p.title, start: p.start, end: p.end, stays: p.stays, days: p.days, expenses: now.expenses });
+      const setup = async saved => { await seed(pg, [mk('cq', other), mk('tyo', { ...ITIN, stays: [{ ...ITIN.stays[0], nights: ITIN.stays[0].nights.slice(0, 1) }] })]); await pg.evaluate(([p, saved]) => { localStorage.setItem('gemini_api_key', 'test'); localStorage.setItem('ideas:plan', JSON.stringify(p)); if (saved) localStorage.setItem('ideas:savedPlan', JSON.stringify({ sig: JSON.stringify(p), id: 'cq' })); localStorage.setItem('ideas:chat', JSON.stringify([{ role: 'user', text: 'ฉงชิ่ง 4 วัน', at: 5 }, { role: 'assistant', text: 'ได้เลยครับ\n```json\n' + JSON.stringify(p) + '\n```', at: 6 }])); }, [other, saved]); };
+      const seen = () => pg.evaluate(() => document.body.innerText.includes('ฉงชิ่ง'));
+      // new trip: nothing of the other trip behind the sheet, and closing leads back with the typed text
+      await setup(true); await pg.goto('http://localhost:8099/create'); await pg.waitForTimeout(1000); await pg.getByPlaceholder('ญี่ปุ่นต้นเมษา 4 คน มีลูกเล็ก').fill('โอซาก้า');
+      await pg.getByText('มีตั๋ว ที่พัก หรือแผนบางส่วนแล้ว', { exact: true }).click(); await pg.waitForSelector('text=เลือกไฟล์ PDF'); await pg.waitForTimeout(600);
+      if (await seen()) throw new Error('แผนทริปเก่าโผล่ตอนเริ่มทริปใหม่');
+      await pg.getByText('ปิด', { exact: true }).click(); await pg.waitForTimeout(900);
+      if (await seen() || await pg.getByPlaceholder('ญี่ปุ่นต้นเมษา 4 คน มีลูกเล็ก').inputValue() !== 'โอซาก้า') throw new Error('ปิดแล้วไม่กลับหน้าทริปใหม่');
+      // a ticket into the trip that is open, not into the one last talked about
+      await pg.goto('http://localhost:8099/trip/tyo'); await pg.waitForTimeout(1200);
+      const f = await pg.evaluate(audit); report.push({ dev, scr: 'trip-ai-buttons', found: f }); problems += f.filter(x => !['small-tap', 'tiny-text', 'truncated'].includes(x[0])).length; await pg.screenshot({ path: `${shots}/${dev}__trip-ai-buttons.png` });
+      await pg.getByText('ใส่ตั๋วหรือที่พักที่มี', { exact: true }).click(); await pg.getByLabel('ข้อมูลที่มีอยู่แล้ว').fill('TG640'); if (await pg.evaluate(() => localStorage.getItem('ideas:chat').includes('ฉงชิ่ง'))) throw new Error('แชตยังเป็นทริปอื่น');
+      if (await pg.evaluate(() => JSON.parse(localStorage.getItem('ideas:plan')).stays[0].nights.length) !== 1) throw new Error('คืนที่พักของทริปถูกเปลี่ยน');
+      await pg.getByText('ให้ AI อ่าน', { exact: true }).click(); await pg.getByText('ใช้ข้อมูลนี้', { exact: true }).click(); await pg.waitForSelector('text=/^ปรับ(ทั้งแผน|วัน).*แล้ว/', { timeout: 20000 }); await pg.waitForTimeout(400); await pg.screenshot({ path: `${shots}/${dev}__trip-ai-merged.png` });
+      pg.once('dialog', d => d.accept()); await pg.getByText('อัปเดตทริปนี้', { exact: true }).click(); await pg.waitForURL(/\/trip\/tyo/, { timeout: 5000 }); await pg.waitForTimeout(500);
+      const all = await pg.evaluate(() => JSON.parse(localStorage.getItem('trips'))), t = all.find(x => x.id === 'tyo'), c = all.find(x => x.id === 'cq');
+      if (all.length !== 2 || !JSON.stringify(t.days).includes('จิบลิ') || JSON.stringify(c.days).includes('จิบลิ') || !t.expenses.length) throw new Error('ข้อมูลลงผิดทริป');
+      if (t.have?.flights?.length !== 2) throw new Error('ตั๋วไม่ถูกจำไว้กับทริป');
+      // opened again after a change by hand: the change and the ticket are both there
+      await pg.evaluate(() => { const a = JSON.parse(localStorage.getItem('trips')); a.find(x => x.id === 'tyo').days[1].items.push({ time: '20:00', name: 'แก้เองกับมือ', place_query: '', type: 'food' }); localStorage.setItem('trips', JSON.stringify(a)); });
+      await pg.goto('http://localhost:8099/trip/tyo'); await pg.waitForTimeout(1000); await pg.getByText('ปรับกับ AI', { exact: true }).click(); await pg.waitForSelector('text=ร่างทริป'); await pg.waitForTimeout(400);
+      if (!(await pg.evaluate(() => localStorage.getItem('ideas:plan').includes('แก้เองกับมือ') && localStorage.getItem('ideas:chat').includes('TG640')))) throw new Error('ที่แก้เองหรือตั๋วหายเมื่อเปิดกับ AI อีกครั้ง');
+      // an unsaved plan about another trip is not dropped without asking
+      await setup(false); await pg.goto('http://localhost:8099/trip/tyo'); await pg.waitForTimeout(1200);
+      let q = ''; pg.once('dialog', d => { q = d.message(); d.dismiss(); }); await pg.getByText('ปรับกับ AI', { exact: true }).click(); await pg.waitForTimeout(600);
+      if (!q.includes('ฉงชิ่ง') || !(await pg.evaluate(() => localStorage.getItem('ideas:chat').includes('ฉงชิ่ง')))) throw new Error('ทิ้งแผนค้างโดยไม่ถาม');
       await pg.unroute(/generativelanguage\.googleapis\.com/);
     });
     await flow('AI แนะนำช่วงเวลา แถบสรุป และลองอีกครั้ง', async () => {

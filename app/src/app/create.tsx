@@ -4,7 +4,7 @@
 // and an AI plan still open can be continued from here.
 import { useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLongWeekends, Window } from '../lib/windows';
 import { thaiRange } from '../lib/dates';
@@ -22,7 +22,8 @@ const ICON: Record<string, string> = { 'สงกรานต์': 'sun', 'ป�
 export default function Create() {
   const inset = useSafeAreaInsets();
   const kb = useKeyboard();
-  const [q, setQ] = useState('');
+  const { q: typed } = useLocalSearchParams<{ q?: string }>(); // back from adding tickets: what was typed is still there
+  const [q, setQ] = useState(typed ?? '');
   const wins = useLongWeekends(3);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   useFocusEffect(useCallback(() => { getApiKey().then(k => setHasKey(!!k)).catch(() => setHasKey(false)); }, []));
@@ -73,7 +74,7 @@ export default function Create() {
           <Icon name="plus" size={16} />
           <View style={{ flex: 1 }}>
             <Text style={s.chipT}>มีตั๋ว ที่พัก หรือแผนบางส่วนแล้ว</Text>
-            <Text style={s.chipS}>วางข้อความหรือเลือกรูป แล้วให้ AI จัดต่อ</Text>
+            <Text style={s.chipS}>วางข้อความ รูป หรือ PDF แล้วให้ AI จัดต่อ</Text>
           </View>
           <Icon name="next" size={16} color={C.muted} />
         </Pressable>

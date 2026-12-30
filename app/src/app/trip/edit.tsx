@@ -13,7 +13,7 @@ function Form({ trip }: { trip: Trip }) {
   const lost = trip.days.filter(d => (d.date < start || d.date > end) && d.items.length).length;
   const ok = name.trim() && end >= start;
   async function save() {
-    await updateTrip(trip.id, t => ({ ...retime(t, start, end), name: name.trim() }));
+    await updateTrip(trip.id, t => ({ ...retime(t, start, end), name: name.trim(), named: t.named || name.trim() !== t.name }));
     router.back();
   }
   async function del() {

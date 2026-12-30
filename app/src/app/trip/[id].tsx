@@ -4,7 +4,9 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '../../lib/supabase';
 import { createInvite, useSession } from '../../lib/sync';
-import { Trip, updateTrip, useTrip } from '../../lib/trips';
+import { allTrips, Trip, updateTrip, useTrip } from '../../lib/trips';
+import { openTripWithAI } from '../../lib/draft';
+import { getApiKey } from '../../lib/storage';
 import Timeline, { dayProgress, NextCard } from '../../lib/Timeline';
 import Expenses from '../../lib/Expenses';
 import PlanMap, { located } from '../../lib/PlanMap';
@@ -82,12 +84,18 @@ function MapTab({ trip, day, setDay }: { trip: Trip; day: number; setDay: (i: nu
   );
 }
 
+// The router may show another trip in the same screen; the key gives each trip its own day, invite code and typed text.
 export default function TripScreen() {
-  const { id, tab: tab0 } = useLocalSearchParams<{ id: string; tab?: string }>();
+  const { id, tab } = useLocalSearchParams<{ id: string; tab?: string }>();
+  return <TripBody key={id} id={id} tab0={tab} />;
+}
+
+function TripBody({ id, tab0 }: { id: string; tab0?: string }) {
   const { ready, trip } = useTrip(id);
   const inset = useSafeAreaInsets();
   const [tab, setTab] = useState<TabKey>(tab0 === 'pack' || tab0 === 'notes' ? 'more' : (tab0 as TabKey) ?? 'plan');
   const [day, setDay] = useState<number | null>(null);
+  const opening = useRef(false);
   const [newPack, setNewPack] = useState('');
   const { session } = useSession();
   const [invite, setInvite] = useState<{ code?: string; err?: string; busy?: boolean } | null>(null);
@@ -110,6 +118,14 @@ export default function TripScreen() {
       Share.share({ message: `ชวนเข้าทริป "${trip!.name}" ในแอป My Trip\nรหัสชวน: ${code}\nเปิดแอป > ทริปใหม่ > ใส่รหัสชวน (ใช้ได้ 14 วัน)` }).catch(() => {});
     } catch (e) { setInvite({ err: (e as Error).message }); }
   }
+  const withAI = async (have: boolean) => {
+    if (opening.current) return;
+    opening.current = true;
+    try {
+      if (!(await getApiKey().catch(() => null))) router.push('/ai-key');
+      else await openTripWithAI(trip!, await allTrips(), have);
+    } finally { opening.current = false; }
+  };
   const addPack = () => { const v = newPack.trim(); if (v) { updateTrip(id, t => { t.packing.push({ text: v, done: false }); return t; }); setNewPack(''); } };
 
   const tabs = [
@@ -142,6 +158,10 @@ export default function TripScreen() {
             <DayStrip trip={trip} day={di} setDay={setDay} />
             {prog.next >= 0 && <NextCard day={d} next={prog.next} nowMin={prog.nowMin} />}
             {stay && <View style={s.stay}><Icon name="hotel" size={16} color={C.muted} /><Text style={[s.small, { flex: 1 }]}>คืนนี้พักที่ {stay.name}{stay.area ? ` · ${stay.area}` : ''}</Text></View>}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <Pressable style={[s.pill, { backgroundColor: C.soft }]} onPress={() => withAI(false)} accessibilityRole="button"><Text style={s.pillT}>ปรับกับ AI</Text></Pressable>
+              <Pressable style={[s.pill, { backgroundColor: C.soft }]} onPress={() => withAI(true)} accessibilityRole="button"><Text style={s.pillT}>ใส่ตั๋วหรือที่พักที่มี</Text></Pressable>
+            </View>
             <Timeline day={d} cur={prog.cur} onOpen={idx => router.push({ pathname: '/trip/item', params: { id, day: String(di), idx: String(idx) } })} />
           </>}
 
