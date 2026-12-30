@@ -7,7 +7,7 @@ import MapView, { Marker, Polyline } from 'react-native-maps';
 import { ItineraryItem } from './types';
 import { C, F } from './theme';
 import { MUTED_STYLE } from './plan/mapStyle';
-import { located, timeTags } from './dayMap';
+import { extent, located, timeTags } from './dayMap';
 import { useLegs } from './routes';
 
 export { located };
@@ -20,11 +20,12 @@ export default function PlanMap({ items, full, focus, onPick, bottomInset = 0, h
   const legs = useLegs(pts, still);
   const pad = full ? { top: 120, right: 50, bottom: bottomInset + 40, left: 50 } : { top: 40, right: 40, bottom: 30, left: 40 };
   const key = pts.map(p => `${p.lat},${p.lon}`).join('|');
+  const routed = legs.some(Boolean);
   useEffect(() => {
     if (!pts.length) return;
-    const t = setTimeout(() => ref.current?.fitToCoordinates(pts.map(p => ({ latitude: p.lat, longitude: p.lon })), { edgePadding: pad, animated: true }), 300);
+    const t = setTimeout(() => ref.current?.fitToCoordinates(extent(pts, legs).map(p => ({ latitude: p.lat, longitude: p.lon })), { edgePadding: pad, animated: true }), 300);
     return () => clearTimeout(t);
-  }, [key, full]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, full, routed]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!pts.length) return full ? <View style={{ flex: 1, backgroundColor: C.soft }} /> : null;
   const lats = pts.map(p => p.lat), lons = pts.map(p => p.lon);
   const region = {
@@ -62,7 +63,7 @@ export default function PlanMap({ items, full, focus, onPick, bottomInset = 0, h
           );
         })}
       </MapView>
-      {legs.some(Boolean) && <RouteCredit top={full} />}
+      {routed && <RouteCredit top={full} />}
     </View>
   );
 }

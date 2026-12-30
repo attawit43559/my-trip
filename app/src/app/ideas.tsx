@@ -112,7 +112,7 @@ export default function PlanWithAI() {
     const next: ChatMsg[] = [...base, { role: 'user', text: t, at: Date.now() }];
     setChat(next); setInput(''); setError(null); setStage({ done: [], now: 'กำลังอ่านโจทย์' }); setLive(null);
     Keyboard.dismiss();
-    setAnswers({ at: -1, list: [] }); setTunePick({ at: -1, on: [] });
+    setAnswers({ at: -1, list: [] }); setTunePick({ at: -1, on: [] }); setPlacePick({ at: -1, on: [] });
     briefWas.current = { at: next.length, brief };
     await startRun(async run => {
       try {
@@ -135,7 +135,7 @@ export default function PlanWithAI() {
 
   const choose = (o: Option) => { setChoice(o); send(`เลือก ${o.title} (พักที่ ${o.base})`, { tap: { option: o } }); };
   const chooseWhen = (w: When) => send(pickTime(w), { tap: { when: w } });
-  const reset = () => askDiscard(() => { cancelRun(); setStage(null); setLive(null); setChat([]); setPlan(null); setChoice(null); setSavedAs(null); setBrief(emptyBrief); setError(null); setAnswers({ at: -1, list: [] }); setTunePick({ at: -1, on: [] }); });
+  const reset = () => askDiscard(() => { cancelRun(); setStage(null); setLive(null); setChat([]); setPlan(null); setChoice(null); setSavedAs(null); setBrief(emptyBrief); setError(null); setAnswers({ at: -1, list: [] }); setTunePick({ at: -1, on: [] }); setPlacePick({ at: -1, on: [] }); });
   const lastMsg = chat[chat.length - 1];
   const unanswered = !stage && lastMsg?.role === 'user' ? lastMsg.text : null;
   const retry = () => { if (unanswered) send(unanswered, { base: chat.slice(0, -1) }); };
@@ -221,7 +221,8 @@ export default function PlanWithAI() {
   // Places to go: the AI's own picks are ticked to begin with. Asking for more keeps what is ticked.
   const placesOn = placePick.at === lastIdx ? placePick.on : firstPicks(places, tripLength());
   const togglePlace = (n: string) => setPlacePick({ at: lastIdx, on: placesOn.includes(n) ? placesOn.filter(x => x !== n) : [...placesOn, n] });
-  const morePlaces = (t: string) => send([...(placesOn.length ? [`เลือกไว้แล้ว: ${placesOn.join(', ')}`] : []), t].join('\n'), { tap: {} });
+  // What is typed or changed in the trip bar may alter the trip itself, so only the ready-made buttons skip reading it.
+  const morePlaces = (t: string, tap?: Tap) => send([...(placesOn.length ? [`เลือกไว้แล้ว: ${placesOn.join(', ')}`] : []), t].join('\n'), { tap });
   const planPlaces = () => send(placesOn.length ? `ที่อยากไป: ${placesOn.join(', ')}\n${MAKE_PLAN}` : `ให้ AI เลือกสถานที่ให้\n${MAKE_PLAN}`, { tap: placesOn.length ? { brief: { places: `${placesOn.length} ที่` } } : {} });
   // The trip bar while questions are open: answer the matching question, or take the answers so far along.
   const sendSlot = (t: string) => {
@@ -229,6 +230,7 @@ export default function PlanWithAI() {
     const i = asking && slot ? asks.findIndex(a => a.id === (slot === 'งบ' ? 'budget' : 'who')) : -1;
     if (i >= 0) { setBrief({ ...brief, [slot === 'งบ' ? 'budget' : 'who']: v }); answer(i, v); return; }
     const sofar = asking ? asks.flatMap((a, k) => (given[k] ? [`${a.q}: ${given[k]}`] : [])) : [];
+    if (choosing) { morePlaces(t); return; }
     send([...sofar, t].join('\n'));
   };
   // Typing while a question is open answers that question.
@@ -323,7 +325,7 @@ export default function PlanWithAI() {
 
         {!slotOpen && (
           <Dock
-            quick={typing || busy ? [] : quick} onQuick={t => (choosing ? morePlaces(t) : send(t))} busy={!!stage}
+            quick={typing || busy ? [] : quick} onQuick={t => (choosing ? morePlaces(t, {}) : send(t))} busy={!!stage}
             primary={typing ? null : tuneOn.length && !busy ? { label: `ปรับแผนตามที่เลือก (${tuneOn.length})`, onPress: () => send(`ปรับแผน: ${tuneOn.join(' / ')}`, { tap: {} }) } : choosing ? { label: placesOn.length ? `จัดแผนจากที่เลือก (${placesOn.length})` : 'ให้ AI เลือกแล้วจัดแผนให้', onPress: planPlaces } : plan ? { label: saved ? 'เปิดทริปนี้' : 'ใส่ลงทริป', onPress: save } : null}
             input={input} setInput={setInput} onSend={sendInput}
             placeholder={openAsk >= 0 ? 'หรือพิมพ์คำตอบเอง' : choosing ? 'มีที่อยากไปอีก พิมพ์บอกได้' : plan ? 'บอกสิ่งที่อยากปรับ เช่น ขอพักบ่าย' : 'พิมพ์ปรับเพิ่ม เช่น ไม่อยากเดินเยอะ'}

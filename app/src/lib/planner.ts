@@ -30,7 +30,7 @@ export const ANSWER_SYSTEM = (profile: Profile) => `คุณคือผู้�
 - ถ้าผู้ใช้บอกแค่เดือนหรือฤดู ให้บอกสั้น ๆ ว่าใช้ช่วงวันไหนคิดให้ และปรับได้
 ขั้นตอน (ทำทีละขั้น ห้ามข้าม ยกเว้นเมื่อแอปสั่งให้ถามช่วงเวลาก่อน):
 1) ยังไม่ได้เลือกปลายทาง: เสนอ 3 ตัวเลือก (ตัวหลักก่อน) ในบล็อก \`\`\`options เป็น JSON array:
-[{"title":str,"base":str,"city":"ชื่อเมืองหลักภาษาอังกฤษ","country":alpha-2,"lat":number,"lon":number,"weather":"เช่น 10–17° · ซากุระเต็มที่","why":"เหตุผลสั้น 1 ประโยค","tradeoff":str,"tags":["คำสั้น ไม่เกิน 3 คำ"]}]
+[{"title":"ชื่อเมืองหรือเส้นทาง ไม่เกิน 18 ตัวอักษร เช่น โตเกียว + ฟูจิ","base":str,"city":"ชื่อเมืองหลักภาษาอังกฤษ","country":alpha-2,"lat":number,"lon":number,"weather":"เช่น 10–17° · ซากุระเต็มที่","why":"เหตุผลสั้น 1 ประโยค","tradeoff":str,"tags":["คำสั้น ไม่เกิน 3 คำ"]}]
    3 ตัวเลือกต้องต่างกันจริงทั้งบรรยากาศและจุดเด่น why บอกว่าเหมาะกับผู้เดินทางกลุ่มนี้ตรงไหน ถ้าผู้ใช้ขอดูที่อื่น ห้ามเสนอที่ที่เคยเสนอแล้ว
 2) ผู้ใช้เลือกปลายทางแล้ว แต่ยังไม่ได้ตอบเรื่องสไตล์: ถาม 3-5 ข้อในบล็อก \`\`\`ask (ห้ามจัดแผนรายวันในขั้นนี้) เป็น JSON array:
 [{"id":str,"q":"คำถามสั้น","type":"one"|"many","choices":[{"label":"คำสั้น","hint":"ถ้าเลือกข้อนี้จะได้อะไร 1 ประโยค"}],"default":[index]}]
@@ -272,29 +272,46 @@ function mergeDays(plan: Itinerary, changed: Itinerary['days']): Itinerary | nul
   if (!by.size || days.some((d, i) => i > 0 && daysUntil(d.date, days[i - 1].date) !== 1)) return null;
   return { ...plan, start: days[0].date, end: days[days.length - 1].date, days };
 }
-const RESIZE = /(ลด|เพิ่ม|ตัด|ขยาย|ย่อ|เปลี่ยน|เหลือ|อยู่ต่อ|เป็น)[^\n]*?(\d+)\s*(วัน|คืน)|(ตัด|ลบ|เพิ่ม|ลด|อยู่ต่อ)\s*(อีก\s*)?(หนึ่ง\s*|1\s*)?วัน/;
-const DAY_REF = /วัน(?:ที่)?\s*(\d+(?:\s*(?:,|และ|กับ|-|–|ถึง)\s*(?:วัน(?:ที่)?\s*)?\d+)*)(?!\d|\s*(?:วัน|คืน|ที่|แห่ง|โมง|ชม|:|ม\.ค|ก\.พ|มี\.ค|เม\.ย|พ\.ค|มิ\.ย|ก\.ค|ส\.ค|ก\.ย|ต\.ค|พ\.ย|ธ\.ค))/g;
+const MONTH = '(?:ม\\.?ค|ก\\.?พ|มี\\.?ค|เม\\.?ย|พ\\.?ค|มิ\\.?ย|ก\\.?ค|ส\\.?ค|ก\\.?ย|ต\\.?ค|พ\\.?ย|ธ\\.?ค|มกรา|กุมภา|มีนา|เมษา|พฤษภา|มิถุนา|กรกฎา|สิงหา|กันยา|ตุลา|พฤศจิกา|ธันวา)';
+const DAY_REF = new RegExp(`วัน(?:ที่)?\\s*(\\d+(?:\\s*(?:,|และ|กับ|-|–|ถึง)\\s*(?:วัน(?:ที่)?\\s*)?\\d+)*)(?!\\d|\\s*(?:วัน(?!เดียว)|คืน|ที่|แห่ง|โมง|ชม|:\\d|${MONTH}))`, 'g');
+const refDays = (m: string) => {
+  const nums = m.match(/\d+/g)!.map(Number);
+  return /[-–]|ถึง/.test(m) && nums.length === 2 && nums[1] >= nums[0] ? Array.from({ length: Math.min(40, nums[1] - nums[0] + 1) }, (_, i) => nums[0] + i) : nums;
+};
+const WORDS = ['หนึ่ง', 'สอง', 'สาม', 'สี่', 'ห้า', 'หก', 'เจ็ด', 'แปด', 'เก้า', 'สิบ'];
+/** How many days the user asked the trip to shrink to: a number, 'fewer' if not said how many, null if not asked. */
+function shrinkTo(asked: string, n: number): number | 'fewer' | null {
+  const dropped: number[] = [];
+  const t = WORDS.reduce((x, w, i) => x.replace(new RegExp(`${w}(?=\\s*(วัน|คืน))`, 'g'), String(i + 1)), asked)
+    .replace(DAY_REF, (_, m: string) => { dropped.push(...refDays(m)); return 'วัน#'; });
+  if (/(ตัด|ลบ|เอา)\s*วัน#[^\n]*(ออก|ทิ้ง)|(ตัด|ลบ)\s*วัน#\s*$/.test(t)) return n - new Set(dropped).size;
+  const to = t.match(/(?:เหลือ|เป็น|แค่|เพียง)\s*(\d+)\s*(วัน|คืน)/);
+  if (to) return Number(to[1]) + (to[2] === 'คืน' ? 1 : 0);
+  const by = t.match(/(?:ลด|ตัด|กลับเร็วขึ้น|กลับก่อน|สั้นลง)[^\d\n#]{0,12}(\d+)\s*(?:วัน|คืน)/);
+  if (by) return Number(by[1]) < n / 2 ? n - Number(by[1]) : Number(by[1]);
+  return /(ตัด|ลด|ลบ)\s*(จำนวน)?วัน(?!#)|กลับเร็วขึ้น|ทริปสั้นลง/.test(t) ? 'fewer' : null;
+}
+/** The user asked for other travel dates, not just another time of day for one stop. */
+const newDates = (t: string) => new RegExp(`^ช่วงเวลา:|เปลี่ยน(?:วันเดินทาง|ช่วง|เดือน|วันไป)|เลื่อน(?:ทริป|วันเดินทาง|วันไป|ออกไป|ไปอีก|ไปเดือน)|\\d{4}-\\d{2}-\\d{2}|(?:ไป|เป็น|เลื่อน)[^\\n]*\\d+\\s*${MONTH}`, 'm').test(t);
+const inRow = (days: Itinerary['days']) => days.every((d, i) => !i || daysUntil(d.date, days[i - 1].date) === 1);
 /** The days a request is about, or null when it is about the whole plan ("ย้าย" and "สลับ" touch other days too). */
 function daysNamed(asked: string, n: number): number[] | null {
-  if (/ย้าย|สลับ|ทุกวัน|ทั้งทริป|วันอื่น|ทั้งแผน/.test(asked)) return null;
-  const parts = asked.replace(/^ปรับแผน:/, '').split(' / ').map(part => [...part.matchAll(DAY_REF)].flatMap(m => {
-    const nums = m[1].match(/\d+/g)!.map(Number);
-    return /[-–]|ถึง/.test(m[1]) && nums.length === 2 && nums[1] >= nums[0] ? Array.from({ length: Math.min(40, nums[1] - nums[0] + 1) }, (_, i) => nums[0] + i) : nums;
-  }).filter(d => d >= 1 && d <= n));
+  if (/ย้าย|สลับ|ไปไว้|ไปใส่|มาไว้|ไปวัน|จากวัน|ทุกวัน|ทั้งทริป|วันอื่น|ทั้งแผน/.test(asked)) return null;
+  const parts = asked.replace(/^ปรับแผน:/, '').split(' / ').map(part => [...part.matchAll(DAY_REF)].flatMap(m => refDays(m[1])).filter(d => d >= 1 && d <= n));
   return parts.every(p => p.length) ? parts.flat() : null;
 }
 /** The plan after a tuning answer. Days the user did not ask about stay exactly as they were, and days can only
  *  disappear when the user asked for a shorter trip: the model likes to send back just the day it changed. */
 export function tuned(plan: Itinerary, answer: Itinerary, asked: string): Itinerary | null {
   const n = plan.days.length, len = answer.days.length;
-  const size = asked.match(RESIZE), wanted = size?.[2] ? Number(size[2]) + (size[3] === 'คืน' ? 1 : 0) : null;
-  const whole = (): Itinerary => ({ ...answer, title: answer.title || plan.title, stays: answer.stays.length ? answer.stays : plan.stays });
-  const shorter = size && !/เพิ่ม|อยู่ต่อ|ขยาย/.test(size[0]);
-  if (len < n && shorter && (wanted ? len === wanted || len === n - wanted : len === n - 1)) return cleanPlan(whole());
+  const whole = (): Itinerary | null => cleanPlan({ ...answer, title: answer.title || plan.title, stays: answer.stays.length ? answer.stays : plan.stays });
+  const fewer = shrinkTo(asked, n), moved = newDates(asked) && answer.days[0].date !== plan.days[0].date && inRow(answer.days);
+  if (moved && (len >= n - 1 || (len > 1 && !daysNamed(asked, n)))) return whole();
+  if (len < n && inRow(answer.days) && (fewer === 'fewer' ? len === n - 1 : len === fewer)) return whole();
   const known = answer.days.filter(d => plan.days.some(x => x.date === d.date));
-  if (!known.length) return len === n ? cleanPlan(whole()) : mergeDays(plan, answer.days); // other dates, or a day added at an end
+  if (!known.length) return len === n ? whole() : mergeDays(plan, answer.days); // other dates, or a day added at an end
   const named = daysNamed(asked, n);
-  const mine = named && !size ? known.filter(d => named.includes(plan.days.findIndex(x => x.date === d.date) + 1)) : [];
+  const mine = named && fewer === null ? known.filter(d => named.includes(plan.days.findIndex(x => x.date === d.date) + 1)) : [];
   const merged = mergeDays(plan, mine.length ? mine : answer.days);
   // Only a complete new version, or a request about the hotel, may change where to sleep.
   return merged && answer.stays.length && len >= n && (!mine.length || /พัก|โรงแรม|รีสอร์ต/.test(asked)) ? cleanPlan({ ...merged, stays: answer.stays }) : merged;
@@ -309,22 +326,27 @@ function latestPlan(history: ChatMsg[]): Itinerary | null {
   }
   return null;
 }
-/** "Show me the other days": nothing to work out, the plan on the phone is the answer. When an earlier answer
- *  lost days that nobody asked to drop, they come back from the last version that had them. */
-export function showPlan(history: ChatMsg[], plan: Itinerary): Itinerary | null {
+/** Requests the app answers by itself. "Show me the other days": the plan on the phone is the answer, and when an
+ *  earlier answer lost days that nobody asked to drop, they come back. "The earlier plan": one version back. */
+export function showPlan(history: ChatMsg[], plan: Itinerary): { plan: Itinerary; back?: boolean } | null {
   const t = history[history.length - 1].text;
-  if (!/(ดู|แสดง|โชว์|เอา|ขอ)[^\n]*(ทั้งหมด|ที่เหลือ|ทุกวัน|ครบ|วันอื่น|ทั้งแผน|เต็ม ?ๆ?|แผนเดิม)|(หายไปไหน|หายหมด|เหลือวันเดียว|มีแค่วัน)/.test(t) || /(เปลี่ยน|ปรับ|แก้|เพิ่ม|ลด|ตัด|ลบ|ย้าย|สลับ|เบา|เน้น|จัดใหม่|พักผ่อน|งบ|ราคา|โรงแรม|ร้าน|หรือไม่|ไหม)/.test(t)) return null;
-  let cut = history.length;
-  for (let i = history.length - 1; i >= 0; i--) {
-    const m = history[i];
-    if (m.role === 'user') { if (i < history.length - 1 && RESIZE.test(m.text)) break; continue; }
+  if (/(เปลี่ยน|ปรับ|แก้|เพิ่ม|ลด|ตัด|ลบ|ย้าย|สลับ|เบา|เน้น|จัดใหม่|พักผ่อน|งบ|ราคา|โรงแรม|ร้าน|ไหม)/.test(t)) return null;
+  const versions: Itinerary[] = []; // newest first, up to the last time the user asked for other dates or fewer days
+  const from = history.slice(0, -1);
+  for (let i = from.length - 1; i >= 0; i--) {
+    const m = from[i];
+    if (m.role === 'user') { if (shrinkTo(m.text, 99) !== null || newDates(m.text)) break; continue; }
     if (parseOptions(m.text).length || parseWhen(m.text).length || parseAsk(m.text).length || parsePlaces(m.text).length) break;
-    const p = parseItinerary(m.text);
-    if (p && p.days.length > plan.days.length && plan.days.every(d => p.days.some(x => x.date === d.date))) { cut = i; break; }
+    const p = parseItinerary(m.text); if (p) versions.push(p);
   }
-  if (cut === history.length) return plan;
-  const older = parseItinerary(history[cut].text)!;
-  return mergeDays(older, plan.days);
+  if (/(ขอ|เอา|กลับ|ใช้)[^\n]*(แผน|แบบ|อัน)(เดิม|ก่อนหน้า|ที่แล้ว)/.test(t)) {
+    const was = versions.find(p => JSON.stringify(p.days) !== JSON.stringify(plan.days));
+    return was ? { plan: was, back: true } : null;
+  }
+  if (!/(ดู|แสดง|โชว์)[^\n]*(ทั้งหมด|ที่เหลือ|ทุกวัน|ครบ|วันอื่น|ทั้งแผน|เต็ม)|(ขอ|เอา)\s*(แผน|วัน)[^\n]{0,8}(ทั้งหมด|ที่เหลือ|ทุกวัน|ครบ)|หายไปไหน|หายหมด|เหลือวันเดียว|มีแค่วัน/.test(t)) return null;
+  const fuller = versions.find(p => p.days.length > plan.days.length && plan.days.every(d => p.days.some(x => x.date === d.date)));
+  const all = fuller ? mergeDays(fuller, plan.days) : plan;
+  return all && { plan: all };
 }
 /** Dates whose stops differ between two versions of a plan. */
 export function changedDays(a: Itinerary | null, b: Itinerary | null): string[] {
@@ -422,7 +444,10 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
   const chat = history[0]?.at ?? 0;
   const plan = latestPlan(history);
   const kept = plan && showPlan(history, plan);
-  if (kept) return { text: `แผนครบทั้ง ${kept.days.length} วันอยู่ด้านล่างแล้วครับ แตะเลขวันเพื่อดูแต่ละวันได้เลย\n\`\`\`json\n${JSON.stringify(kept)}\n\`\`\``, model: '', facts: null, intent: known?.chat === chat ? known.intent : null, itinerary: kept };
+  if (kept) {
+    const say = kept.back ? 'กลับไปใช้แผนก่อนหน้าให้แล้วครับ' : `แผนครบทั้ง ${kept.plan.days.length} วันอยู่ด้านล่างแล้วครับ แตะเลขวันเพื่อดูแต่ละวันได้เลย`;
+    return { text: `${say}\n\`\`\`json\n${JSON.stringify(kept.plan)}\n\`\`\``, model: '', facts: null, intent: known?.chat === chat ? known.intent : null, itinerary: kept.plan };
+  }
   let facts: string | null = null; let intent: Intent | null = null; let whenSheet: WhenSheet | null = null;
   try {
     intent = intentFromTap(chat, tap) ?? await extractIntent(apiKey, history);

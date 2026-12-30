@@ -10,11 +10,21 @@ import { kmBetween, Spot } from './geo/home';
 export type Leg = { by: 'walk' | 'car'; min: number; m: number; path: [number, number][] };
 type Raw = { min: number; m: number; path: [number, number][] };
 
-let last = Promise.resolve();
-function turn<T>(job: () => Promise<T>): Promise<T> {
-  const mine = last.then(job);
-  last = mine.then(() => {}, () => {}).then(() => new Promise(r => setTimeout(r, 1100)));
-  return mine;
+// One request at a time, newest first; days the user has already left are not asked for at all.
+const queue: { wanted: () => boolean; go: () => Promise<unknown>; drop: () => void }[] = [];
+let busy = false;
+async function work() {
+  if (busy) return;
+  busy = true;
+  for (let j = queue.pop(); j; j = queue.pop()) {
+    if (!j.wanted()) { j.drop(); continue; }
+    await j.go();
+    await new Promise(r => setTimeout(r, 1100));
+  }
+  busy = false;
+}
+function turn<T>(wanted: () => boolean, job: () => Promise<T>): Promise<T> {
+  return new Promise((ok, no) => { queue.push({ wanted, go: () => job().then(ok, no), drop: () => no(new Error('left')) }); work(); });
 }
 const line = (t: string): [number, number][] => {
   const out: [number, number][] = []; let i = 0, a = 0, b = 0;
@@ -22,8 +32,8 @@ const line = (t: string): [number, number][] => {
   while (i < t.length) { a += next(); b += next(); out.push([a / 1e5, b / 1e5]); }
   return out;
 };
-async function ask(by: 'car' | 'foot', pts: Spot[]): Promise<Raw[]> {
-  return turn(async () => {
+async function ask(by: 'car' | 'foot', pts: Spot[], wanted: () => boolean): Promise<Raw[]> {
+  return turn(wanted, async () => {
     const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 12000);
     try {
       const at = pts.map(p => `${p.lon.toFixed(5)},${p.lat.toFixed(5)}`).join(';');
@@ -40,10 +50,11 @@ async function ask(by: 'car' | 'foot', pts: Spot[]): Promise<Raw[]> {
 const thin = (p: [number, number][]) => { const n = Math.ceil(p.length / 250); return n < 2 ? p : p.filter((_, i) => i % n === 0 || i === p.length - 1); };
 
 const FAR = 300; // km: a flight or a long train, not something to draw along streets
+const watching = new Map<string, number>(); // how many views show this day now
 const running = new Map<string, Promise<(Leg | null)[]>>();
 const keyOf = (pts: Spot[]) => 'route1:' + pts.map(p => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`).join(';');
 
-async function find(pts: Spot[]): Promise<{ legs: (Leg | null)[]; whole: boolean }> {
+async function find(pts: Spot[], wanted: () => boolean): Promise<{ legs: (Leg | null)[]; whole: boolean }> {
   const legs: (Leg | null)[] = Array(pts.length - 1).fill(null);
   let whole = true;
   const gap = legs.map((_, i) => kmBetween(pts[i], pts[i + 1]));
@@ -51,7 +62,7 @@ async function find(pts: Spot[]): Promise<{ legs: (Leg | null)[]; whole: boolean
     if (gap[a] > FAR || gap[a] < 0.04) continue;
     let b = a; while (b + 1 < legs.length && gap[b + 1] <= FAR && gap[b + 1] >= 0.04) b++;
     const run = pts.slice(a, b + 2), near = gap.slice(a, b + 1).some(g => g < 1.6);
-    const [car, foot] = await Promise.all([ask('car', run).catch(() => null), near ? ask('foot', run).catch(() => null) : null]);
+    const [car, foot] = await Promise.all([ask('car', run, wanted).catch(() => null), near ? ask('foot', run, wanted).catch(() => null) : null]);
     if (!car || (near && !foot)) whole = false;
     for (let i = a; i <= b; i++) {
       const c = car?.[i - a], f = foot?.[i - a];
@@ -70,7 +81,7 @@ function dayLegs(pts: Spot[]): Promise<(Leg | null)[]> {
   const job = (async () => {
     const hit = await loadJSON<(Leg | null)[] | null>(key, null);
     if (hit) return hit;
-    const { legs, whole } = await find(pts);
+    const { legs, whole } = await find(pts, () => !!watching.get(key));
     if (whole) await saveJSON(key, legs).catch(() => {});
     else running.delete(key); // try again next time
     return legs;
@@ -87,8 +98,9 @@ export function useLegs(pts: Spot[], off?: boolean): (Leg | null)[] {
   useEffect(() => {
     if (!key || off) return;
     let live = true;
+    watching.set(key, (watching.get(key) ?? 0) + 1);
     dayLegs(pts).then(legs => { if (live) setGot({ key, legs }); }).catch(() => {});
-    return () => { live = false; };
+    return () => { live = false; watching.set(key, (watching.get(key) ?? 1) - 1); };
   }, [key, off]); // eslint-disable-line react-hooks/exhaustive-deps
   return got.key === key ? got.legs : [];
 }

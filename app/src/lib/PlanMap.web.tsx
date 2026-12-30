@@ -5,7 +5,7 @@ import Svg, { Path } from 'react-native-svg';
 import { ItineraryItem } from './types';
 import { C, F } from './theme';
 import { fitFlat } from './geo/layout';
-import { located, timeTags } from './dayMap';
+import { extent, located, timeTags } from './dayMap';
 import { useLegs } from './routes';
 
 export { located };
@@ -17,7 +17,7 @@ export default function PlanMap({ items, full, focus, onPick, bottomInset = 0, h
   const [box, setBox] = useState({ width: 0, height: 0 });
   if (!pts.length) return full ? <View style={{ flex: 1, backgroundColor: C.soft }} /> : null;
   const pad = full ? { top: 120, right: 50, bottom: bottomInset + 40, left: 50 } : { top: 40, right: 40, bottom: 30, left: 40 };
-  const f = box.width ? fitFlat(pts, box.width, box.height, pad, 0.004) : null;
+  const f = box.width ? fitFlat(extent(pts, legs), box.width, box.height, pad, 0.004) : null;
   return (
     <View style={[full ? { flex: 1 } : { height }, { backgroundColor: C.art, overflow: 'hidden' }]} onLayout={e => setBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
       {f && <>
