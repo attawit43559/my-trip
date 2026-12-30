@@ -9,7 +9,7 @@ import { Alert, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, Vie
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getApiKey, loadJSON } from '../lib/storage';
-import { Alt, changedDays, cleanPlan, firstPicks, forgetTrip, Live, MAKE_PLAN, Option, parseAsk, parseItinerary, parseOptions, parsePlaces, parseQuick, PICK_PLACES, parseTune, parseWhen, pickTime, planTurn, Stage, stripBlocks, suggestStays, suggestSwap, Tap, tripLength, When, withPlan, withStay } from '../lib/planner';
+import { Alt, changedDays, cleanPlan, firstPicks, forgetTrip, Live, MAKE_PLAN, Option, parseAsk, parseItinerary, parseOptions, parsePlaces, parseQuick, PICK_PLACES, parseTune, parseWhen, pickTime, placeInfo, planTurn, Stage, stripBlocks, suggestStays, suggestSwap, Tap, tripBase, tripLength, When, withPlan, withStay } from '../lib/planner';
 import { ChatMsg, emptyBrief, emptyProfile, Itinerary, K, usePersisted } from '../lib/state';
 import { createFromItinerary, updateFromItinerary, useTrips } from '../lib/trips';
 import { AiError } from '../lib/ai';
@@ -21,6 +21,8 @@ import KeyboardPad, { useKeyboard } from '../lib/KeyboardPad';
 import Markdown from '../lib/Markdown';
 import BriefBar from '../lib/plan/BriefBar';
 import { Destinations, Dock, Draft, PlacePicker, Progress, Questions, SKIP, StepHeader, TuneList, Whens } from '../lib/plan/parts';
+import type { Base } from '../lib/outing';
+import type { Seen } from '../lib/plan/PlaceSheet';
 
 const STARTERS = ['เมษายน อยากไปที่อากาศเย็น ๆ ไม่ไกลจากไทย เที่ยวกับลูกเล็ก', 'ปลายปีอยากไปญี่ปุ่น 6 วัน ไปโซนไหนดี', 'กรกฎาคม อยากไปยุโรป 9 วัน เน้นธรรมชาติ'];
 const DEFAULT_QUICK = [
@@ -145,6 +147,11 @@ export default function PlanWithAI() {
     if (!key || !plan) throw new Error('ยังไม่มี API key');
     return suggestSwap(key, profile, plan, day, idx);
   }
+  async function infoAsk(p: Seen, from: Base | null, intro?: string) {
+    const key = await getApiKey();
+    if (!key) throw new Error('ยังไม่มี API key');
+    return placeInfo(key, profile, p, from, brief, intro);
+  }
   async function stayAsk(date: string) {
     const key = await getApiKey();
     if (!key || !plan) throw new Error('ยังไม่มี API key');
@@ -201,6 +208,7 @@ export default function PlanWithAI() {
   const asks = last ? parseAsk(last.text) : [];
   const whens = last ? parseWhen(last.text) : [];
   const places = last ? parsePlaces(last.text) : [];
+  const base = tripBase(chat[0]?.at ?? 0, choice), nDays = tripLength(chat[0]?.at ?? 0);
   const step = plan ? 3 : places.length ? 2 : whens.length ? 0 : choice || asks.length ? 1 : 0;
   const quickRaw = (last && parseQuick(last.text).length ? parseQuick(last.text) : chat.length ? DEFAULT_QUICK[step] : []) ?? [];
   const asking = !busy && !plan && asks.length > 0;
@@ -219,7 +227,7 @@ export default function PlanWithAI() {
     send([...asks.map((a, i) => `${a.q}: ${given[i] ?? SKIP}`), ...(extra ? [`เพิ่มเติม: ${extra}`] : []), PICK_PLACES].join('\n'), { tap: asks.some(a => a.id === 'dates') ? undefined : { brief: known } }); // chosen dates are read from the chat
   };
   // Places to go: the AI's own picks are ticked to begin with. Asking for more keeps what is ticked.
-  const placesOn = placePick.at === lastIdx ? placePick.on : firstPicks(places, tripLength());
+  const placesOn = placePick.at === lastIdx ? placePick.on : firstPicks(places, nDays);
   const togglePlace = (n: string) => setPlacePick({ at: lastIdx, on: placesOn.includes(n) ? placesOn.filter(x => x !== n) : [...placesOn, n] });
   // What is typed or changed in the trip bar may alter the trip itself, so only the ready-made buttons skip reading it.
   const morePlaces = (t: string, tap?: Tap) => send([...(placesOn.length ? [`เลือกไว้แล้ว: ${placesOn.join(', ')}`] : []), t].join('\n'), { tap });
@@ -305,14 +313,14 @@ export default function PlanWithAI() {
           {shownOptions.length > 0 && <Destinations key={`o${cardKey}`} options={shownOptions} onChoose={choose} disabled={busy} />}
           {shownWhens.length > 0 && <Whens key={`w${cardKey}`} whens={shownWhens} onChoose={chooseWhen} disabled={busy} />}
           {asking && <Questions key={`q${lastIdx}`} asks={asks} answers={given} onAnswer={answer} onSubmit={() => submitAnswers()} />}
-          {shownPlaces.length > 0 && <PlacePicker places={shownPlaces} days={tripLength()} on={busy ? firstPicks(shownPlaces, tripLength()) : placesOn} onToggle={togglePlace} disabled={busy} />}
+          {shownPlaces.length > 0 && <PlacePicker key={`p${cardKey}`} places={shownPlaces} base={base} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} days={nDays} on={busy ? firstPicks(shownPlaces, nDays) : placesOn} onToggle={togglePlace} disabled={busy} />}
           {changed.length > 0 && plan && (
             <View style={s.changed}>
               <Text style={[s.small, { flex: 1, color: C.ink }]}>{changed.length === plan.days.length ? 'ปรับทั้งแผนแล้ว' : `ปรับวัน ${changed.map(d => plan.days.findIndex(x => x.date === d) + 1).join(', ')} แล้ว`}</Text>
               <Pressable style={s.undo} onPress={undo} accessibilityRole="button"><Text style={s.undoT}>กลับไปแผนเดิม</Text></Pressable>
             </View>
           )}
-          {shownPlan && <Draft plan={shownPlan} changed={changed} answerId={lastIdx} disabled={busy} onSwapAsk={swapAsk} onSwapPick={swapPick} onStayAsk={stayAsk} onStayPick={stayPick} onDayTune={t => send(t, { tap: {} })} />}
+          {shownPlan && <Draft plan={shownPlan} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} changed={changed} answerId={lastIdx} disabled={busy} onSwapAsk={swapAsk} onSwapPick={swapPick} onStayAsk={stayAsk} onStayPick={stayPick} onDayTune={t => send(t, { tap: {} })} />}
           {plan && !busy && <TuneList tunes={tunes.length ? tunes : DEFAULT_TUNE} on={tuneOn} onToggle={l => setTunePick({ at: lastIdx, on: tuneOn.includes(l) ? tuneOn.filter(x => x !== l) : [...tuneOn, l] })} />}
 
           {unanswered && chatReady && (

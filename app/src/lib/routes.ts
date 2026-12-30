@@ -117,3 +117,5 @@ export function middle(path: [number, number][]): [number, number] {
 }
 /** Google Maps directions for one leg, where trains and live traffic can be checked. */
 export const legLink = (a: string, b: string, walk: boolean) => `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(a)}&destination=${encodeURIComponent(b)}${walk ? '&travelmode=walking' : ''}`;
+/** Google Maps directions to a place, from a known spot or from where the phone is. */
+export const routeLinkFrom = (from: Spot | null, to: string) => `https://www.google.com/maps/dir/?api=1${from ? `&origin=${from.lat},${from.lon}` : ''}&destination=${encodeURIComponent(to)}&travelmode=transit`;
