@@ -1,6 +1,6 @@
 // One planning turn: 1) AI extracts dates/countries/candidate cities, 2) app builds the fact sheet, 3) AI answers.
 import { AiError, generate, MODELS, stream, Turn } from './ai';
-import { mendLetters, stripOdd } from './letters';
+import { hasOdd, mendLetters, stripOdd } from './letters';
 import { Base } from './outing';
 import { buildFactSheet, buildWhenSheet, WhenSheet } from './facts';
 import { daysUntil, thaiRange, todayISO } from './dates';
@@ -547,6 +547,7 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
     if (i) throw new AiError('unreadable answer');
     stage('กำลังเรียบเรียงใหม่อีกรอบ');
   }
+  if (hasOdd(res.text)) stage('กำลังตรวจตัวสะกด');
   let text = await mendLetters(apiKey, res.text);
   const whens = parseWhen(text).map(noted);
   if (whenSheet && whens.length) text = text.replace(/```when[\s\S]*?```/, () => '```when\n' + JSON.stringify(whens) + '\n```');

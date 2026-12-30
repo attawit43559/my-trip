@@ -93,6 +93,8 @@ is('half hours', [20, 30, 95, 120].map(O.roughHours).join().replace(/\u00a0/g, '
   is('written again in Thai', await mend(['ไปหยางหมิงซาน', 'ไทเป (หยางหมิงซาน)'], odd), odd.replace(/หยางمينชาน/g, 'หยางหมิงซาน') + ' 1');
   is('taken out when that fails', await mend(null, odd), odd.replace(/مين/g, '') + ' 1');
   is('a bad correction is not used', await mend(['x"y', 'ไทเป (หยางمชาน)'], odd), odd.replace(/مين/g, '') + ' 1');
+  is('JSON stays readable around \\n', await mend(['หยางหมิงซาน'], '{"a":"วันแรก\\nหยางمينชาน","place_query":"浅草寺"}'), '{"a":"วันแรก\\nหยางหมิงซาน","place_query":"浅草寺"} 1');
+  is('wide signs become ordinary ones', await mend(null, '10～17° 10：00 25㎡ 天'), '10–17° 10:00 25㎡  1'.replace('  1', '  1').replace('㎡  1', '㎡  1'));
   const clean = 'บิน 4½ ชม. – ฿5,000 · 10–17° ✓ Sensō-ji “ดี” ๆ … 🌸'; is('clean text is left alone', await mend(null, clean), clean + ' 0');
   // Photos: only from an article about something in the right spot.
   const store = {}, asked = [];

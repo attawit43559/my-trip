@@ -3,17 +3,24 @@
 import { generate } from './ai';
 
 // Greek to Sinhala (Cyrillic, Hebrew, Arabic, Indian scripts), Lao to Hangul Jamo, Khmer, Chinese, Japanese, Korean, wide forms.
-const ODD = '\\u0370-\\u0dff\\u0e80-\\u11ff\\u1780-\\u17ff\\u2e80-\\u2fff\\u3040-\\ua4cf\\ua960-\\ua97f\\uac00-\\ud7ff\\uf900-\\ufaff\\ufb1d-\\ufdff\\ufe70-\\ufefc\\uff10-\\uffdc';
+const ODD = '\\u0370-\\u0dff\\u0e80-\\u11ff\\u1780-\\u17ff\\u2e80-\\u2fff\\u3040-\\u32ff\\u3400-\\ua4cf\\ua960-\\ua97f\\uac00-\\ud7ff\\uf900-\\ufaff\\ufb1d-\\ufdff\\ufe70-\\ufefc\\uff10-\\uffdc';
 const any = new RegExp(`[${ODD}]`);
-export const hasOdd = (t: string) => any.test(t);
+// Searches may stay in the local script: Google Maps finds those.
+const parts = (t: string) => t.split(/("(?:place_query|wiki)"\s*:\s*"[^"]*")/);
+// Wide signs and digits are ordinary ones in another width.
+const narrow = (t: string) => t.replace(/～/g, '–').replace(/[\uff01\uff03-\uff3b\uff3d-\uff5d]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+export const hasOdd = (t: string) => parts(t).some((x, i) => !(i % 2) && any.test(narrow(x)));
 /** Without the odd letters: for text still being written, and when they could not be put right. */
-export const stripOdd = (t: string) => (hasOdd(t) ? t.replace(new RegExp(`[${ODD}]+`, 'g'), '').replace(/\(\s*\)/g, '').replace(/ {2,}/g, ' ') : t);
+export const stripOdd = (t: string) => parts(t).map((x, i) => (i % 2 ? x : any.test(x) ? take(narrow(x)) : x)).join('');
+const take = (t: string) => t.replace(new RegExp(`[${ODD}]+`, 'g'), '').replace(/\(\s*\)/g, '').replace(/ {2,}/g, ' ');
 
 /** The pieces of an answer (one JSON text or one line of prose) that have odd letters in them. */
-const pieces = (t: string) => [...new Set(t.match(new RegExp(`[^"\\\\\\n\`{}\\[\\]]*[${ODD}][^"\\\\\\n\`{}\\[\\]]*`, 'g')) ?? [])];
+const pieces = (t: string) => [...new Set((t.match(new RegExp(`\\\\(?:u[0-9a-fA-F]{4}|.)|[^"\\\\\n\`{}\\[\\]]*[${ODD}][^"\\\\\n\`{}\\[\\]]*`, 'g')) ?? []).filter(x => x[0] !== '\\'))];
 
 export async function mendLetters(apiKey: string, text: string): Promise<string> {
-  const bad = pieces(text).slice(0, 25);
+  if (!hasOdd(text)) return text;
+  const bits = parts(text).map((x, i) => (i % 2 ? x : narrow(x)));
+  const bad = pieces(bits.filter((_, i) => !(i % 2)).join('\n')).slice(0, 25);
   if (!bad.length) return stripOdd(text);
   let good: unknown = [];
   try {
@@ -28,5 +35,6 @@ ${JSON.stringify(bad)}` }], { json: true, timeoutMs: 8000, quiet: 2500 });
     const ok = typeof g === 'string' && !!g.trim() && !hasOdd(g) && !/["\\\n`{}[\]]/.test(g) && g.length <= b.length * 2 + 20 && g.length >= b.length / 2;
     return [b, ok ? g : stripOdd(b)] as const;
   }));
-  return stripOdd([...put.keys()].sort((a, b) => b.length - a.length).reduce((t, b) => t.split(b).join(put.get(b)!), text));
+  const long = [...put.keys()].sort((a, b) => b.length - a.length);
+  return stripOdd(bits.map((x, i) => (i % 2 ? x : long.reduce((t, b) => t.split(b).join(put.get(b)!), x))).join(''));
 }
