@@ -5,11 +5,11 @@ import { Alert, Platform } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { loadJSON, saveJSON } from './storage';
 import { ChatMsg, emptyBrief, Itinerary, K } from './state';
-import { parseAsk, parseWhen, type Option } from './planner';
+import { parseAsk, parsePlaces, parseWhen, type Option } from './planner';
 import { STEPS } from './plan/parts';
 import type { Trip } from './trips';
 
-export type Draft = { title: string; step: 0 | 1 | 2 };
+export type Draft = { title: string; step: 0 | 1 | 2 | 3 };
 
 async function loadDraft(trips: Trip[] | null): Promise<Draft | null> {
   const chat = await loadJSON<ChatMsg[]>(K.chat, []);
@@ -22,7 +22,7 @@ async function loadDraft(trips: Trip[] | null): Promise<Draft | null> {
   const first = chat.find(m => m.role === 'user')?.text ?? 'แผนทริป';
   const last = [...chat].reverse().find(m => m.role === 'assistant');
   // Same rule as the AI screen's step header.
-  const step = plan ? 2 : last && parseWhen(last.text).length ? 0 : choice || (last && parseAsk(last.text).length) ? 1 : 0;
+  const step = plan ? 3 : last && parsePlaces(last.text).length ? 2 : last && parseWhen(last.text).length ? 0 : choice || (last && parseAsk(last.text).length) ? 1 : 0;
   return { title: plan?.title || choice?.title || first, step };
 }
 

@@ -97,6 +97,19 @@ const ITIN = { title: 'ญี่ปุ่น โตเกียว + ฟูจ�
     { time: '18:00', name: 'กลับที่พัก', place_query: 'Shinjuku', type: 'hotel', note: '', rain_alt: null, lat: 35.6938, lon: 139.7034 },
   ] })) };
 const ALTS = [{ name: 'สวนสัตว์อุเอโนะ', note: 'แพนด้า · เดิน 5 นาที', place_query: 'Ueno Zoo', type: 'sight', lat: 35.7164, lon: 139.7713 }, { name: 'teamLab Planets', note: 'ในร่ม · ถ้าฝนตก', place_query: 'teamLab Planets Tokyo', type: 'sight', lat: 35.649, lon: 139.789 }, { name: 'KidZania', note: 'เด็กเล่นได้ทั้งบ่าย', place_query: 'KidZania Tokyo', type: 'sight', lat: 35.6456, lon: 139.7856 }];
+const PLACES = [['วัดเซ็นโซจิ', 'sight', 1], ['โตเกียวสกายทรี', 'sight', 1], ['สวนอุเอโนะ', 'sight', 0], ['ศาลเจ้าเมจิ', 'sight', 0], ['โตเกียวดิสนีย์แลนด์', 'activity', 1], ['teamLab Planets', 'activity', 0], ['ตลาดนอกสึกิจิ', 'food', 1], ['ตรอกโอโมอิเดะ', 'food', 0]]
+  .map(([name, kind, pick], i) => ({ name, kind, area: 'อาซากุสะ', why: 'เหมาะกับลูกเล็ก เดินไม่ไกล', hours: 2, place_query: name + ' Tokyo', lat: 35.7 + i / 200, lon: 139.75 + i / 200, pick: !!pick }));
+// Street routes: one leg per gap, a bent line so it is clear a real route is drawn.
+const enc = n => { let v = n < 0 ? ~(n << 1) : n << 1, o = ''; while (v >= 32) { o += String.fromCharCode((32 | (v & 31)) + 63); v >>= 5; } return o + String.fromCharCode(v + 63); };
+function fakeRoute(route) {
+  const u = route.request().url(), foot = u.includes('routed-foot'), pts = u.match(/driving\/([^?]+)/)[1].split(';').map(x => x.split(',').map(Number));
+  const legs = pts.slice(1).map(([lon, lat], i) => {
+    const [a, b] = pts[i], way = [[b, a], [b, (a + lon) / 2], [lat, (a + lon) / 2], [lat, lon]]; let y = 0, x = 0, geometry = '';
+    for (const [la, lo] of way) { const Y = Math.round(la * 1e5), X = Math.round(lo * 1e5); geometry += enc(Y - y) + enc(X - x); y = Y; x = X; }
+    const distance = (Math.abs(lon - a) + Math.abs(lat - b)) * 1e5; return { distance, duration: distance / (foot ? 1.35 : 6), steps: [{ geometry }] };
+  });
+  return route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ code: 'Ok', routes: [{ legs }] }) });
+}
 const TUNE = [{ label: 'วันที่ 3 ตัดเหลือ 3 ที่', hint: 'ลูกได้พักบ่าย กลับโรงแรมก่อน 5 โมง' }, { label: 'เพิ่มออนเซ็นที่คาวากุจิโกะ', hint: 'ย้ายไปนอนคาวากุจิโกะ 1 คืน' }, { label: 'เริ่มทุกวันหลัง 10 โมง', hint: 'ไม่ต้องรีบตื่น' }, { label: 'เพิ่มที่ในร่มเผื่อฝน' }];
 const nextYear = m => `${new Date().getUTCFullYear() + 1}-${m}`;
 const WHENS = [
@@ -116,8 +129,12 @@ async function fakeGemini(route) {
   if (sys.startsWith('Extract')) text = JSON.stringify(/ไม่รู้ไปเมื่อไร/.test(lastUser) && !/เลือก ต้นเมษายน/.test(lastUser)
     ? { when: 'none', days: null, start: null, end: null, countries: ['JP'], cities: [], brief: { who: 'มีลูกเล็ก', where: 'ญี่ปุ่น' } }
     : { when: 'exact', start: '2027-04-03', end: '2027-04-10', countries: ['JP'], cities: [], brief: { who: '4 คน มีลูกเล็ก', where: 'ญี่ปุ่น' } });
+  else if (sys.includes('เลือกที่พัก')) text = JSON.stringify([{ name: 'APA Hotel Shinjuku Kabukicho', area: 'ชินจูกุ', note: 'ใกล้สถานี', price: '2,000–3,000 บาท' }, { name: 'Keio Plaza Hotel Tokyo', area: 'ชินจูกุตะวันตก', note: 'มีห้องครอบครัว รถสนามบินจอดหน้าโรงแรม', price: '5,500–8,000 บาท' }]);
   else if (sys.includes('ปรับแผนทริป')) text = JSON.stringify(ALTS);
   else if (/```when/.test(lastUser)) text = 'ญี่ปุ่นไปได้หลายช่วงครับ 3 ช่วงนี้เหมาะกับลูกเล็กที่สุด\n' + fence('when', WHENS) + fence('quick', ['อยากหนีร้อน', 'ขอช่วงคนน้อย']);
+  // The day that changed comes back as if it were the whole plan: the other days must stay.
+  else if (/^วันที่ 2:/.test(lastUser.split('---').pop().trim())) text = 'วันที่ 2 เบาลงแล้วครับ เหลือช่วงเช้า\n' + fence('json', { title: ITIN.title, start: ITIN.days[1].date, end: ITIN.days[1].date, stays: [], days: [{ ...ITIN.days[1], items: [ITIN.days[1].items[0], ITIN.days[1].items[4]] }] }) + fence('tune', TUNE.slice(1));
+  else if (/ขอเลือกสถานที่ก่อน|^เลือกไว้แล้ว/.test(lastUser.split('---').pop().trim())) text = 'เลือกที่ที่อยากไปได้เลยครับ\n' + fence('places', PLACES) + fence('quick', ['ขอที่ในร่มเพิ่ม', 'ขอของกินเพิ่ม', 'ขอที่ใกล้โรงแรม']);
   else if (/^(วันที่ 2:|ปรับแผน:)/.test(lastUser.split('---').pop().trim())) text = 'วันที่ 2 เบาลงแล้วครับ เหลือช่วงเช้า\n' + fence('days', [{ ...ITIN.days[1], items: [ITIN.days[1].items[0], ITIN.days[1].items[4]] }]) + fence('tune', TUNE.slice(1));
   else if (/จัดแผนรายวัน/.test(lastUser)) text = 'จัดแผน 4 วันให้แล้วครับ แตะปุ่มสลับข้างจุดไหนก็ได้เพื่อให้เสนอที่อื่นแทน\n' + fence('json', ITIN) + fence('tune', TUNE);
   else if (!/เลือก ต้นเมษายน/.test(lastUser) && /^.*เลือก /m.test(lastUser.split('---').pop().trim().split('\n')[0])) text = 'ขออีก 3 ข้อ แล้วจะจัดแผนรายวันให้ครับ\n' + fence('ask', ASK) + fence('quick', ['คุณแม่เดินไม่ไกล']);
@@ -149,6 +166,7 @@ async function seed(pg, trips) {
   const report = []; let problems = 0;
   for (const [dev, w, h] of SIZES) {
     const pg = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: 'Asia/Bangkok' });
+    await pg.route(/routing\.openstreetmap\.de/, fakeRoute);
     await pg.addInitScript(drip);
     const errs = []; pg.on('pageerror', e => errs.push(e.message)); pg.on('console', m => m.type() === 'error' && !/Failed to load resource|tile|openstreetmap/i.test(m.text()) && errs.push(m.text()));
     for (const [scr, url, trips] of ONLY_FLOWS ? [] : SCREENS) {
@@ -194,6 +212,9 @@ async function seed(pg, trips) {
       await seed(pg, []); await pg.evaluate(() => localStorage.setItem('gemini_api_key', 'test'));
       await pg.goto('http://localhost:8099/ideas?q=' + encodeURIComponent('ญี่ปุ่นต้นเมษา 4 คน มีลูกเล็ก')); await pg.waitForSelector('text=เลือกแบบนี้', { timeout: 15000 }); await pg.waitForTimeout(600);
       const shotAudit = async name => { const f = await pg.evaluate(audit); report.push({ dev, scr: name, found: f }); problems += f.filter(x => !['small-tap', 'tiny-text', 'truncated'].includes(x[0])).length; await pg.screenshot({ path: `${shots}/${dev}__${name}.png` }); };
+      const over = await pg.evaluate(() => { const b = [...document.querySelectorAll('[data-testid=map-label]')].map(e => e.getBoundingClientRect()); return b.length < 3 || b.some((x, i) => b.slice(i + 1).some(y => x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom)); });
+      if (over) throw new Error('ชื่อบนแผนที่ทับกันหรือหาย');
+      if (!(await pg.getByText(/บิน .*ชม\./).count())) throw new Error('ไม่มีชั่วโมงบินบนแผนที่');
       await shotAudit('ai-1-where');
       await pg.getByText('เลือกแบบนี้').first().click(); await pg.waitForSelector('text=ที่พักกี่ที่', { timeout: 15000 }); await pg.waitForTimeout(400);
       await shotAudit('ai-2-style');
@@ -205,12 +226,24 @@ async function seed(pg, trips) {
       await pg.getByLabel(/^ที่พักกี่ที่: 2 ที่/).click(); await pg.getByText('1 ที่', { exact: true }).click(); await pg.waitForTimeout(500);
       await shotAudit('ai-2-done');
       await pg.evaluate(() => localStorage.setItem('dripMs', '60'));
-      await pg.getByText('จัดแผนรายวัน', { exact: true }).click(); await pg.waitForSelector('text=/กำลังจัดวันที่ [23]/', { timeout: 15000 });
+      await pg.getByText('ดูที่เที่ยวที่เหมาะกับเรา', { exact: true }).click(); await pg.waitForSelector('text=/^จัดแผนจากที่เลือก/', { timeout: 15000 }); await pg.waitForTimeout(400);
+      await pg.getByText('โตเกียวดิสนีย์แลนด์', { exact: true }).click(); await pg.waitForTimeout(100); await pg.getByText('ศาลเจ้าเมจิ', { exact: true }).click(); await pg.waitForTimeout(300);
+      await shotAudit('ai-3-places');
+      await pg.getByText('จัดแผนจากที่เลือก (6)', { exact: true }).click(); await pg.waitForSelector('text=/กำลังจัดวันที่ [23]/', { timeout: 15000 });
       if (!(await pg.getByText('ร่างทริป').count())) throw new Error('แผนไม่ขึ้นทีละวัน');
       await shotAudit('ai-3-live');
       await pg.waitForSelector('text=อยากปรับตรงไหนอีกไหม', { timeout: 30000 }); await pg.evaluate(() => localStorage.removeItem('dripMs'));
-      const sent = await pg.evaluate(() => JSON.parse(localStorage.getItem('ideas:chat')).filter(m => m.role === 'user').pop().text);
+      const sent = await pg.evaluate(() => JSON.parse(localStorage.getItem('ideas:chat')).filter(m => m.role === 'user').slice(-2).map(m => m.text).join());
+      if (!sent.includes('ที่อยากไป: วัดเซ็นโซจิ, โตเกียวสกายทรี, ตลาดนอกสึกิจิ, สวนอุเอโนะ, teamLab Planets, ตรอกโอโมอิเดะ')) throw new Error('ที่ที่เลือกไม่ครบ: ' + sent);
+      await pg.getByText(/^(เดิน|รถ) \d+ นาที$/).first().waitFor({ timeout: 8000 });
+      await shotAudit('ai-3-route');
       for (const x of ['ที่พักกี่ที่: 1 ที่', 'จังหวะเที่ยว: ตื่นสาย กลับเร็ว', 'ออนเซ็น']) if (!sent.includes(x)) throw new Error('คำตอบไม่ครบ: ' + sent);
+      // where to sleep is shown, and can be changed
+      if (!(await pg.getByText('คืนนี้พักที่').count())) throw new Error('แผนไม่แสดงที่พัก');
+      await pg.getByText('ดูที่พักอื่น', { exact: true }).click(); await pg.getByText('Keio Plaza Hotel Tokyo', { exact: true }).waitFor(); await pg.getByText('เช็กราคาจริง', { exact: true }).scrollIntoViewIfNeeded(); await pg.waitForTimeout(300);
+      await shotAudit('ai-3-stay');
+      await pg.getByText('Keio Plaza Hotel Tokyo', { exact: true }).click(); await pg.waitForTimeout(300);
+      if (!(await pg.evaluate(() => { const s = JSON.parse(localStorage.getItem('ideas:plan')).stays; return s.length === 1 && s[0].name.startsWith('Keio') && s[0].nights.length === 3; }))) throw new Error('เปลี่ยนที่พักไม่ได้');
       // change one day only, then go back
       await pg.getByText('วัน 2', { exact: true }).click(); await pg.getByText('เบาลง', { exact: true }).click(); await pg.waitForSelector('text=ปรับวัน 2 แล้ว', { timeout: 15000 }); await pg.waitForTimeout(500);
       await shotAudit('ai-3-tuned');

@@ -92,7 +92,7 @@ const forPrompt = (l: ServerPlace[]) => [...l.slice(0, 30), ...l.slice(30).filte
 export type FactSheet = { text: string; found: string };
 const recent = new Map<string, FactSheet>(); // the same trip is asked about many times in a chat
 export async function buildFactSheet(intent: Intent): Promise<FactSheet | null> {
-  const key = JSON.stringify([intent.start, intent.end, intent.countries, intent.cities.map(c => c.name)]);
+  const key = JSON.stringify([intent.when, intent.start, intent.end, intent.countries, intent.cities.map(c => c.name)]);
   const hit = recent.get(key);
   if (hit) return hit;
   const made = await makeFactSheet(intent);
@@ -129,6 +129,12 @@ async function makeFactSheet(intent: Intent): Promise<(FactSheet & { whole: bool
   for (const cc of ccs) if (!hol[cc]) lines.push(`- (no holiday data for ${cc}; say it must be checked)`);
   for (const cc of partial) lines.push(`- (holiday data for ${cc} covers only part of this window; say the rest must be checked)`);
   for (const cc of ccs) for (const n of srv?.holidays[cc]?.notes ?? []) lines.push(`- (${cc}: ${n})`);
+
+  // Only a month was given: the exact days are still open, so show which long weekends are around.
+  if (intent.when === 'month') {
+    const near = longWeekends(12, shift(start, -31)).filter(w => w.start <= shift(end, 31));
+    lines.push('', '## Thai long weekends around this window (only these; call no other dates a long weekend)', ...(near.length ? near.map(w => `- ${w.start} to ${w.end} (${w.days} days) ${w.name}`) : ['- none']));
+  }
 
   const sak = intent.countries.includes('JP') ? await sakura().catch(() => ({} as Awaited<ReturnType<typeof sakura>>)) : {};
   const cities = intent.cities.slice(0, 8);
@@ -190,8 +196,9 @@ export type WhenSheet = { text: string; found: string; from: string; to: string;
 // "When is a good time to go?": the next 12 months for the place the user named, so the AI picks
 // windows from real climate, Thai long weekends, local holidays, events and cheap months.
 export async function buildWhenSheet(intent: Intent, today: string): Promise<WhenSheet> {
-  const from = shift(today, 14), to = shift(today, 379);
   const dest = intent.countries.filter(c => c !== 'TH');
+  // A trip inside Thailand can start this week; abroad needs time to book.
+  const from = shift(today, dest.length ? 14 : 3), to = shift(from, 365);
   const cities = intent.cities.slice(0, 3);
   const srv = await serverFacts({ ...intent, cities }, from, to, ['TH', ...dest], 0);
   const lines = [`# Best-time fact sheet, ${from} to ${to} (live data prepared by the app; use these numbers, do not invent others)`];
@@ -205,8 +212,13 @@ export async function buildWhenSheet(intent: Intent, today: string): Promise<Whe
   if (clim[0]) {
     // rain, plus a penalty for days that are cold (below 12°) or hot (above 27°) on average
     const score = (m: Month) => { const t = (m.tmin + m.tmax) / 2; return m.rainy_pct + Math.max(0, 12 - t) * 3 + Math.max(0, t - 27) * 3; };
-    const best = [...clim[0].months].sort((a, b) => score(a) - score(b)).slice(0, 4);
-    lines.push(`- Most comfortable months in ${clim[0].name}, best first: ${best.map(m => MONTHS[m.month - 1]).join(', ')}`);
+    const top = Math.min(...clim[0].months.map(score));
+    // Months that feel about the same count as equal; the one coming up soonest goes first.
+    const ahead = (m: Month) => (m.month - +from.slice(5, 7) + 12) % 12;
+    const level = (m: Month) => Math.floor((score(m) - top) / 10);
+    const best = [...clim[0].months].sort((a, b) => level(a) - level(b) || ahead(a) - ahead(b)).slice(0, 4);
+    const yearOf = (m: Month) => +from.slice(0, 4) + (m.month < +from.slice(5, 7) ? 1 : 0);
+    lines.push(`- Most comfortable months in ${clim[0].name}, best first: ${best.map(m => `${MONTHS[m.month - 1]} ${yearOf(m)}`).join(', ')}`);
   }
   if (!clim.length) lines.push('- no data; give no temperatures and say the weather must be checked');
 

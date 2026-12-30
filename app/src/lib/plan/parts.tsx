@@ -2,18 +2,21 @@
 // the map, tap-to-answer style questions, the draft day plan with swap suggestions, and the bottom dock.
 import { useEffect, useRef, useState } from 'react';
 import type { ScrollViewInstance } from 'react-native';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { Alt, Ask, Option, Stage, Tune, When } from '../planner';
-import { Itinerary } from '../types';
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Alt, Ask, mapsLink, Option, Place, pricesLink, Stage, stayOn, Tune, When } from '../planner';
+import { VERSION } from '../version';
+import { Itinerary, Stay } from '../types';
 import { daysUntil, thaiRange } from '../dates';
 import { C, F } from '../theme';
 import { MarkArt } from '../LineArt';
 import Glass from '../Glass';
 import Icon from '../Icon';
 import PlanMap, { located } from '../PlanMap';
+import { kmBetween } from '../geo/home';
+import { legFar, legLink, legText, useLegs } from '../routes';
 import OptionMap from './OptionMap';
 
-export const STEPS = ['ที่ไหน เมื่อไร', 'สไตล์', 'แผนรายวัน'];
+export const STEPS = ['ที่ไหน เมื่อไร', 'สไตล์', 'เลือกที่เที่ยว', 'แผนรายวัน'];
 
 export function StepHeader({ title, step, onBack, onReset }: { title: string; step: number; onBack: () => void; onReset?: () => void }) {
   return (
@@ -21,7 +24,7 @@ export function StepHeader({ title, step, onBack, onReset }: { title: string; st
       <View style={s.headRow}>
         <Pressable style={s.round} onPress={onBack} accessibilityLabel="กลับ"><Icon name="back" size={20} /></Pressable>
         <View style={{ flex: 1 }}>
-          <View style={s.label}><Icon name="sparkle" size={13} color={C.muted} /><Text style={s.small}>AI ช่วยวางแผน</Text></View>
+          <View style={s.label}><Icon name="sparkle" size={13} color={C.muted} /><Text style={s.small}>AI ช่วยวางแผน · {VERSION}</Text></View>
           <Text style={s.title} numberOfLines={1}>{title}</Text>
         </View>
         {onReset && <Pressable style={s.textBtn} onPress={onReset}><Text style={s.textBtnT}>เริ่มใหม่</Text></Pressable>}
@@ -48,7 +51,8 @@ export function Destinations({ options, onChoose, disabled }: { options: Option[
   const go = (i: number) => { setOn(i); ref.current?.scrollTo({ x: i * (cardW + 20), animated: true }); };
   return (
     <View style={{ gap: 12 }}>
-      <View style={s.mapBox}><OptionMap options={options} on={on} onPick={go} height={height < 700 ? 130 : 230} /></View>
+      <View style={s.mapBox}><OptionMap options={options} on={on} onPick={go} height={height < 700 ? 180 : 240} /></View>
+      <Text style={[s.small, { marginTop: -4 }]}>เวลาเดินทางโดยประมาณ ไม่รวมต่อเครื่อง</Text>
       <ScrollView
         ref={ref} horizontal showsHorizontalScrollIndicator={false} snapToInterval={cardW + 20} decelerationRate="fast"
         contentContainerStyle={{ gap: 20, paddingHorizontal: 20 }} style={{ marginHorizontal: -20 }}
@@ -175,14 +179,39 @@ export function Questions({ asks, answers, onAnswer, onSubmit, disabled }: {
       ) : (
         <View style={{ gap: 8 }}>
           <Text style={s.small}>แตะคำตอบด้านบนเพื่อเปลี่ยนได้ มีอะไรอยากบอกเพิ่มพิมพ์ด้านล่างได้เลย</Text>
-          <Pressable style={[s.primary, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={onSubmit} accessibilityRole="button"><Text style={s.primaryT}>จัดแผนรายวัน</Text></Pressable>
+          <Pressable style={[s.primary, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={onSubmit} accessibilityRole="button"><Text style={s.primaryT}>ดูที่เที่ยวที่เหมาะกับเรา</Text></Pressable>
         </View>
       )}
     </View>
   );
 }
 
-// ---------- Step 3: ideas for tuning this very plan; tick several and change them in one go ----------
+// ---------- Step 3: places that fit the answers; tick the ones to go to, then the days are planned around them ----------
+const KINDS: [Place['kind'], string][] = [['sight', 'ที่เที่ยว'], ['activity', 'กิจกรรม'], ['food', 'ของกิน']];
+export function PlacePicker({ places, on, onToggle, days, disabled }: { places: Place[]; on: string[]; onToggle: (name: string) => void; days: number; disabled?: boolean }) {
+  return (
+    <View style={{ gap: 14 }}>
+      <View>
+        <Text style={s.askT}>อยากไปที่ไหนบ้าง</Text>
+        <Text style={s.small}>เลือกได้หลายที่{days > 1 ? ` ทริป ${days} วันกำลังดีราว ${days * 2}–${days * 3} ที่` : ''}</Text>
+      </View>
+      {KINDS.map(([kind, title]) => {
+        const list = places.filter(p => p.kind === kind);
+        return list.length > 0 && (
+          <View key={kind} style={{ gap: 8 }}>
+            <Text style={s.kind}>{title}</Text>
+            {list.map(p => (
+              <ChoiceRow key={p.name} label={p.name} many on={on.includes(p.name)} disabled={disabled} onPress={() => onToggle(p.name)}
+                hint={[p.area, p.hours ? `ราว ${p.hours} ชม.` : '', p.why].filter(Boolean).join(' · ')} />
+            ))}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+// ---------- Step 4: ideas for tuning this very plan; tick several and change them in one go ----------
 // The button is in the dock, so it is always in reach.
 export function TuneList({ tunes, on, onToggle }: { tunes: Tune[]; on: string[]; onToggle: (label: string) => void }) {
   return (
@@ -198,16 +227,60 @@ export function TuneList({ tunes, on, onToggle }: { tunes: Tune[]; on: string[];
 
 const DAY_TUNES = [['เบาลง', 'ลดจำนวนที่เที่ยว เผื่อเวลาพัก'], ['เน้นของกิน', 'เพิ่มร้านหรือย่านของกินเด่น'], ['เผื่อฝนตก', 'เปลี่ยนเป็นที่ในร่มเป็นหลัก'], ['เปลี่ยนทั้งวัน', 'จัดใหม่ทั้งวัน ไม่ซ้ำที่เดิม']];
 
-// ---------- Step 3: draft plan with day map and swaps ----------
-export function Draft({ plan, onSwapAsk, onSwapPick, onDayTune, changed, answerId, disabled }: {
+// ---------- Step 4: where to sleep that night, with other choices and live prices ----------
+const perNight = (p: string) => `ราว ${p.replace(/^(ราว ?ๆ?|ประมาณ)\s*/, '').replace(/\s*(ต่อคืน|\/\s*คืน).*$/, '')} ต่อคืน`;
+function StayRow({ stay, onAsk, onPick, disabled }: { stay?: Stay; onAsk: () => Promise<Stay[]>; onPick: (s: Stay) => void; disabled?: boolean }) {
+  const [alts, setAlts] = useState<Stay[] | 'loading' | 'error' | null>(null);
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  async function ask() {
+    if (Array.isArray(alts)) { setAlts(null); return; }
+    setAlts('loading');
+    const r = await onAsk().then(x => (x.length ? x : 'error' as const), () => 'error' as const);
+    if (live.current) setAlts(r);
+  }
+  const open = (url: string) => Linking.openURL(url).catch(() => {});
+  return (
+    <View style={s.stay}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <Icon name="hotel" size={20} />
+        <View style={{ flex: 1 }}>
+          <Text style={s.small}>คืนนี้พักที่</Text>
+          <Text style={s.rowT}>{stay ? stay.name : 'ยังไม่ได้เลือกที่พัก'}</Text>
+          {!!stay && <Text style={s.small}>{[stay.area, `${stay.nights.length} คืน`].filter(Boolean).join(' · ')}{stay.price ? `\n${perNight(stay.price)}` : ''}</Text>}
+          {!!stay?.note && <Text style={s.small}>{stay.note}</Text>}
+        </View>
+      </View>
+      <View style={s.chips}>
+        <Pressable style={[s.stayBtn, disabled && { opacity: 0.4 }]} disabled={disabled || alts === 'loading'} onPress={ask} accessibilityRole="button"><Text style={s.chipT}>{stay ? 'ดูที่พักอื่น' : 'ให้ AI เสนอที่พัก'}</Text></Pressable>
+        {!!stay && <Pressable style={s.stayBtn} onPress={() => open(pricesLink(stay))} accessibilityRole="link"><Text style={s.chipT}>เช็กราคาจริง</Text></Pressable>}
+        {!!stay && <Pressable style={s.stayBtn} onPress={() => open(mapsLink(`${stay.name} ${stay.area}`))} accessibilityRole="link"><Text style={s.chipT}>แผนที่</Text></Pressable>}
+      </View>
+      {alts === 'loading' && <ActivityIndicator color={C.ink} style={{ alignSelf: 'flex-start' }} />}
+      {alts === 'error' && <Text style={[s.small, { color: C.danger }]}>AI ตอบไม่ได้ตอนนี้ ลองกดอีกครั้ง</Text>}
+      {Array.isArray(alts) && alts.map(x => (
+        <ChoiceRow key={x.name} label={x.name} hint={[x.area, x.price && perNight(x.price), x.note].filter(Boolean).join(' · ')} on={false} disabled={disabled} onPress={() => { onPick(x); setAlts(null); }} />
+      ))}
+      {!!stay && <Text style={s.small}>ชื่อและราคาเป็นข้อเสนอจาก AI เช็กก่อนจองอีกครั้ง</Text>}
+    </View>
+  );
+}
+
+// ---------- Step 4: draft plan with day map and swaps ----------
+export function Draft({ plan, onSwapAsk, onSwapPick, onStayAsk, onStayPick, onDayTune, changed, answerId, disabled }: {
   plan: Itinerary; disabled?: boolean;
   changed: string[]; // dates the last answer changed: marked, and the first one opened
   answerId: number; // which answer this plan came from
   onDayTune: (text: string) => void;
   onSwapAsk: (day: number, idx: number) => Promise<Alt[]>;
   onSwapPick: (day: number, idx: number, alt: Alt) => void;
+  onStayAsk: (date: string) => Promise<Stay[]>;
+  onStayPick: (date: string, next: Stay) => void;
 }) {
-  const short = useWindowDimensions().height < 700;
+  const { width, height } = useWindowDimensions();
+  const short = height < 700;
+  const perRow = plan.days.length <= 5 ? Math.max(3, plan.days.length) : plan.days.length <= 6 || plan.days.length > 8 ? 6 : 4;
+  const dayW = Math.floor((width - 40 - 6 * (perRow - 1)) / perRow);
   const [picked, setDay] = useState(0);
   const day = Math.min(picked, plan.days.length - 1); // a plan being written starts with fewer days
   const [focus, setFocus] = useState<number | null>(null);
@@ -217,8 +290,9 @@ export function Draft({ plan, onSwapAsk, onSwapPick, onDayTune, changed, answerI
   const firstChanged = changed.length ? plan.days.findIndex(x => x.date === changed[0]) : -1;
   useEffect(() => { if (firstChanged >= 0) setDay(firstChanged); }, [answerId]); // eslint-disable-line react-hooks/exhaustive-deps
   const d = plan.days[day];
+  const pts = located(d?.items ?? []);
+  const legs = useLegs(pts, disabled); // not while the plan is still being written
   if (!d) return null;
-  const pts = located(d.items);
   const pinOf = (idx: number) => pts.findIndex(p => p.name === d.items[idx]?.name && p.time === d.items[idx]?.time);
 
   async function ask(idx: number) {
@@ -232,28 +306,39 @@ export function Draft({ plan, onSwapAsk, onSwapPick, onDayTune, changed, answerI
   return (
     <View style={{ gap: 12 }}>
       <View style={s.summary}>
-        <Text style={[s.small, { flex: 1 }]}><Text style={{ color: C.ink, fontFamily: F.bold }}>ร่างทริป</Text> · {thaiRange(plan.start, plan.end)} · {plan.days.length} วัน · {plan.stays.length} ที่พัก</Text>
+        <Text style={[s.small, { flex: 1 }]}><Text style={{ color: C.ink, fontFamily: F.bold }}>ร่างทริป</Text> · {thaiRange(plan.start, plan.end)} · {plan.days.length} วัน · {plan.stays.length ? `พัก ${plan.stays.map(x => x.name).join(', ')}` : 'ยังไม่ได้เลือกที่พัก'}</Text>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 20 }} style={{ marginHorizontal: -20 }}>
+      <View style={s.days}>
         {plan.days.map((x, i) => (
-          <Pressable key={x.date} style={[s.dayChip, i === day && s.dayOn]} onPress={() => setDay(i)} accessibilityState={{ selected: i === day }}>
+          <Pressable key={x.date} style={[s.dayChip, { width: dayW }, i === day && s.dayOn]} onPress={() => setDay(i)} accessibilityState={{ selected: i === day }}>
             {changed.length < plan.days.length && changed.includes(x.date) && <View style={s.changedDot} accessibilityLabel="เพิ่งปรับ" />}
             <Text style={[s.dayT, i === day && { color: '#fff', fontFamily: F.bold }]}>วัน {i + 1}</Text>
           </Pressable>
         ))}
-      </ScrollView>
+      </View>
       {!!d.theme && <Text style={s.theme}>{d.theme}</Text>}
       {pts.length > 0 && (
         <View style={{ marginHorizontal: -20 }}>
-          <PlanMap items={d.items} focus={focus != null ? pinOf(focus) : undefined} onPick={i => setFocus(d.items.findIndex(it => it.name === pts[i].name && it.time === pts[i].time))} height={short ? 120 : 190} />
+          <PlanMap items={d.items} focus={focus != null ? pinOf(focus) : undefined} onPick={i => setFocus(d.items.findIndex(it => it.name === pts[i].name && it.time === pts[i].time))} height={short ? 150 : 210} still={disabled} />
         </View>
       )}
       <View>
         {d.items.map((it, i) => {
           const pin = pinOf(i);
           const on = focus === i;
+          // How to get here from the stop before: the quicker of walking and driving.
+          const leg = pin > 0 ? legs[pin - 1] : null, from = pts[pin - 1];
+          const byTrain = leg && kmBetween(from, pts[pin]) > 60 && d.items.slice(0, i).reverse().find(x => x.type === 'transport' || located([x]).length)?.type === 'transport';
           return (
             <View key={i}>
+              {leg && !byTrain && (
+                <Pressable style={s.leg} hitSlop={4} onPress={() => Linking.openURL(legLink(from.place_query || from.name, it.place_query || it.name, leg.by === 'walk')).catch(() => {})} accessibilityRole="link" accessibilityLabel={`${legText(leg)} ${legFar(leg)} เปิดใน Google Maps`}>
+                  <View style={s.legLine}><Icon name={leg.by === 'walk' ? 'walk' : 'car'} size={16} color={C.muted} /></View>
+                  <Text style={s.legT}>{legText(leg)}</Text>
+                  <Text style={s.small}>{legFar(leg)}</Text>
+                  <Icon name="arrowUpRight" size={13} color={C.muted} />
+                </Pressable>
+              )}
               <Pressable style={s.row} onPress={() => setFocus(on ? null : i)}>
                 <View style={[s.num, on && { backgroundColor: C.accent }, pin < 0 && s.numOff]}>
                   {pin >= 0 ? <Text style={s.numT}>{pin + 1}</Text> : <Icon name={it.type === 'sight' ? 'pin' : it.type} size={13} color={C.muted} />}
@@ -264,7 +349,7 @@ export function Draft({ plan, onSwapAsk, onSwapPick, onDayTune, changed, answerI
                 </View>
                 {it.type !== 'transport' && it.type !== 'hotel' && (
                   <Pressable style={[s.swap, swap?.idx === i && { backgroundColor: C.ink }, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => ask(i)} accessibilityLabel={`ให้ AI เสนอที่อื่นแทน ${it.name}`}>
-                    <Icon name="swap" size={16} color={swap?.idx === i ? '#fff' : C.ink} />
+                    <Text style={[s.swapT, swap?.idx === i && { color: '#fff' }]}>{swap?.idx === i ? 'ปิด' : 'เปลี่ยน'}</Text>
                   </Pressable>
                 )}
               </Pressable>
@@ -273,22 +358,14 @@ export function Draft({ plan, onSwapAsk, onSwapPick, onDayTune, changed, answerI
                   <View style={s.label}><Icon name="sparkle" size={13} color={C.muted} /><Text style={s.small}>เปลี่ยนเป็นที่อื่นแทน {it.name}</Text></View>
                   {!swap.alts && !swap.err && <ActivityIndicator color={C.ink} style={{ alignSelf: 'flex-start', marginVertical: 8 }} />}
                   {!!swap.err && <Text style={[s.small, { color: C.danger }]}>AI ตอบไม่ได้ตอนนี้: {swap.err}</Text>}
-                  {!!swap.alts && (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 20 }}>
-                      {swap.alts.map(a => (
-                        <Pressable key={a.name} style={s.alt} disabled={disabled} onPress={() => { onSwapPick(day, i, a); setSwap(null); }}>
-                          <Text style={s.altT}>{a.name}</Text>
-                          <Text style={s.small} numberOfLines={2}>{a.note}</Text>
-                        </Pressable>
-                      ))}
-                    </ScrollView>
-                  )}
+                  {swap.alts?.map(a => <ChoiceRow key={a.name} label={a.name} hint={a.note} on={false} disabled={disabled} onPress={() => { onSwapPick(day, i, a); setSwap(null); }} />)}
                 </View>
               )}
             </View>
           );
         })}
       </View>
+      {day < plan.days.length - 1 && <StayRow key={d.date} stay={stayOn(plan, d.date)} disabled={disabled} onAsk={() => onStayAsk(d.date)} onPick={x => onStayPick(d.date, x)} />}
       <View style={{ gap: 8 }}>
         <Text style={s.small}>ปรับเฉพาะวัน {day + 1}</Text>
         <View style={s.chips}>
@@ -309,11 +386,11 @@ export function Dock({ quick, onQuick, primary, input, setInput, onSend, busy, p
   return (
     <View style={[s.dock, { paddingBottom: bottom }]}>
       {quick.length > 0 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}>
-          {quick.map(q => (
+        <View style={[s.chips, { paddingHorizontal: 16 }]}>
+          {quick.slice(0, 3).map(q => (
             <Pressable key={q} style={[s.quick, busy && { opacity: 0.4 }]} disabled={busy} onPress={() => onQuick(q)}><Text style={s.quickT}>{q}</Text></Pressable>
           ))}
-        </ScrollView>
+        </View>
       )}
       {primary && (
         <Pressable style={[s.primary, { marginHorizontal: 16 }, busy && { opacity: 0.4 }]} disabled={busy} onPress={primary.onPress}>
@@ -331,6 +408,8 @@ export function Dock({ quick, onQuick, primary, input, setInput, onSend, busy, p
 }
 
 const s = StyleSheet.create({
+  stay: { gap: 12, padding: 14, borderRadius: 20, backgroundColor: C.soft },
+  stayBtn: { minHeight: 44, borderRadius: 22, backgroundColor: C.bg, paddingHorizontal: 14, justifyContent: 'center' },
   progress: { gap: 8, padding: 14, borderRadius: 20, backgroundColor: C.soft },
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   progressT: { flex: 1, fontFamily: F.body, fontSize: 14, lineHeight: 21, color: C.ink },
@@ -371,7 +450,12 @@ const s = StyleSheet.create({
   primary: { minHeight: 52, borderRadius: 26, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
   primaryT: { fontFamily: F.bold, fontSize: 16, color: '#fff' },
   summary: { flexDirection: 'row', padding: 12, borderRadius: 16, backgroundColor: '#F6F5F2' },
-  dayChip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, borderRadius: 20, borderWidth: 1, borderColor: C.line, paddingHorizontal: 16 },
+  days: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  dayChip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line },
+  kind: { fontFamily: F.bold, fontSize: 15, lineHeight: 22, color: C.ink },
+  leg: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
+  legLine: { width: 26, marginRight: 4, alignItems: 'center' },
+  legT: { fontFamily: F.medium, fontSize: 13, lineHeight: 19, color: C.ink },
   dayOn: { backgroundColor: C.ink, borderColor: C.ink },
   dayT: { fontFamily: F.body, fontSize: 13.5, color: C.ink },
   theme: { fontFamily: F.bold, fontSize: 17, color: C.ink },
@@ -380,14 +464,13 @@ const s = StyleSheet.create({
   numOff: { backgroundColor: C.soft },
   numT: { fontFamily: F.bold, fontSize: 12, color: '#fff' },
   rowT: { fontFamily: F.bold, fontSize: 15, lineHeight: 22, color: C.ink },
-  swap: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
-  alts: { paddingLeft: 38, paddingVertical: 10, gap: 8 },
-  alt: { width: 150, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: C.line, gap: 2 },
-  altT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
+  swap: { minHeight: 44, borderRadius: 22, paddingHorizontal: 14, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
+  swapT: { fontFamily: F.medium, fontSize: 13, color: C.ink },
+  alts: { paddingVertical: 10, gap: 8 },
   dock: { paddingTop: 10, gap: 10, backgroundColor: C.bg },
   quick: { minHeight: 40, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: '#fff', paddingHorizontal: 14, justifyContent: 'center' },
   quickT: { fontFamily: F.body, fontSize: 13.5, color: C.ink },
   inputBar: { marginHorizontal: 16, borderRadius: 28, flexDirection: 'row', alignItems: 'flex-end', paddingLeft: 16, paddingRight: 6, paddingVertical: 6, gap: 8 },
   input: { flex: 1, fontFamily: F.body, fontSize: 15, color: C.ink, maxHeight: 110, paddingVertical: 9 },
-  send: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
+  send: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
 });

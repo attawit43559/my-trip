@@ -5,6 +5,7 @@ import { getApiKey } from '../lib/storage';
 import { emptyProfile, K, usePersisted } from '../lib/state';
 import { C, F } from '../lib/theme';
 import Icon from '../lib/Icon';
+import { VERSION } from '../lib/version';
 
 const PRIVACY_URL = 'https://attawit43559.github.io/my-trip/app-privacy.html';
 
@@ -40,6 +41,7 @@ export default function Settings() {
       <Pressable onPress={() => Linking.openURL(PRIVACY_URL).catch(() => {})} style={{ marginTop: 28, minHeight: 44, justifyContent: 'center' }}>
         <Text style={[s.link, { color: C.muted }]}>นโยบายความเป็นส่วนตัว</Text>
       </Pressable>
+      <Text style={s.p}>My Trip {VERSION}</Text>
     </ScrollView>
   );
 }
