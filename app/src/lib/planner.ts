@@ -1,5 +1,6 @@
 // One planning turn: 1) AI extracts dates/countries/candidate cities, 2) app builds the fact sheet, 3) AI answers.
 import { AiError, generate, MODELS, stream, Turn } from './ai';
+import { hasOdd, mendLetters, stripOdd } from './letters';
 import { Base } from './outing';
 import { buildFactSheet, buildWhenSheet, WhenSheet } from './facts';
 import { daysUntil, thaiRange, todayISO } from './dates';
@@ -22,7 +23,7 @@ export const ANSWER_SYSTEM = (profile: Profile) => `คุณคือผู้�
 โปรไฟล์ผู้เดินทาง: ${profile.travelers || 'ไม่ระบุ'} · สไตล์: ${profile.style || 'ไม่ระบุ'}
 หลักการ:
 - ยึดโปรไฟล์ผู้เดินทางเสมอ
-- เขียนด้วยอักษรไทย (ชื่อเฉพาะใช้อักษรอังกฤษทั้งคำได้) ห้ามปนอักษรจีน ญี่ปุ่น หรือรัสเซีย ลงท้ายด้วย "ครับ" เสมอ
+- เขียนด้วยอักษรไทย (ชื่อเฉพาะใช้อักษรอังกฤษทั้งคำได้) ห้ามปนอักษรภาษาอื่น เช่น จีน ญี่ปุ่น เกาหลี อาหรับ รัสเซีย แม้แต่ตัวเดียว ลงท้ายด้วย "ครับ" เสมอ
 - ตัวเลขวันหยุด อุณหภูมิ ช่วงดอกไม้บาน ใช้จาก fact sheet เท่านั้น ถ้าไม่มีให้บอกว่าต้องเช็ก อย่าเดา
 - วันจัดเทศกาล เวลาเปิดปิด ที่ไม่อยู่ใน fact sheet ให้เขียนว่า "ควรเช็กอีกครั้ง"
 - มีแผนสำรองวันฝนตก และเวลาพักสำหรับเด็ก ถ้ามีเด็ก
@@ -113,7 +114,7 @@ export async function extractIntent(apiKey: string, history: ChatMsg[]): Promise
   const convo = history.map(m => `${m.role}: ${m.text.replace(/```json[\s\S]*?```/g, '[itinerary]')}`).join('\n');
   const ask = (timeoutMs: number, models: string[]) => generate(apiKey, INTENT_SYSTEM, [{ role: 'user', text: `today: ${today()}\n\n${convo}` }], { json: true, timeoutMs, models, quiet: 2500 });
   const { text } = await ask(35000, MODELS);
-  const j = JSON.parse(text);
+  const j = JSON.parse(stripOdd(text));
   // A time card the user tapped is certain; the model sometimes misses it. It holds until they ask for another time.
   const said = history.filter(m => m.role === 'user').map(m => m.text);
   const at = said.findLastIndex(t => PICKED_TIME.test(t));
@@ -196,7 +197,7 @@ ${intro ? `ข้อมูลจาก Wikipedia (ยึดข้อเท็จ
 {"about":"ที่นี่คืออะไร ทำไมน่าไป 2-3 ประโยคสั้น","best":["สิ่งที่ไม่ควรพลาดในที่นี้ สั้น ๆ 2-3 อย่าง"],"go":"ไปอย่างไรด้วยรถสาธารณะหรือวิธีที่สะดวกที่สุด 1-2 ประโยค บอกสายหรือสถานีถ้ารู้แน่","hours":ชั่วโมงที่ควรใช้เที่ยว (number ไม่รวมเดินทาง),"when":"ไปเวลาไหนของวันดี สั้น ๆ","cost":"ค่าเข้าโดยประมาณเป็นเงินท้องถิ่น หรือ เข้าฟรี หรือ null ถ้าไม่แน่ใจ","like":["จุดที่คนมักชอบ 2 ข้อ"],"watch":["ข้อที่ควรรู้ก่อนไปสำหรับผู้เดินทางกลุ่มนี้ 2 ข้อ"]}
 ภาษาไทยทั้งหมด ชื่อเฉพาะใช้อังกฤษได้ ห้ามใส่คะแนน จำนวนรีวิว หรือคำพูดที่อ้างว่าเป็นของผู้รีวิว อะไรที่ไม่แน่ใจไม่ต้องเขียน`;
   const { text } = await generate(apiKey, 'คุณช่วยแนะนำสถานที่เที่ยว ตอบเป็น JSON เท่านั้น', [{ role: 'user', text: prompt }], { json: true, timeoutMs: 30000 });
-  const j = looseJson<Record<string, unknown>>(text.replace(/^```(json)?|```$/g, ''));
+  const j = looseJson<Record<string, unknown>>((await mendLetters(apiKey, text)).replace(/^```(json)?|```$/g, ''));
   const o = (Array.isArray(j) ? j[0] : j) as Record<string, unknown> | null;
   const str = (x: unknown) => (typeof x === 'string' && x.trim() && x.trim() !== 'null' ? x.trim() : undefined);
   const list = (x: unknown) => (Array.isArray(x) ? x : [x]).map(str).filter((t): t is string => !!t).slice(0, 3);
@@ -214,7 +215,7 @@ export async function suggestSwap(apiKey: string, profile: Profile, plan: Itiner
 เสนอสถานที่ 3 แห่งที่ไปแทน "${it.name}" ได้ในช่วงเวลาเดียวกัน อยู่ใกล้จุดก่อนและหลัง ไม่ซ้ำกับในแผน
 ตอบเป็น JSON array: [{"name":ชื่อไทยหรือชื่อที่คนรู้จัก,"note":"เหตุผลสั้นมาก เช่น ในร่ม · ถ้าฝนตก","place_query":"ชื่ออังกฤษ เมือง ประเทศ","type":"sight|food|rest","lat":number|null,"lon":number|null}]`;
   const { text } = await generate(apiKey, 'คุณช่วยปรับแผนทริป ตอบเป็น JSON เท่านั้น', [{ role: 'user', text: prompt }], { json: true, timeoutMs: 40000 });
-  const j = JSON.parse(text);
+  const j = JSON.parse(await mendLetters(apiKey, text));
   return (Array.isArray(j) ? j : []).filter((a: Alt) => a && a.name).slice(0, 3).map((a: Alt) => ({ ...a, type: (['sight', 'food', 'rest'].includes(a.type) ? a.type : 'sight') as Alt['type'], lat: typeof a.lat === 'number' ? a.lat : null, lon: typeof a.lon === 'number' ? a.lon : null }));
 }
 
@@ -229,7 +230,7 @@ export async function suggestStays(apiKey: string, profile: Profile, plan: Itine
 เสนอที่พักจริง 3 แห่งที่ต่างระดับราคากัน (ประหยัด กลาง ๆ สบาย) เดินทางไปที่เที่ยวข้างบนสะดวก ไม่ซ้ำที่พักตอนนี้ ใช้เฉพาะชื่อที่รู้จักแน่นอน ห้ามแต่งชื่อขึ้นเอง
 ตอบเป็น JSON array: [{"name":str,"area":"ย่าน","note":"เหมาะเพราะอะไร สั้นมาก","price":"ช่วงราคาต่อคืนโดยประมาณ เช่น 2,500–3,500 บาท"}]`;
   const { text } = await generate(apiKey, 'คุณช่วยเลือกที่พักสำหรับทริป ตอบเป็น JSON เท่านั้น', [{ role: 'user', text: prompt }], { json: true, timeoutMs: 40000 });
-  const j = looseJson<Stay[]>(text);
+  const j = looseJson<Stay[]>(await mendLetters(apiKey, text));
   return (Array.isArray(j) ? j : []).filter(x => x && x.name).slice(0, 3).map(x => ({ name: String(x.name), area: String(x.area ?? ''), note: x.note ? String(x.note) : undefined, price: x.price ? String(x.price) : undefined, nights: [] }));
 }
 const nightsOf = (plan: Itinerary) => plan.days.slice(0, -1).map(d => d.date);
@@ -525,7 +526,7 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
     // A few updates a second are enough, and keep the phone smooth.
     if (Date.now() - shown < 150) return;
     shown = Date.now();
-    const live = readLive(soFar, plan, asked);
+    const live = readLive(stripOdd(soFar), plan, asked);
     if (tooSoon) live.plan = null;
     live.whens = live.whens.map(noted);
     onLive?.(live);
@@ -546,7 +547,8 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
     if (i) throw new AiError('unreadable answer');
     stage('กำลังเรียบเรียงใหม่อีกรอบ');
   }
-  let { text } = res;
+  if (hasOdd(res.text)) stage('กำลังตรวจตัวสะกด');
+  let text = await mendLetters(apiKey, res.text);
   const whens = parseWhen(text).map(noted);
   if (whenSheet && whens.length) text = text.replace(/```when[\s\S]*?```/, () => '```when\n' + JSON.stringify(whens) + '\n```');
   // Changed days are stored as the whole plan, so the chat always holds the current version.
