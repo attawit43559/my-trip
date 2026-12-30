@@ -87,6 +87,13 @@ is('half hours', [20, 30, 95, 120].map(O.roughHours).join().replace(/\u00a0/g, '
   is('three hang: a fourth is asked', `${r.v} ${r.used}`, 'b4 abab');
   r = await go(async () => { throw new Error('offline'); });
   is('offline fails fast', `${r.v} ${r.ms < 300}`, 'error offline true');
+  // Letters of another script in a Thai answer.
+  const mend = async (said, t) => { let n = 0; const L = load('letters.ts', { './ai': { generate: async () => { n++; if (!said) throw new Error('busy'); return { text: JSON.stringify(said) }; } } }); return `${await L.mendLetters('k', t)} ${n}`; };
+  const odd = 'ไปหยางمينชาน\n```options\n[{"title":"ไทเป (หยางمينชาน)","base":"ซีเหมิน"}]\n```';
+  is('written again in Thai', await mend(['ไปหยางหมิงซาน', 'ไทเป (หยางหมิงซาน)'], odd), odd.replace(/หยางمينชาน/g, 'หยางหมิงซาน') + ' 1');
+  is('taken out when that fails', await mend(null, odd), odd.replace(/مين/g, '') + ' 1');
+  is('a bad correction is not used', await mend(['x"y', 'ไทเป (หยางمชาน)'], odd), odd.replace(/مين/g, '') + ' 1');
+  const clean = 'บิน 4½ ชม. – ฿5,000 · 10–17° ✓ Sensō-ji “ดี” ๆ … 🌸'; is('clean text is left alone', await mend(null, clean), clean + ' 0');
   // Photos: only from an article about something in the right spot.
   const store = {}, asked = [];
   const pages = [{ title: 'Tokyo Skytree', thumbnail: { source: 'sky.jpg' }, pageimage: 'Sky.jpg', coordinates: [{ lat: 35.71, lon: 139.81 }] }, { title: 'Phoenix', thumbnail: { source: 'wrong.jpg' }, coordinates: [{ lat: 33.4, lon: -112 }] }, { title: 'Nowhere', missing: true }];

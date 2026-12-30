@@ -80,7 +80,7 @@ function audit() {
 const fence = (name, v) => '```' + name + '\n' + JSON.stringify(v) + '\n```';
 const OPTIONS = [
   { title: 'โตเกียว + ฟูจิ', base: 'ชินจูกุ', country: 'JP', lat: 35.69, lon: 139.7, weather: '10–17° · ซากุระเต็มที่', why: 'ซากุระบานพอดี เดินทางง่าย มีดิสนีย์ให้ลูก', tradeoff: 'คนเยอะ', tags: ['เดินน้อย', 'ดิสนีย์', 'วิวฟูจิ'] },
-  { title: 'โอซาก้า + เกียวโต', base: 'นัมบะ', country: 'JP', lat: 34.67, lon: 135.5, weather: '11–19° · ซากุระเริ่มโรย', why: 'ของกินเยอะ มี USJ', tradeoff: 'ซากุระอาจโรย', tags: ['USJ', 'วัด'] },
+  { title: 'โอซาก้า + เกียว교โต', base: 'นัมบะ', country: 'JP', lat: 34.67, lon: 135.5, weather: '11–19° · ซากุระเริ่มโรย', why: 'ของกินเยอะ มี USJ', tradeoff: 'ซากุระอาจโรย', tags: ['USJ', 'วัด'] },
   { title: 'ฮอกไกโด', base: 'ซัปโปโร', country: 'JP', lat: 43.06, lon: 141.35, weather: '0–9° · ยังมีหิมะ', why: 'หนาวที่สุด คุณแม่ชอบ', tradeoff: 'ซากุระยังไม่บาน', tags: ['หนาว', 'สวนสัตว์'] },
 ];
 const ASK = [
@@ -226,6 +226,7 @@ async function seed(pg, trips) {
       const over = await pg.evaluate(() => { const b = [...document.querySelectorAll('[data-testid=map-label]')].map(e => e.getBoundingClientRect()); return b.length < 3 || b.some((x, i) => b.slice(i + 1).some(y => x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom)); });
       if (over) throw new Error('ชื่อบนแผนที่ทับกันหรือหาย');
       if (!(await pg.getByText(/บิน .*ชม\./).count())) throw new Error('ไม่มีชั่วโมงบินบนแผนที่');
+      if (!(await pg.getByText('โอซาก้า + เกียวโต').count()) || (await pg.getByText('교').count())) throw new Error('ตัวอักษรภาษาอื่นยังหลุดมา');
       await shotAudit('ai-1-where');
       await pg.getByText('เลือกแบบนี้').first().click(); await pg.waitForSelector('text=ที่พักกี่ที่', { timeout: 15000 }); await pg.waitForTimeout(400);
       await shotAudit('ai-2-style');
