@@ -1,7 +1,9 @@
-// "What I already have": paste a ticket, a booking or part of a plan, or pick screenshots of them. The AI reads it, the user
+// "What I already have": paste a ticket, a booking or part of a plan, or pick screenshots or PDF files of them. The AI reads it, the user
 // checks what was read, and only then does it become part of the plan.
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import { File } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Pic } from '../ai';
@@ -11,7 +13,9 @@ import Icon from '../Icon';
 import KeyboardPad, { useKeyboard } from '../KeyboardPad';
 
 const MAX = 4;
-type Shot = Pic & { uri: string };
+const ROOM = 14_000_000; // letters of base64, about 10 MB: Gemini takes 20 MB a request
+type Shot = Pic & { uri: string; name?: string }; // with a name: a PDF
+const bare = (b64: string) => b64.replace(/^data:[^,]*,/, '');
 
 export default function HaveSheet({ have, first, ticket, onRead, onUse, onClose }: {
   have: Have | null; first?: string; ticket?: boolean; // opened from the question about flights
@@ -25,17 +29,42 @@ export default function HaveSheet({ have, first, ticket, onRead, onUse, onClose 
   const [shots, setShots] = useState<Shot[]>([]);
   const [fresh, setFresh] = useState(false); // something was read that still needs a look
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(false); // a chosen file is being opened
+  const wait = busy || loading;
   const [err, setErr] = useState<string | null>(null);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
+  function add(next: Shot[]) {
+    const all = [...shots, ...next].slice(0, MAX);
+    if (all.reduce((n, x) => n + x.data.length, 0) > ROOM) { setErr('ไฟล์รวมกันใหญ่เกิน 10 MB ลองใส่ทีละไฟล์ หรือแคปหน้าจอเฉพาะส่วนที่ต้องใช้'); return; }
+    setShots(all);
+  }
+  async function pickFile() {
+    setErr(null);
+    try {
+      const r = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', multiple: true, copyToCacheDirectory: true });
+      if (r.canceled || !live.current) return;
+      const pdf = r.assets.filter(a => a.mimeType === 'application/pdf' || /\.pdf$/i.test(a.name)).slice(0, MAX - shots.length);
+      if (!pdf.length) { setErr('เลือกได้เฉพาะไฟล์ PDF ถ้าเป็นไฟล์แบบอื่น ลองแคปหน้าจอแทน'); return; }
+      if (pdf.reduce((n, a) => n + (a.size ?? 0) * 1.34, 0) > ROOM) { setErr('ไฟล์ใหญ่เกิน 10 MB ลองแคปหน้าจอเฉพาะส่วนที่ต้องใช้แทน'); return; }
+      setLoading(true);
+      const next = await Promise.all(pdf.map(async a => {
+        const file = a.file; // only in a browser
+        const data = file ? await new Promise<string>((ok, no) => { const f = new FileReader(); f.onload = () => ok(String(f.result)); f.onerror = no; f.readAsDataURL(file); }) : await new File(a.uri).base64();
+        return { uri: a.uri, name: a.name, mime: 'application/pdf', data: bare(data) };
+      }));
+      if (live.current) add(next);
+    } catch { if (live.current) setErr('เปิดไฟล์นี้ไม่ได้ ลองอีกครั้ง หรือแคปหน้าจอแทน'); }
+    finally { if (live.current) setLoading(false); }
+  }
   async function pick() {
     setErr(null);
     try {
       const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: MAX - shots.length, quality: 0.6, base64: true });
       if (r.canceled || !live.current) return;
-      const next = r.assets.flatMap(a => (a.base64 ? [{ uri: a.uri, data: a.base64, mime: a.mimeType ?? 'image/jpeg' }] : []));
-      setShots([...shots, ...next].slice(0, MAX));
+      const next = r.assets.flatMap(a => (a.base64 ? [{ uri: a.uri, data: bare(a.base64), mime: a.mimeType ?? 'image/jpeg' }] : []));
+      add(next);
     } catch { if (live.current) setErr('เปิดรูปไม่ได้ ลองอีกครั้ง หรือวางเป็นข้อความแทน'); }
   }
   async function read() {
@@ -71,21 +100,34 @@ export default function HaveSheet({ have, first, ticket, onRead, onUse, onClose 
           {adding ? (
             <>
               {!isEmpty(got) && <Pressable style={s.pill} disabled={busy} onPress={() => { Keyboard.dismiss(); setErr(null); setAdding(false); }} accessibilityRole="button"><Text style={s.pillT}>กลับไปดูรายการที่อ่านแล้ว</Text></Pressable>}
-              {!kb && <Text style={s.text}>วางข้อความ พิมพ์เอง หรือเลือกรูปหน้าจอ ใส่รวมกันได้ทั้งตั๋วเครื่องบิน ที่พักที่จอง และแผนที่วางไว้บางส่วน</Text>}
+              {!kb && <Text style={s.text}>วางข้อความ พิมพ์เอง เลือกรูป หรือไฟล์ PDF ใส่รวมกันได้ทั้งตั๋วเครื่องบิน ที่พักที่จอง และแผนที่วางไว้บางส่วน</Text>}
               <TextInput style={[s.input, kb > 0 && { minHeight: 120, maxHeight: 150 }]} value={text} onChangeText={setText} multiline editable={!busy} textAlignVertical="top" placeholderTextColor={C.muted}
                 placeholder={'เช่น\nไป 3 เม.ย. TG640 ออก 22:10 ถึง 06:20\nกลับ 8 เม.ย. ออก 17:30\nพัก Hotel Gracery 4–8 เม.ย.\nวันที่ 2 เช้าไปวัดเซ็นโซจิ'} accessibilityLabel="ข้อมูลที่มีอยู่แล้ว" />
-              {shots.length > 0 && (
+              {shots.filter(x => x.name).map(x => (
+                <View key={x.uri} style={s.row}>
+                  <Icon name="note" size={20} color={C.ink} />
+                  <Text style={[s.pillT, { flex: 1, lineHeight: 21 }]} numberOfLines={2}>{x.name}</Text>
+                  <Pressable style={s.drop} disabled={wait} onPress={() => setShots(shots.filter(y => y !== x))} accessibilityRole="button" accessibilityLabel={`เอาไฟล์ ${x.name} ออก`}><Text style={s.dropT}>เอาออก</Text></Pressable>
+                </View>
+              ))}
+              {shots.some(x => !x.name) && (
                 <View style={s.shots}>
-                  {shots.map((x, i) => (
+                  {shots.filter(x => !x.name).map((x, i) => (
                     <View key={x.uri} style={{ width: 72, gap: 2 }}>
                       <Image source={{ uri: x.uri }} style={s.shot} accessibilityLabel={`รูปที่ ${i + 1}`} />
-                      <Pressable style={s.drop} disabled={busy} onPress={() => setShots(shots.filter(y => y !== x))} accessibilityRole="button" accessibilityLabel={`เอารูปที่ ${i + 1} ออก`}><Text style={s.dropT}>เอาออก</Text></Pressable>
+                      <Pressable style={s.drop} disabled={wait} onPress={() => setShots(shots.filter(y => y !== x))} accessibilityRole="button" accessibilityLabel={`เอารูปที่ ${i + 1} ออก`}><Text style={s.dropT}>เอาออก</Text></Pressable>
                     </View>
                   ))}
                 </View>
               )}
-              {shots.length < MAX && <Pressable style={[s.pill, busy && { opacity: 0.4 }]} disabled={busy} onPress={pick} accessibilityRole="button"><Icon name="plus" size={16} color={C.ink} /><Text style={s.pillT}>เลือกรูปหรือภาพหน้าจอ</Text></Pressable>}
-              <Text style={s.small}>ข้อความและรูปจะส่งให้ Gemini อ่าน ควรลบหรือบังเลขพาสปอร์ตและรหัสจองก่อน แอปไม่เก็บรูปไว้</Text>
+              {shots.length < MAX && (
+                <View style={s.shots}>
+                  {([['เลือกรูป', pick], ['เลือกไฟล์ PDF', pickFile]] as const).map(([label, go]) => (
+                    <Pressable key={label} style={[s.pill, wait && { opacity: 0.4 }]} disabled={wait} onPress={go} accessibilityRole="button"><Icon name="plus" size={16} color={C.ink} /><Text style={s.pillT}>{label}</Text></Pressable>
+                  ))}
+                </View>
+              )}
+              <Text style={s.small}>ข้อความ รูป และไฟล์จะส่งให้ Gemini อ่าน ถ้ามีเลขพาสปอร์ตหรือรหัสจอง ควรลบหรือบังก่อน แอปไม่เก็บรูปและไฟล์ไว้</Text>
             </>
           ) : (
             <>
@@ -109,7 +151,7 @@ export default function HaveSheet({ have, first, ticket, onRead, onUse, onClose 
         </ScrollView>
         <View style={[s.foot, { paddingBottom: kb ? 10 : Math.max(inset.bottom, 12) }]}>
           {adding
-            ? <Pressable style={[s.primary, (!ready || busy) && { opacity: 0.4 }]} disabled={!ready || busy} onPress={read} accessibilityRole="button">{busy && <ActivityIndicator color={C.bg} />}<Text style={s.primaryT}>{busy ? 'กำลังอ่าน' : 'ให้ AI อ่าน'}</Text></Pressable>
+            ? <Pressable style={[s.primary, (!ready || wait) && { opacity: 0.4 }]} disabled={!ready || wait} onPress={read} accessibilityRole="button">{wait && <ActivityIndicator color={C.bg} />}<Text style={s.primaryT}>{loading ? 'กำลังเปิดไฟล์' : busy ? 'กำลังอ่าน' : 'ให้ AI อ่าน'}</Text></Pressable>
             : <Pressable style={s.primary} onPress={() => onUse(got)} accessibilityRole="button"><Text style={s.primaryT}>ใช้ข้อมูลนี้</Text></Pressable>}
         </View>
       </KeyboardPad>

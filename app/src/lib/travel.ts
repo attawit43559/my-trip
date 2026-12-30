@@ -24,6 +24,7 @@ export type Trip = {
   go: number; back: number | null; // last day: off to the airport (or home), and the departure
   first: number; last: number; // how many stops fit on those days
   guess: boolean;
+  outKnown?: boolean; backKnown?: boolean; skipOut?: boolean; skipBack?: boolean; // a saved trip keeps its own way there or back when nothing was said about it
   to?: string; out?: string; ret?: string; sureOut?: boolean; sureBack?: boolean; // where to and flight numbers, from the tickets
 };
 
@@ -52,6 +53,8 @@ export function typedTimes(said: string[]): { arrive?: number; back?: number } {
   }
   return out;
 }
+/** The lines in which the user said something about flying, to remember with the trip. */
+export const flightWords = (said: string[]) => said.flatMap(t => t.replace(/```have[\s\S]*?```/g, '').split('\n')).filter(l => l.startsWith(FLIGHT_Q) || typedTimes([l]).arrive != null || typedTimes([l]).back != null).slice(-3).join('\n');
 const modeOf = (said: string[]) => {
   const line = said.flatMap(t => t.split('\n')).filter(l => l.startsWith(FLIGHT_Q)).pop();
   return (Object.keys(MODES) as (keyof typeof MODES)[]).find(k => line?.includes(k));
@@ -83,7 +86,7 @@ export function travel(home: Home, to: Spot & { country?: string }, said: string
   const shift = there != null ? Math.max(0, Math.min(2, daysOn(tOut!.dep ?? day ?? tOut!.arr!, tOut!.arr!))) : typed.arrive != null ? (hours > 5 && typed.arrive < 10 * H && ahead > -6 * H ? 1 : 0) : Math.max(0, Math.floor(lands / 1440));
   const arrive = lands - (known != null ? 0 : Math.floor(lands / 1440) * 1440);
   const free = arrive + (abroad ? 120 : 75), back = typed.back ?? (tBack?.dep ? minute(tBack.dep) : ret), go = back - (abroad ? 210 : 135);
-  return { by: 'fly', home: home.name, hours, leave, arrive, shift, free, go, back, first: room(21 * H - Math.max(9 * H, free)), last: room(go - 9 * H), guess: known == null || (typed.back == null && !tBack?.dep), to: tOut?.to, out: tOut?.code, ret: tBack?.code, sureOut: there != null && gone != null, sureBack: typed.back == null && !!tBack?.dep };
+  return { by: 'fly', home: home.name, hours, leave, arrive, shift, free, go, back, first: room(21 * H - Math.max(9 * H, free)), last: room(go - 9 * H), guess: known == null || (typed.back == null && !tBack?.dep), outKnown: known != null || gone != null || !!mode, backKnown: typed.back != null || !!tBack?.dep || !!mode, to: tOut?.to, out: tOut?.code, ret: tBack?.code, sureOut: there != null && gone != null, sureBack: typed.back == null && !!tBack?.dep };
 }
 
 /** The question about flights, with what each answer means for this trip. */
@@ -92,7 +95,7 @@ export function flightAsk(home: Home, to: Spot & { country?: string }, day?: str
     const t = travel(home, to, [`${FLIGHT_Q}: ${label}`], day)!;
     return `ถึงราว ${clock(t.arrive)}${t.shift ? ' ของวันที่ 2' : ''} วันกลับเที่ยวได้ถึงราว ${clock(t.go)}`;
   };
-  return { id: 'flight', q: FLIGHT_Q, type: 'one' as const, default: [0], choices: [...Object.keys(MODES).map((label, i) => ({ label, hint: `${hint(label)}${i ? '' : ' ปรับทีหลังได้'}` })), { label: TICKET, hint: 'วางข้อความหรือเลือกรูปตั๋ว แล้วแอปอ่านเวลาให้' }] };
+  return { id: 'flight', q: FLIGHT_Q, type: 'one' as const, default: [0], choices: [...Object.keys(MODES).map((label, i) => ({ label, hint: `${hint(label)}${i ? '' : ' ปรับทีหลังได้'}` })), { label: TICKET, hint: 'วางข้อความ เลือกรูปหรือไฟล์ PDF แล้วแอปอ่านเวลาให้' }] };
 }
 
 /** Whole days' worth of sightseeing in a trip of n days. */
@@ -102,8 +105,8 @@ export function travelOrder(t: Trip, n: number, from?: string | null, to?: strin
   const way = t.by === 'fly' ? 'เครื่องบิน' : 'รถ';
   const day = t.shift ? 'วันที่ 2 (วันแรกมีแค่การเดินทาง)' : 'วันแรก';
   return `เวลาเดินทางไปกลับของทริปนี้ (แอปคำนวณให้ ต้องทำตาม): ไปด้วย${way}จาก${t.home}${from && to ? ` · แผนต้องมีครบทุกวันตั้งแต่ ${from} ถึง ${to} รวมวันเดินทาง` : ''}
-- ${day}: ถึงราว ${clock(t.arrive)} เริ่มเที่ยวได้ตั้งแต่ ${clock(t.free)} ${t.first ? `ใส่ได้ไม่เกิน ${t.first} จุดรวมมื้อเย็น` : 'ใส่แค่เช็กอินและพักผ่อน'} ห้ามมีที่เที่ยวก่อนเวลานี้
-- ${t.go < 0 ? 'คืนก่อนวันกลับ' : 'วันกลับ'}: ต้องออกเดินทาง ${clock(t.go)} ${t.go < 0 ? 'เพราะเครื่องออกหลังเที่ยงคืน วันสุดท้ายไม่มีที่เที่ยว' : t.last ? `ใส่ได้ไม่เกิน ${t.last} จุดก่อนเวลานี้` : 'ใส่แค่เช็กเอาต์'} ห้ามมีที่เที่ยวหลังเวลานี้
+${t.skipOut ? '' : `- ${day}: ถึงราว ${clock(t.arrive)} เริ่มเที่ยวได้ตั้งแต่ ${clock(t.free)} ${t.first ? `ใส่ได้ไม่เกิน ${t.first} จุดรวมมื้อเย็น` : 'ใส่แค่เช็กอินและพักผ่อน'} ห้ามมีที่เที่ยวก่อนเวลานี้`}${t.skipBack ? '' : `
+- ${t.go < 0 ? 'คืนก่อนวันกลับ' : 'วันกลับ'}: ต้องออกเดินทาง ${clock(t.go)} ${t.go < 0 ? 'เพราะเครื่องออกหลังเที่ยงคืน วันสุดท้ายไม่มีที่เที่ยว' : t.last ? `ใส่ได้ไม่เกิน ${t.last} จุดก่อนเวลานี้` : 'ใส่แค่เช็กเอาต์'} ห้ามมีที่เที่ยวหลังเวลานี้`}
 - ที่เที่ยวที่ใช้เวลานานให้อยู่วันกลาง ๆ · ทั้งทริปมีเวลาเที่ยวจริงราว ${fullDays(n, t)} วันเต็ม · แอปใส่รายการ${way}ไปและกลับให้เอง ไม่ต้องใส่`;
 }
 
@@ -130,13 +133,13 @@ export function fitTravel(plan: Itinerary, t: Trip, dest: string, only?: string[
     });
   };
   const fly = t.by === 'fly', land = `ถึงราว ${clock(t.arrive)}${t.shift ? ' ของวันถัดไป' : ''}`;
-  if (may(0)) {
+  if (may(0) && !t.skipOut) {
     if (t.shift) clear(0, () => true); else clear(0, m => m < t.free - 20);
     days[0].items = [way(t.leave ?? (t.shift ? null : t.arrive), t.leave == null ? `ถึง${dest}` : `${fly ? 'บิน' : 'ขับรถ'}ไป${dest}${t.out ? ` ${t.out}` : ''}`, t.leave == null ? `เวลาจากตั๋ว เข้าเมืองและพร้อมเที่ยวราว ${clock(t.free)}` : t.sureOut ? `ถึง ${clock(t.arrive)}${t.shift ? ' ของวันถัดไป' : ''} · เวลาจากตั๋ว` : `${long} ${land}${fly ? ` · ${about}` : ''}`), ...days[0].items.map(x => (x.type === 'hotel' && !t.shift && (mins(x) ?? 1440) < t.free ? { ...x, time: clock(t.free) } : x))];
   }
-  if (t.shift && may(1)) clear(1, m => m < t.free - 20);
+  if (t.shift && may(1) && !t.skipOut) clear(1, m => m < t.free - 20);
   const homeward = () => way(t.go, fly ? `ไปสนามบิน บินกลับ${t.home}${t.ret ? ` ${t.ret}` : ''}` : `ขับรถกลับ${t.home}`, fly ? `เครื่องออก${t.sureBack ? ' ' : 'ราว '}${clock(t.back!)}${t.go < 0 ? ' หลังเที่ยงคืน' : ''} · ${t.sureBack ? 'เวลาจากตั๋ว' : about}` : long);
-  if (t.go < 0) { // a flight just after midnight: off to the airport the evening before
+  if (t.skipBack) { /* as it is */ } else if (t.go < 0) { // a flight just after midnight: off to the airport the evening before
     if (may(n - 2) || may(n - 1)) {
       clear(n - 2, m => m >= t.go + 1440 - 20); days[n - 2].items.push(homeward());
       clear(n - 1, () => true);
@@ -159,7 +162,7 @@ export function fitTravel(plan: Itinerary, t: Trip, dest: string, only?: string[
     const time = before == null ? null : before + 150;
     to.items.splice(i, 0, { ...x, time: time != null && time <= 18 * H && (next == null || time < next) ? clock(time) : null });
   }
-  const overnight = [...days.slice(0, t.shift), ...(t.go < 0 ? [days[n - 2]] : [])].map(d => d.date);
+  const overnight = [...(t.skipOut ? [] : days.slice(0, t.shift)), ...(t.go < 0 && !t.skipBack ? [days[n - 2]] : [])].map(d => d.date);
   return { ...plan, days, overnight, stays: plan.stays.map(s => ({ ...s, nights: s.nights.filter(d => !overnight.includes(d)) })).filter(s => s.nights.length) };
 }
 /** The model likes to start a plan on the day of landing: the days of the trip it left out at either end come back empty. */

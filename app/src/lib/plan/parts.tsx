@@ -190,7 +190,7 @@ export function Questions({ asks, answers, onAnswer, onSubmit, disabled }: {
 }
 
 // ---------- Step 3: places that fit the answers; tick the ones to go to, then the days are planned around them ----------
-const KINDS: [Place['kind'], string][] = [['sight', 'ที่เที่ยว'], ['activity', 'กิจกรรม'], ['food', 'ของกิน']];
+const KINDS: [Place['kind'], string][] = [['sight', 'ที่เที่ยว'], ['food', 'ของกิน']];
 export function PlacePicker({ places, on, onToggle, days, full, base, about, onAsk, disabled }: { places: Place[]; on: string[]; onToggle: (name: string) => void; days: number; full: number; /* days left after the flights */ base: Base | null; about: string; onAsk: AskInfo; disabled?: boolean }) {
   const [open, setOpen] = useState<Place | null>(null);
   const [pics, setPics] = useState<Record<string, WikiPlace>>({});

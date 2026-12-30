@@ -20,6 +20,7 @@ export type Itinerary = {
   end: string;
   stays: Stay[];
   days: ItineraryDay[];
+  saved?: boolean; // came from a trip the user keeps: its rooms cover exactly the nights they say
   overnight?: string[]; // nights spent on a plane: no room needed
 };
 

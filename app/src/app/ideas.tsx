@@ -11,9 +11,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getApiKey, loadJSON } from '../lib/storage';
 import { Alt, changedDays, cleanPlan, firstPicks, forgetTrip, Live, MAKE_PLAN, Option, parseAsk, parseItinerary, parseOptions, parsePlaces, parseQuick, PICK_PLACES, sightDays, parseTune, parseWhen, pickTime, placeInfo, planTurn, Stage, stripBlocks, suggestStays, suggestSwap, Tap, tripBase, tripLength, When, withPlan, withStay } from '../lib/planner';
 import { ChatMsg, emptyBrief, emptyProfile, Itinerary, K, usePersisted } from '../lib/state';
-import { createFromItinerary, updateFromItinerary, useTrips } from '../lib/trips';
+import { allTrips, createFromItinerary, updateFromItinerary, useTrips } from '../lib/trips';
 import { AiError } from '../lib/ai';
-import { askDiscard, cancelRun, isCurrent, runningAnswer, startRun } from '../lib/draft';
+import { askDiscard, cancelRun, isCurrent, runningAnswer, startRun, tripSign } from '../lib/draft';
 import { thaiRange, todayISO } from '../lib/dates';
 import type { Brief, Stay } from '../lib/types';
 import { C, F } from '../lib/theme';
@@ -24,7 +24,7 @@ import BriefBar from '../lib/plan/BriefBar';
 import { Destinations, Dock, Draft, PlacePicker, Progress, Questions, SKIP, StepHeader, TuneList, Whens } from '../lib/plan/parts';
 import HaveSheet from '../lib/plan/HaveSheet';
 import { Have, hasHave, hasTicket, haveMessage, parseHave, readHave } from '../lib/have';
-import { TICKET } from '../lib/travel';
+import { flightWords, TICKET } from '../lib/travel';
 import type { Base } from '../lib/outing';
 import type { Seen } from '../lib/plan/PlaceSheet';
 
@@ -59,7 +59,7 @@ export default function PlanWithAI() {
   // Plans saved by an earlier version may lack the dates of a stay.
   const plan = useMemo(() => cleanPlan(storedPlan), [storedPlan]);
   const [choice, setChoice, choiceReady] = usePersisted<Option | null>(K.choice, null);
-  const [savedAs, setSavedAs, savedReady] = usePersisted<{ sig: string; id: string } | null>(K.savedPlan, null);
+  const [savedAs, setSavedAs, savedReady] = usePersisted<{ sig: string; id: string; was?: string } | null>(K.savedPlan, null);
   const [brief, setBrief, briefReady] = usePersisted(K.brief, emptyBrief);
   const trips = useTrips();
   const [input, setInput] = useState('');
@@ -71,6 +71,8 @@ export default function PlanWithAI() {
   const [error, setError] = useState<string | null>(null);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [haveOpen, setHaveOpen] = useState<{ ticket?: boolean; first?: string; fresh?: boolean } | null>(null);
+  const [queued, setQueued] = useState<Have | null>(null); // used while an answer was still coming
+  const [begun, setBegun] = useState(false); // until then a new trip shows nothing of the chat about another one
   const [pending, setPending, pendingReady] = usePersisted<Have | null>(K.have, null); // added while choosing: goes along with the next answer
   const [slotOpen, setSlotOpen] = useState(false);
   const allReady = chatReady && profileReady && planReady && choiceReady && savedReady && briefReady && pendingReady;
@@ -96,7 +98,7 @@ export default function PlanWithAI() {
   useEffect(() => {
     if ((!q && !withHave) || asked.current || !allReady) return;
     asked.current = true;
-    if (withHave) { setHaveOpen({ first: q, fresh: true }); return; } // what they have comes first; the open chat is only replaced once it is used
+    if (withHave) { setHaveOpen(withHave === 'trip' ? {} : { first: q, fresh: true }); return; } // for a new trip the open chat is only replaced once the details are used
     setPlan(null); setChoice(null); setSavedAs(null); setBrief(emptyBrief);
     send(q!, { base: [] });
   }, [q, allReady]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -169,12 +171,14 @@ export default function PlanWithAI() {
   // While choosing, it waits for the answers so nothing tapped so far is lost; otherwise the AI works with it at once.
   function haveUse(h: Have) {
     const fresh = haveOpen?.fresh; setHaveOpen(null);
-    if (fresh) { cancelRun(); setPlan(null); setChoice(null); setSavedAs(null); setBrief(emptyBrief); send(haveMessage(h), { base: [], fresh: true }); return; }
+    if (fresh) { setBegun(true); cancelRun(); setPlan(null); setChoice(null); setSavedAs(null); setBrief(emptyBrief); send(haveMessage(h), { base: [], fresh: true }); return; }
+    if (stage) { setQueued(h); return; }
     if (!asking && !choosing) { send(haveMessage(h)); return; }
     setPending(h);
     const i = asks.findIndex(a => a.id === 'flight');
     if (asking && i >= 0 && hasTicket(h)) answer(i, BY_TICKET);
   }
+  useEffect(() => { if (queued && !stage && allReady) { setQueued(null); send(haveMessage(queued)); } }, [queued, stage, allReady]); // eslint-disable-line react-hooks/exhaustive-deps
   async function infoAsk(p: Seen, from: Base | null, intro?: string) {
     const key = await getApiKey();
     if (!key) throw new Error('ยังไม่มี API key');
@@ -203,17 +207,18 @@ export default function PlanWithAI() {
   const saved = plan && savedAs?.sig === sig && trips?.some(t => t.id === savedAs.id) ? savedAs.id : null;
   async function save() {
     if (!plan) return;
-    if (saved) { router.push(`/trip/${saved}`); return; }
+    if (saved) { router.dismissTo(`/trip/${saved}`); return; }
     const old = savedAs && trips?.find(t => t.id === savedAs.id);
     if (old) { askWhere(old); return; }
     await put(null);
   }
   async function put(oldId: string | null) {
     if (!plan) return;
-    if (oldId) await updateFromItinerary(oldId, plan);
-    const id = oldId ?? await createFromItinerary(plan);
-    setSavedAs({ sig, id });
-    router.replace(`/trip/${id}`);
+    const said = chat.filter(m => m.role === 'user').map(m => m.text), known = { have: parseHave(said), way: flightWords(said) };
+    if (oldId) await updateFromItinerary(oldId, plan, known);
+    const id = oldId ?? await createFromItinerary(plan, known);
+    setSavedAs({ sig, id, was: tripSign((await allTrips()).find(t => t.id === id)) });
+    router.dismissTo(`/trip/${id}`);
   }
   // This chat already made a trip: change that one, or keep it and make another.
   function askWhere(old: { id: string; name: string }) {
@@ -301,6 +306,11 @@ export default function PlanWithAI() {
   const title = plan?.title || choice?.title || (hasHave(chat[0]?.text ?? '') ? (mine?.where ? `ทริป${mine.where}` : 'วางแผนทริปใหม่') : chat[0]?.text ?? 'วางแผนทริปใหม่');
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
+  if (withHave && withHave !== 'trip' && !begun) return (
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
+      {haveOpen && <HaveSheet have={null} first={haveOpen.first} onRead={haveRead} onUse={haveUse} onClose={() => { setHaveOpen(null); router.replace({ pathname: '/create', params: q ? { q } : {} }); }} />}
+    </View>
+  );
   return (
     <KeyboardPad height={kb} style={{ flex: 1, backgroundColor: C.bg }}>
       {/* Header stays put with a solid background, so chat never scrolls under the status bar. */}
@@ -378,7 +388,7 @@ export default function PlanWithAI() {
         {!slotOpen && (
           <Dock
             quick={typing || busy ? [] : quick} onQuick={t => (choosing ? morePlaces(t, {}) : send(t))} busy={!!stage}
-            primary={typing ? null : tuneOn.length && !busy ? { label: `ปรับแผนตามที่เลือก (${tuneOn.length})`, onPress: () => send(`ปรับแผน: ${tuneOn.join(' / ')}`, { tap: {} }) } : choosing ? { label: placesOn.length ? `จัดแผนจากที่เลือก (${placesOn.length})` : 'ให้ AI เลือกแล้วจัดแผนให้', onPress: planPlaces } : plan ? { label: saved ? 'เปิดทริปนี้' : 'ใส่ลงทริป', onPress: save } : null}
+            primary={typing ? null : tuneOn.length && !busy ? { label: `ปรับแผนตามที่เลือก (${tuneOn.length})`, onPress: () => send(`ปรับแผน: ${tuneOn.join(' / ')}`, { tap: {} }) } : choosing ? { label: placesOn.length ? `จัดแผนจากที่เลือก (${placesOn.length})` : 'ให้ AI เลือกแล้วจัดแผนให้', onPress: planPlaces } : plan ? { label: saved ? 'เปิดทริปนี้' : savedAs && trips?.some(t => t.id === savedAs.id) ? 'อัปเดตทริปนี้' : 'ใส่ลงทริป', onPress: save } : null}
             input={input} setInput={setInput} onSend={sendInput}
             placeholder={openAsk >= 0 ? (asks[openAsk].id === 'flight' ? 'มีตั๋วแล้ว เช่น ถึง 14:30 กลับ 17:00' : 'หรือพิมพ์คำตอบเอง') : choosing ? 'มีที่อยากไปอีก พิมพ์บอกได้' : plan ? 'บอกสิ่งที่อยากปรับ เช่น ขอพักบ่าย' : 'พิมพ์ปรับเพิ่ม เช่น ไม่อยากเดินเยอะ'}
             bottom={typing ? 8 : Math.max(inset.bottom, 12) + 4}

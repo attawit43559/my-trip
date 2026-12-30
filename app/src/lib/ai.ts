@@ -19,7 +19,7 @@ export class AiError extends Error {
 let preferred: string | null = null;
 let searchBlocked = false;
 
-type Opts = { json?: boolean; timeoutMs?: number; models?: string[]; quiet?: number; onSlow?: () => void };
+type Opts = { json?: boolean; timeoutMs?: number; models?: string[]; quiet?: number; silent?: number; onSlow?: () => void };
 type Attempt = { model: string; search: boolean };
 const fatal = (e: AiError) => e.status === 400 || e.status === 401 || e.status === 403; // bad key or request: another model will not help
 
@@ -105,7 +105,7 @@ export async function generate(apiKey: string, system: string, turns: Turn[], op
     if (!text) throw new AiError('empty answer');
     return { text, model };
   // The answer comes in one piece, so silence says less here: wait a little longer before asking another model too.
-  }, { quiet: opts.quiet ?? 4500, stall: 20000, silent: 22000, limit: opts.timeoutMs ?? 45000, onSlow: opts.onSlow });
+  }, { quiet: opts.quiet ?? 4500, stall: 20000, silent: opts.silent ?? 22000, limit: opts.timeoutMs ?? 45000, onSlow: opts.onSlow });
 }
 
 // Every iPhone build should have TextDecoder; the fallback keeps answers readable if one does not.

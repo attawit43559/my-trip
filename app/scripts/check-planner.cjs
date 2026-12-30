@@ -84,7 +84,16 @@ is('own stop on its day and time', w.days[2].items.map(x => x.time + x.name).sli
 is('own stop without a day is in the plan', w.days.flatMap(d => d.items).filter(x => x.name === 'teamLab Planets' && x.fixed).length, 1);
 is('booked room on its nights', w.stays.map(s => s.name + s.nights.length).join(), 'AI Hotel3,Gracery2');
 is('doing it twice changes nothing', JSON.stringify(V.fitHave(w, have)), JSON.stringify(w));
-is('taken off the list, out of the plan', JSON.stringify(V.fitHave(w, { ...have, items: [] }).days.flatMap(d => d.items).filter(x => x.fixed)), '[]');
+const hand = { start: w.start, end: w.end, stays: w.stays, days: w.days.map(d => ({ ...d, items: [...d.items] })) };
+is('an unchanged trip keeps all its tickets', V.haveNow(have, hand).items.length + V.haveNow(have, hand).flights.length, have.items.filter(i => w.days.some(d => d.items.some(x => x.fixed && x.name === i.name))).length + have.flights.length);
+{ const from = hand.days.findIndex(d => d.items.some(x => x.fixed && have.items.some(i => i.name === x.name && (i.date || i.day)))), x = hand.days[from].items.find(y => y.fixed && have.items.some(i => i.name === y.name && (i.date || i.day))), to = from ? 0 : 1;
+  hand.days[from].items = hand.days[from].items.filter(y => y !== x); hand.days[to].items.push(x);
+  is('a stop moved by hand stays there', V.haveNow(have, hand).items.find(i => i.name === x.name)?.date, hand.days[to].date);
+  is('also after the plan is fitted again', V.fitHave({ ...w, days: hand.days }, V.haveNow(have, hand)).days.findIndex(d => d.items.some(y => y.name === x.name)), to);
+  hand.days[to].items = hand.days[to].items.filter(y => y !== x);
+  is('a stop deleted by hand does not come back', V.haveNow(have, hand).items.some(i => i.name === x.name), false);
+  is('old flights go when the dates change', V.haveNow(have, { ...hand, start: '2030-01-01', end: '2030-01-05' }).flights.filter(f => f.dir !== 'other').length, 0); }
+is('taken off the list, out of the plan', JSON.stringify(V.fitHave(w, { ...have, items: [] }, have).days.flatMap(d => d.items).filter(x => x.fixed)), '[]');
 const f = T.fitTravel(w, T.travel(bkk, TYO, said, D(1)), 'โตเกียว');
 is('flight day holds only the flight', names(f)[0], 'บินไปโตเกียว');
 is('nothing after leaving for the airport', f.days[5].items.map(x => x.time).join(), '09:00,13:00,13:30,14:00');
@@ -94,6 +103,14 @@ is('no room on the night in the plane', f.stays.flatMap(s => s.nights).includes(
 const late = T.wholeTrip({ ...full, days: full.days.slice(1) }, D(1), D(6));
 is('a plan that starts on landing gets its first day back', late.days.length + late.days[0].date + late.days[1].items.length, '6' + D(1) + '4');
 // ---- found in review ----
+is('own stops from an earlier chat stay when a room is added', V.fitHave(w, V.cleanHave({ stays: [{ name: 'Z' }] })).days.flatMap(d => d.items).filter(x => x.fixed).length, 2);
+is('what was said about flying', T.flightWords(['โตเกียว', `${T.FLIGHT_Q}: ไปเช้า กลับค่ำ\nงบ: 3`, 'เที่ยวบินกลับ 20:00']), `${T.FLIGHT_Q}: ไปเช้า กลับค่ำ\nเที่ยวบินกลับ 20:00`);
+const backOnly = T.travel(bkk, TYO, [V.haveMessage(V.cleanHave({ flights: [{ dir: 'back', dep: D(6) + 'T17:30' }] }))], D(1));
+is('only the way back is known', [backOnly.outKnown, backOnly.backKnown].join(), 'false,true');
+is('a saved trip keeps its first day', names(T.fitTravel(full, { ...backOnly, skipOut: true }, 'x'))[0], names(full)[0]);
+is('no undefined in the order', /undefined|\$\{/.test(T.travelOrder({ ...backOnly, skipOut: true }, 6, D(1), D(6)) + T.travelOrder({ ...backOnly, skipBack: true }, 6)), false);
+const part = P.cleanPlan({ ...full, saved: true, stays: [{ name: 'H', area: '', nights: [D(1), D(2)] }] });
+is('a room for two nights stays so', P.tuned(part, P.cleanPlan({ ...part }), 'ขอเบาลง').stays[0].nights.length, 2);
 const car = T.travel(bkk, KY, [], D(1)), drove = T.fitTravel(full, car, 'เขาใหญ่');
 is('driving, fitted twice', JSON.stringify(T.fitTravel(drove, car, 'เขาใหญ่')), JSON.stringify(drove));
 const room = V.cleanHave({ stays: [{ name: 'H', in: D(3), out: D(5) }] }), typedT = `${T.FLIGHT_Q}: ถึง 14:30 กลับ 17:00`;
