@@ -40,7 +40,7 @@ export const ANSWER_SYSTEM = (profile: Profile) => `คุณคือผู้�
    ตัวเลือกต้องเจาะจงกับปลายทาง ช่วงเวลา และผู้เดินทาง ใช้ชื่อสถานที่ ย่าน อาหาร หรือกิจกรรมจริงของที่นั่น เช่น "ชินคันเซ็นไปคาวากุจิโกะ 1 คืน" ห้ามใช้คำกว้าง ๆ อย่าง "ธรรมชาติ" หรือ "ช้อปปิ้ง" คำเดียว
    ข้อ type many ให้ 5-6 ตัวเลือก (default ไม่เกิน 2) ข้อ type one ให้ 3-4 ตัวเลือก ไม่ต้องใส่ตัวเลือก "อื่น ๆ" เพราะผู้ใช้พิมพ์ตอบเองได้
 3) ผู้ใช้ตอบสไตล์แล้ว แต่ยังไม่ได้เลือกสถานที่: เสนอสถานที่ให้กดเลือกก่อนในบล็อก \`\`\`places (ยังไม่จัดแผนรายวัน) เป็น JSON array:
-[{"name":"ชื่อที่คนไทยเรียก เขียนด้วยอักษรไทย เช่น วัดเซ็นโซจิ","kind":"sight|activity|food","area":"ย่านหรือเมือง","why":"เหตุผลสั้น ไม่เกิน 10 คำ","hours":number,"place_query":"ชื่ออังกฤษ เมือง ประเทศ","wiki":"ชื่อบทความ Wikipedia ภาษาอังกฤษของที่นี่ หรือ null ถ้าไม่มี","lat":number,"lon":number,"pick":boolean}]
+[{"name":"ชื่อที่คนไทยเรียก เขียนด้วยอักษรไทย เช่น วัดเซ็นโซจิ","kind":"sight|activity|food","area":"ย่านหรือเมือง","why":"เหตุผลสั้น ไม่เกิน 10 คำ","hours":number,"place_query":"ชื่ออังกฤษ เมือง ประเทศ","wiki":"ชื่อบทความ Wikipedia ภาษาอังกฤษของที่นี่ ที่เที่ยวที่มีชื่อเสียงมักมี ใส่ null เฉพาะเมื่อไม่มีจริง","lat":number,"lon":number,"pick":boolean}]
    hours คือเวลาเที่ยวในที่นั้นอย่างเดียว ไม่รวมเดินทาง เลือกให้ตรงกับสไตล์ งบ และผู้เดินทางที่ตอบมา สถานที่จริงเท่านั้น อยู่ในระยะที่ไปได้จริงในทริปนี้ เรียงจากที่แนะนำที่สุด kind food คือร้านหรือย่านของกินเด่น 2-4 แห่ง pick true เฉพาะที่แนะนำที่สุดให้พอดีกับจำนวนวัน (ราววันละ 2 ที่)
 4) ผู้ใช้เลือกสถานที่แล้ว หรือขอแผนรายวัน หรือขอแก้แผน: ใส่บล็อก \`\`\`json ท้ายคำตอบ ตาม schema:
 {"title":str,"start":"YYYY-MM-DD","end":"YYYY-MM-DD","stays":[{"name":str,"area":str,"nights":[date],"note":"เหมาะเพราะอะไร สั้น ๆ","price":"ช่วงราคาต่อคืนโดยประมาณ เช่น 2,500–3,500 บาท"}],
@@ -111,7 +111,7 @@ function stepGuard(history: ChatMsg[], narrow: boolean, days?: number | null): s
 
 export async function extractIntent(apiKey: string, history: ChatMsg[]): Promise<Intent> {
   const convo = history.map(m => `${m.role}: ${m.text.replace(/```json[\s\S]*?```/g, '[itinerary]')}`).join('\n');
-  const ask = (timeoutMs: number, models: string[]) => generate(apiKey, INTENT_SYSTEM, [{ role: 'user', text: `today: ${today()}\n\n${convo}` }], { json: true, timeoutMs, models });
+  const ask = (timeoutMs: number, models: string[]) => generate(apiKey, INTENT_SYSTEM, [{ role: 'user', text: `today: ${today()}\n\n${convo}` }], { json: true, timeoutMs, models, quiet: 2500 });
   const { text } = await ask(35000, MODELS);
   const j = JSON.parse(text);
   // A time card the user tapped is certain; the model sometimes misses it. It holds until they ask for another time.
@@ -168,10 +168,12 @@ export function parseAsk(text: string): Ask[] {
   return Array.isArray(j) ? j.filter(a => a && a.q && Array.isArray(a.choices)).map(a => ({ ...a, default: [a.default ?? []].flat().filter(n => typeof n === 'number'), choices: a.choices.filter(c => c && c.label) })).filter(a => a.choices.length).slice(0, 5) : [];
 }
 export type Place = { name: string; kind: 'sight' | 'activity' | 'food'; area?: string; why?: string; hours?: number; place_query?: string; wiki?: string | null; lat?: number | null; lon?: number | null; pick?: boolean };
+// Now and then the model writes minutes (90, 180) where hours were asked for.
+export const visitHours = (h: unknown) => (typeof h !== 'number' || !(h > 0) ? undefined : h > 14 ? Math.min(12, h / 60) : Math.min(12, h));
 const cleanPlaces = (j: unknown): Place[] => {
   const seen = new Set<string>();
   return (Array.isArray(j) ? j : []).filter(p => p && typeof p.name === 'string' && p.name && !seen.has(p.name) && seen.add(p.name))
-    .map(p => ({ ...p, kind: ['activity', 'food'].includes(p.kind) ? p.kind : 'sight', hours: typeof p.hours === 'number' && p.hours > 0 ? Math.min(12, p.hours) : undefined, wiki: typeof p.wiki === 'string' && !/^(null|none)?$/i.test(p.wiki) ? p.wiki : null })).slice(0, 18);
+    .map(p => ({ ...p, kind: ['activity', 'food'].includes(p.kind) ? p.kind : 'sight', hours: visitHours(p.hours), wiki: typeof p.wiki === 'string' && !/^(null|none)?$/i.test(p.wiki) ? p.wiki : null })).slice(0, 18);
 };
 export const parsePlaces = (text: string): Place[] => cleanPlaces(block(text, 'places'));
 export function parseTune(text: string): Tune[] {
@@ -200,7 +202,7 @@ ${intro ? `ข้อมูลจาก Wikipedia (ยึดข้อเท็จ
   const list = (x: unknown) => (Array.isArray(x) ? x : [x]).map(str).filter((t): t is string => !!t).slice(0, 3);
   const about = str(o?.about);
   if (!o || !about) throw new AiError('unreadable answer');
-  return { about, best: list(o.best), go: str(o.go) ?? '', hours: typeof o.hours === 'number' && o.hours > 0 ? Math.min(12, o.hours) : undefined, when: str(o.when), cost: str(o.cost), like: list(o.like), watch: list(o.watch) };
+  return { about, best: list(o.best), go: str(o.go) ?? '', hours: visitHours(o.hours), when: str(o.when), cost: str(o.cost), like: list(o.like), watch: list(o.watch) };
 }
 
 /** Three other places that could replace one stop of a draft plan (quick call, no fact sheet). */
@@ -437,11 +439,12 @@ export function firstPicks(places: Place[], days: number): string[] {
   return [...on, ...rest.slice(0, Math.max(0, want - on.length))].map(p => p.name);
 }
 /** Length of the trip being planned, when it is known. */
-export const tripLength = () => (known?.intent.start && known.intent.end ? daysUntil(known.intent.end, known.intent.start) + 1 : known?.intent.days ?? 0);
+export const tripLength = (chat: number) => (known?.chat !== chat ? 0 : known.intent.start && known.intent.end ? daysUntil(known.intent.end, known.intent.start) + 1 : known.intent.days ?? 0);
 /** Where outings start from: the middle of the city being planned. */
-export const tripBase = (o?: Option | null): Base | null => {
-  if (o && typeof o.lat === 'number' && typeof o.lon === 'number') return { lat: o.lat, lon: o.lon, name: `ใจกลาง ${o.city ?? o.title}` };
-  const c = known?.intent.narrow ? known.intent.cities[0] : null;
+export const tripBase = (chat: number, o?: Option | null): Base | null => {
+  const c = known?.chat === chat && known.intent.narrow ? known.intent.cities[0] : null;
+  // A destination typed after the card was picked wins.
+  if (o && !(c && km(c, o) > 60 && !known!.intent.cities.some(x => km(x, o) < 60)) && typeof o.lat === 'number' && typeof o.lon === 'number') return { lat: o.lat, lon: o.lon, name: `ใจกลาง ${o.city ?? o.title}` };
   return c ? { lat: c.lat, lon: c.lon, name: `ใจกลาง ${c.name}` } : null;
 };
 /** After an undo: read the trip details from the chat again. */
@@ -463,11 +466,22 @@ function intentFromTap(chat: number, tap?: Tap): Intent | null {
   return i;
 }
 
+/** Reads the trip details from the chat. When that is slow, what was known a message ago will do: the AI sees the chat anyway. */
+async function readTrip(apiKey: string, chat: number, history: ChatMsg[]): Promise<Intent> {
+  const old = known?.chat === chat ? known.intent : null, turn = history.length;
+  const job = extractIntent(apiKey, history);
+  if (!old) return job;
+  job.then(i => { if (known?.chat === chat && reading === turn) known = { chat, intent: i }; }, () => {});
+  return Promise.race([job.catch(() => old), new Promise<Intent>(r => setTimeout(() => r(old), 7000))]);
+}
+let reading = 0;
+
 export async function planTurn(apiKey: string, profile: Profile, history: ChatMsg[], { tap, onStage, onBrief, onLive }: Opts = {}) {
   const done: string[] = [];
   const stage = (now: string) => onStage?.({ done: [...done], now });
   stage('กำลังอ่านโจทย์');
   const chat = history[0]?.at ?? 0;
+  reading = history.length; // a slow reading of an earlier message no longer counts
   const plan = latestPlan(history);
   const kept = plan && showPlan(history, plan);
   if (kept) {
@@ -476,7 +490,7 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
   }
   let facts: string | null = null; let intent: Intent | null = null; let whenSheet: WhenSheet | null = null;
   try {
-    intent = intentFromTap(chat, tap ?? (plan && onlyDays(history[history.length - 1].text, plan) ? {} : undefined)) ?? await extractIntent(apiKey, history);
+    intent = intentFromTap(chat, tap ?? (plan && onlyDays(history[history.length - 1].text, plan) ? {} : undefined)) ?? await readTrip(apiKey, chat, history);
     known = { chat, intent };
     onBrief?.(intent.brief);
     const got = [intent.brief.where, intent.brief.when, intent.brief.who].filter(Boolean).join(' · ');

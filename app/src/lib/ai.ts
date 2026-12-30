@@ -18,9 +18,9 @@ export class AiError extends Error {
 let preferred: string | null = null;
 let searchBlocked = false;
 
-type Opts = { json?: boolean; timeoutMs?: number; models?: string[]; onSlow?: () => void };
+type Opts = { json?: boolean; timeoutMs?: number; models?: string[]; quiet?: number; onSlow?: () => void };
 type Attempt = { model: string; search: boolean };
-const fatal = (e: AiError) => !!e.status && e.status < 500 && e.status !== 429 && e.status !== 408; // bad key or request: another model will not help
+const fatal = (e: AiError) => e.status === 400 || e.status === 401 || e.status === 403; // bad key or request: another model will not help
 
 /** Free models sometimes sit silent for half a minute, or stall halfway, while the one next door answers in a second.
  *  So nobody is waited for: after `quiet` ms without a word the next model is asked as well, and the first to start
@@ -30,7 +30,7 @@ export async function race<T>(attempts: Attempt[], run: (a: Attempt, signal: Abo
   o: { quiet: number; stall: number; silent: number; limit: number; onSlow?: () => void }): Promise<T> {
   return new Promise<T>((ok, no) => {
     const live = new Map<number, AbortController>();
-    const spent = new Set<string>(); // models whose allowance is used up
+    const spent = new Set<string>(); // models whose allowance is used up, or that are gone
     let next = 0, winner = -1, over = false, busy = 0, lastErr: AiError | null = null;
     let waiting: ReturnType<typeof setTimeout> | undefined;
     const end = () => { over = true; clearTimeout(waiting); clearTimeout(whole); live.forEach(c => c.abort()); };
@@ -60,7 +60,7 @@ export async function race<T>(attempts: Attempt[], run: (a: Attempt, signal: Abo
         lastErr = e;
         if (a.search && (e.status === 429 || e.status === 403 || e.status === 400)) searchBlocked = true;
         else if (fatal(e)) { end(); no(e); return; }
-        else if (e.status === 429) spent.add(a.model);
+        else if (e.status === 429 || e.status === 404) spent.add(a.model);
         if (winner >= 0) return;
         // Overloaded: the first two fallbacks go at once, after that give the servers a moment.
         if (e.status && e.status >= 500) busy++;
@@ -104,7 +104,7 @@ export async function generate(apiKey: string, system: string, turns: Turn[], op
     if (!text) throw new AiError('empty answer');
     return { text, model };
   // The answer comes in one piece, so silence says less here: wait a little longer before asking another model too.
-  }, { quiet: 4500, stall: 20000, silent: 22000, limit: opts.timeoutMs ?? 45000, onSlow: opts.onSlow });
+  }, { quiet: opts.quiet ?? 4500, stall: 20000, silent: 22000, limit: opts.timeoutMs ?? 45000, onSlow: opts.onSlow });
 }
 
 // Every iPhone build should have TextDecoder; the fallback keeps answers readable if one does not.

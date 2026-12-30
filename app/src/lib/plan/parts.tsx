@@ -191,7 +191,7 @@ export function Questions({ asks, answers, onAnswer, onSubmit, disabled }: {
 
 // ---------- Step 3: places that fit the answers; tick the ones to go to, then the days are planned around them ----------
 const KINDS: [Place['kind'], string][] = [['sight', 'ที่เที่ยว'], ['activity', 'กิจกรรม'], ['food', 'ของกิน']];
-export function PlacePicker({ places, on, onToggle, days, base, onAsk, disabled }: { places: Place[]; on: string[]; onToggle: (name: string) => void; days: number; base: Base | null; onAsk: AskInfo; disabled?: boolean }) {
+export function PlacePicker({ places, on, onToggle, days, base, about, onAsk, disabled }: { places: Place[]; on: string[]; onToggle: (name: string) => void; days: number; base: Base | null; about: string; onAsk: AskInfo; disabled?: boolean }) {
   const [open, setOpen] = useState<Place | null>(null);
   const [pics, setPics] = useState<Record<string, WikiPlace>>({});
   // Photos are fetched once the list is complete: all of them together.
@@ -215,7 +215,7 @@ export function PlacePicker({ places, on, onToggle, days, base, onAsk, disabled 
           </View>
         );
       })}
-      {open && <PlaceSheet place={open} base={base} onAsk={onAsk} onClose={() => setOpen(null)} pick={{ on: on.includes(open.name), toggle: () => onToggle(open.name) }} />}
+      {open && <PlaceSheet place={open} base={base} about={about} onAsk={onAsk} onClose={() => setOpen(null)} pick={{ on: on.includes(open.name), toggle: () => onToggle(open.name) }} />}
     </View>
   );
 }
@@ -296,9 +296,9 @@ function StayRow({ stay, onAsk, onPick, disabled }: { stay?: Stay; onAsk: () => 
 }
 
 // ---------- Step 4: draft plan with day map and swaps ----------
-export function Draft({ plan, base, onAsk, onSwapAsk, onSwapPick, onStayAsk, onStayPick, onDayTune, changed, answerId, disabled }: {
+export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, onStayPick, onDayTune, changed, answerId, disabled }: {
   plan: Itinerary; disabled?: boolean;
-  base: Base | null; onAsk: AskInfo; // for the details of one stop
+  about: string; onAsk: AskInfo; // for the details of one stop
   changed: string[]; // dates the last answer changed: marked, and the first one opened
   answerId: number; // which answer this plan came from
   onDayTune: (text: string) => void;
@@ -315,7 +315,7 @@ export function Draft({ plan, base, onAsk, onSwapAsk, onSwapPick, onStayAsk, onS
   const day = Math.min(picked, plan.days.length - 1); // a plan being written starts with fewer days
   const [focus, setFocus] = useState<number | null>(null);
   const [swap, setSwap] = useState<{ idx: number; alts?: Alt[]; err?: string } | null>(null);
-  const [open, setOpen] = useState<Seen | null>(null);
+  const [open, setOpen] = useState<{ stop: Seen; from: Base | null } | null>(null);
   const asked = useRef(0); // suggestions that arrive after moving on are dropped
   useEffect(() => { asked.current++; setFocus(null); setSwap(null); }, [day]);
   const firstChanged = changed.length ? plan.days.findIndex(x => x.date === changed[0]) : -1;
@@ -385,7 +385,7 @@ export function Draft({ plan, base, onAsk, onSwapAsk, onSwapPick, onStayAsk, onS
                 )}
               </Pressable>
               {on && !disabled && (it.type === 'sight' || it.type === 'food') && (
-                <Pressable style={s.stopMore} onPress={() => setOpen({ name: it.name, why: it.note, place_query: it.place_query, lat: it.lat, lon: it.lon })} accessibilityRole="button" accessibilityLabel={`ดูรูปและรายละเอียด ${it.name}`}>
+                <Pressable style={s.stopMore} onPress={() => setOpen({ stop: { name: it.name, why: it.note, place_query: it.place_query, lat: it.lat, lon: it.lon }, from: pin > 0 ? { lat: from.lat, lon: from.lon, name: from.name, oneWay: true } : null })} accessibilityRole="button" accessibilityLabel={`ดูรูปและรายละเอียด ${it.name}`}>
                   <Text style={s.moreT}>ดูรูปและรายละเอียด</Text><Icon name="next" size={14} color={C.muted} />
                 </Pressable>
               )}
@@ -410,7 +410,7 @@ export function Draft({ plan, base, onAsk, onSwapAsk, onSwapPick, onStayAsk, onS
           ))}
         </View>
       </View>
-      {open && <PlaceSheet place={open} base={base} onAsk={onAsk} onClose={() => setOpen(null)} />}
+      {open && <PlaceSheet place={open.stop} base={open.from} about={about} onAsk={onAsk} onClose={() => setOpen(null)} />}
     </View>
   );
 }
@@ -449,8 +449,8 @@ const s = StyleSheet.create({
   placeTop: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 },
   thumb: { width: 64, height: 64, borderRadius: 14, backgroundColor: C.soft },
   stopMore: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, marginLeft: 38 },
-  more: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, marginHorizontal: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
-  moreT: { fontFamily: F.medium, fontSize: 13.5, color: C.ink },
+  more: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, marginHorizontal: 14 },
+  moreT: { fontFamily: F.medium, fontSize: 14, color: C.ink },
   stay: { gap: 12, padding: 14, borderRadius: 20, backgroundColor: C.soft },
   stayBtn: { minHeight: 44, borderRadius: 22, backgroundColor: C.bg, paddingHorizontal: 14, justifyContent: 'center' },
   progress: { gap: 8, padding: 14, borderRadius: 20, backgroundColor: C.soft },
@@ -511,7 +511,7 @@ const s = StyleSheet.create({
   swapT: { fontFamily: F.medium, fontSize: 13, color: C.ink },
   alts: { paddingVertical: 10, gap: 8 },
   dock: { paddingTop: 10, gap: 10, backgroundColor: C.bg },
-  quick: { minHeight: 40, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: '#fff', paddingHorizontal: 14, justifyContent: 'center' },
+  quick: { minHeight: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line, backgroundColor: '#fff', paddingHorizontal: 11, justifyContent: 'center' },
   quickT: { fontFamily: F.body, fontSize: 13.5, color: C.ink },
   inputBar: { marginHorizontal: 16, borderRadius: 28, flexDirection: 'row', alignItems: 'flex-end', paddingLeft: 16, paddingRight: 6, paddingVertical: 6, gap: 8 },
   input: { flex: 1, fontFamily: F.body, fontSize: 15, color: C.ink, maxHeight: 110, paddingVertical: 9 },

@@ -11,12 +11,12 @@ import { C, F } from '../theme';
 import Icon from '../Icon';
 
 export type Seen = { name: string; area?: string; why?: string; hours?: number; wiki?: string | null; place_query?: string; lat?: number | null; lon?: number | null };
-export type AskInfo = (p: Seen, intro?: string) => Promise<PlaceInfo>;
+export type AskInfo = (p: Seen, from: Base | null, intro?: string) => Promise<PlaceInfo>;
 const open = (url: string) => { Linking.openURL(url).catch(() => {}); };
 const recent = new Map<string, PlaceInfo>(); // opened again: no need to ask twice
 
-export default function PlaceSheet({ place, base, onAsk, onClose, pick }: {
-  place: Seen; base: Base | null; onAsk: AskInfo; onClose: () => void;
+export default function PlaceSheet({ place, base, about, onAsk, onClose, pick }: {
+  place: Seen; base: Base | null; about: string; /* who and when: the advice depends on it */ onAsk: AskInfo; onClose: () => void;
   pick?: { on: boolean; toggle: () => void }; // only while choosing places
 }) {
   const inset = useSafeAreaInsets();
@@ -43,11 +43,11 @@ export default function PlaceSheet({ place, base, onAsk, onClose, pick }: {
         const list = w ? await morePhotos(w).catch(() => []) : [];
         if (live) setPics([...lead, ...list]);
       });
-      const key = `${place.name}|${place.place_query ?? ''}|${base?.name ?? ''}`;
+      const key = `${place.name}|${place.place_query ?? ''}|${base?.name ?? ''}|${about}`;
       try {
         // The article keeps the facts right, but a slow one does not hold up the answer.
         const w = recent.has(key) ? null : await Promise.race([look, new Promise<null>(r => setTimeout(() => r(null), 3000))]);
-        const x = recent.get(key) ?? await onAsk(place, w?.intro || undefined);
+        const x = recent.get(key) ?? await onAsk(place, base, w?.intro || undefined);
         recent.set(key, x);
         if (live) setInfo(x);
       } catch { if (live) setErr(true); }
@@ -58,16 +58,16 @@ export default function PlaceSheet({ place, base, onAsk, onClose, pick }: {
   const w = Math.min(width, 700), h = Math.round(w * 0.66);
   const hours = place.hours ?? info?.hours;
   const way = leg?.min ?? rough;
-  const o = hours ? outing(hours, way) : null;
+  const o = hours ? outing(hours, way, base?.oneWay) : null;
   const pic = pics?.[at];
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: Platform.OS === 'ios' ? 8 : inset.top }}>
         <View style={s.head}>
-          <Text style={s.title} numberOfLines={2}>{place.name}</Text>
+          <Text style={s.title}>{place.name}</Text>
           <Pressable style={s.close} onPress={onClose} accessibilityRole="button"><Text style={s.closeT}>ปิด</Text></Pressable>
         </View>
-        <ScrollView contentContainerStyle={{ paddingBottom: 24, gap: 20 }}>
+        <ScrollView contentContainerStyle={{ paddingBottom: pick ? 24 : inset.bottom + 24, gap: 20 }}>
           {(pics === null || pics.length > 0) && (
             <View style={{ gap: 6 }}>
               {pics === null ? <View style={[s.wait, { width: w, height: h }]}><ActivityIndicator color={C.muted} /></View> : (
@@ -79,7 +79,7 @@ export default function PlaceSheet({ place, base, onAsk, onClose, pick }: {
               {pic && (
                 <View style={s.credit}>
                   <Pressable style={{ flex: 1, minHeight: 44, justifyContent: 'center' }} onPress={() => open(pic.page)} accessibilityRole="link">
-                    <Text style={s.small} numberOfLines={2}>ภาพ: {pic.by}{pic.licence ? ` · ${pic.licence}` : ''}</Text>
+                    <Text style={s.small}>ภาพ: {pic.by}{pic.licence ? ` · ${pic.licence}` : ''}</Text>
                   </Pressable>
                   {pics!.length > 1 && <Text style={s.small}>{at + 1}/{pics!.length}</Text>}
                 </View>
@@ -91,7 +91,7 @@ export default function PlaceSheet({ place, base, onAsk, onClose, pick }: {
 
             {o && (
               <View style={s.time}>
-                <Text style={s.verdict}>{o.verdict}{o.way != null ? ` รวมไปกลับราว ${roughHours(o.total)}` : ''}</Text>
+                <Text style={s.verdict}>{o.verdict}{o.way != null ? `${base?.oneWay ? ' รวมเดินทางราว' : ' รวมไปกลับราว'} ${roughHours(o.total)}` : ''}</Text>
                 <Text style={s.small}>เที่ยวราว {roughHours(o.visit)}{o.way != null ? ` · เดินทางเที่ยวละราว ${roughHours(o.way)} จาก${base!.name}` : base && here ? ` · อยู่ไกลจาก${base.name} ต้องนับเวลาข้ามเมืองเพิ่ม` : ''}</Text>
               </View>
             )}
@@ -110,7 +110,7 @@ export default function PlaceSheet({ place, base, onAsk, onClose, pick }: {
               )}
               {!!info?.best.length && <List items={info.best} />}
               {wiki && (
-                <Pressable style={s.link} onPress={() => open(wikiLink(wiki))} accessibilityRole="link"><Text style={s.linkT}>อ่านต่อใน Wikipedia</Text></Pressable>
+                <Pressable style={s.link} onPress={() => open(wikiLink(wiki))} accessibilityRole="link"><Text style={s.linkT}>อ่านต่อใน Wikipedia</Text><Icon name="arrowUpRight" size={14} color={C.ink} /></Pressable>
               )}
             </Part>
 
@@ -142,7 +142,7 @@ export default function PlaceSheet({ place, base, onAsk, onClose, pick }: {
           </View>
         </ScrollView>
         {pick && (
-          <View style={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: Math.max(inset.bottom, 12) }}>
+          <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line, paddingHorizontal: 20, paddingTop: 10, paddingBottom: Math.max(inset.bottom, 12) }}>
             <Pressable style={[s.primary, pick.on && { backgroundColor: C.soft }]} onPress={() => { pick.toggle(); onClose(); }} accessibilityRole="button">
               <Text style={[s.primaryT, pick.on && { color: C.ink }]}>{pick.on ? 'เอาที่นี่ออก' : 'เลือกที่นี่'}</Text>
             </Pressable>
@@ -160,7 +160,7 @@ function List({ items }: { items: string[] }) {
 }
 
 const s = StyleSheet.create({
-  head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 20, paddingRight: 12, paddingVertical: 8, minHeight: 60 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 8, minHeight: 60 },
   title: { flex: 1, fontFamily: F.bold, fontSize: 20, lineHeight: 30, color: C.ink },
   close: { minHeight: 44, minWidth: 56, borderRadius: 22, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
   closeT: { fontFamily: F.medium, fontSize: 14, color: C.ink },
@@ -169,13 +169,13 @@ const s = StyleSheet.create({
   body: { paddingHorizontal: 20, gap: 22 },
   time: { padding: 14, borderRadius: 20, backgroundColor: C.soft, gap: 2 },
   verdict: { fontFamily: F.bold, fontSize: 16, lineHeight: 24, color: C.ink },
-  part: { fontFamily: F.bold, fontSize: 17, lineHeight: 25, color: C.ink },
+  part: { fontFamily: F.bold, fontSize: 18, lineHeight: 26, color: C.ink },
   sub: { fontFamily: F.medium, fontSize: 14, lineHeight: 21, color: C.ink },
   text: { fontFamily: F.body, fontSize: 15, lineHeight: 23, color: C.ink },
   small: { fontFamily: F.body, fontSize: 13, lineHeight: 19, color: C.muted },
   loading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  link: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
-  linkT: { fontFamily: F.medium, fontSize: 14, color: C.ink, textDecorationLine: 'underline' },
+  link: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, alignSelf: 'flex-start' },
+  linkT: { fontFamily: F.medium, fontSize: 14, color: C.ink },
   pill: { flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', gap: 6, minHeight: 44, borderRadius: 22, paddingHorizontal: 16, backgroundColor: C.soft },
   pillT: { fontFamily: F.medium, fontSize: 14, color: C.ink },
   primary: { minHeight: 52, borderRadius: 26, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },

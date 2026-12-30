@@ -9,7 +9,7 @@ import { loadJSON, saveJSON } from './storage';
 export type Photo = { url: string; by: string; licence: string; page: string };
 export type WikiPlace = { title: string; lang: 'en' | 'th'; thumb?: string; file?: string; intro?: string; lead?: Photo };
 type Page = { title: string; missing?: boolean; index?: number; thumbnail?: { source: string }; pageimage?: string; extract?: string; coordinates?: { lat: number; lon: number }[] };
-export type Wanted = { name: string; wiki?: string | null; place_query?: string; lat?: number | null; lon?: number | null };
+export type Wanted = { name: string; area?: string; wiki?: string | null; place_query?: string; lat?: number | null; lon?: number | null };
 
 /** For Image: Wikimedia asks apps to say who they are. */
 export const HEADERS = Platform.OS === 'web' ? undefined : { 'User-Agent': 'TripPlannerApp/1.0' };
@@ -38,17 +38,19 @@ const FIELDS = { prop: 'pageimages|coordinates', piprop: 'thumbnail|name', pithu
 const INTRO = { ...FIELDS, prop: `${FIELDS.prop}|extracts`, exintro: '1', explaintext: '1', exchars: '900', exlimit: '20' };
 const keyOf = (p: Wanted) => `wiki3:${p.wiki ?? ''}|${p.name}|${spot(p) ? `${p.lat!.toFixed(2)},${p.lon!.toFixed(2)}` : ''}`;
 
-/** Small photos for a list of places, by place name: one request for all of them. */
-export async function thumbs(places: Wanted[]): Promise<Record<string, WikiPlace>> {
+// The article the AI named, or else the place's English name: right often enough, and its position is checked anyway.
+const titleOf = (p: Wanted) => (p.wiki || (p.place_query ?? '').split(',')[0]).replace(/_/g, ' ').replace(/\|/g, ' ').trim();
+/** Small photos for a list of places, by place name. whole = false when Wikimedia was too busy to answer everything. */
+export async function thumbs(places: Wanted[]): Promise<{ got: Record<string, WikiPlace>; whole: boolean }> {
   const out: Record<string, WikiPlace> = {};
   const ask1: Wanted[] = [];
   for (const p of places) {
     const hit = await loadJSON<WikiPlace | null>(keyOf(p), null);
-    if (hit) out[p.name] = hit; else if (p.wiki && spot(p)) ask1.push(p);
+    if (hit) out[p.name] = hit; else if (titleOf(p) && spot(p)) ask1.push(p);
   }
-  if (!ask1.length) return out;
-  const titleOf = (p: Wanted) => p.wiki!.replace(/_/g, ' ').replace(/\|/g, ' ');
-  const j = await ask<{ query?: { pages?: Page[]; normalized?: { from: string; to: string }[]; redirects?: { from: string; to: string }[] } }>('en.wikipedia.org', { ...INTRO, redirects: '1', titles: [...new Set(ask1.map(titleOf))].slice(0, 20).join('|') });
+  if (!ask1.length) return { got: out, whole: true };
+  const j = await ask<{ query?: { pages?: Page[]; normalized?: { from: string; to: string }[]; redirects?: { from: string; to: string }[] } }>('en.wikipedia.org', { ...INTRO, redirects: '1', titles: [...new Set(ask1.map(titleOf))].slice(0, 20).join('|') }).catch(() => null);
+  if (!j) return { got: out, whole: false };
   const follow = (t: string) => { for (const list of [j.query?.normalized, j.query?.redirects]) t = list?.find(x => x.from === t)?.to ?? t; return t; };
   const got = ask1.flatMap(p => { const page = j.query?.pages?.find(x => x.title === follow(titleOf(p)) && !x.missing); return page && (near(page, p, 30) || (!page.coordinates?.length && named(page.title, p.place_query ?? ''))) ? [{ p, page }] : []; });
   const files = [...new Set(got.flatMap(x => x.page.pageimage ?? []))];
@@ -57,7 +59,7 @@ export async function thumbs(places: Wanted[]): Promise<Record<string, WikiPlace
     out[p.name] = made(page, 'en', info ?? []);
     if (info) saveJSON(keyOf(p), out[p.name]).catch(() => {});
   }
-  return out;
+  return { got: out, whole: !!info };
 }
 // An article without a position is only taken when its whole name is in what we look for.
 const named = (title: string, q: string) => { const t = bare(title), x = new Set(bare(q)); return t.length > 1 && t.every(w => x.has(w)); };
@@ -70,25 +72,32 @@ const made = (page: Page, lang: 'en' | 'th', info: Info[]): WikiPlace => {
 /** Like thumbs(), but tries again a little later when Wikimedia is busy. onGot is called with what there is so far. */
 export function watchThumbs(places: Wanted[], onGot: (x: Record<string, WikiPlace>) => void): () => void {
   let live = true, tries = 0, t: ReturnType<typeof setTimeout>;
-  const go = () => thumbs(places).then(x => { if (live) onGot(x); }, () => { if (live && tries++ < 3) t = setTimeout(go, 20000 * tries); });
+  const go = () => thumbs(places).then(x => { if (!live) return; onGot(x.got); if (!x.whole && tries++ < 3) t = setTimeout(go, 20000 * tries); }, () => {});
   go();
   return () => { live = false; clearTimeout(t); };
 }
 
 const bare = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9\u0e00-\u0e7f]+/).filter(w => w.length > 2);
-const words = (t: string) => new Set(bare(t).filter(w => !['the', 'and', 'park', 'national', 'temple', 'museum', 'market', 'street', 'city', 'thailand', 'japan', 'china', 'korea'].includes(w)));
-const alike = (a: string, b: string) => { const x = words(a); return [...words(b)].some(w => x.has(w)); };
+const GENERIC = ['the', 'and', 'park', 'national', 'temple', 'museum', 'market', 'street', 'city', 'shrine', 'restaurant', 'cafe', 'hotel', 'station', 'wat', 'waterfall', 'garden', 'tower'];
+// "Ichiran, Shibuya, Tokyo" is not the article "Shibuya": what counts is the place's own name, not where it is.
+export const about = (title: string, p: Wanted) => {
+  const [head, ...rest] = (p.place_query ?? '').split(','), t = bare(title), where = new Set([...bare(rest.join(' ')), ...bare(p.area ?? '')]);
+  const name = bare(head), own = name.filter(w => !GENERIC.includes(w)), special = name.filter(w => !where.has(w));
+  return own.length > 0 && t.includes(own[0]) && (!special.length || special.some(w => t.includes(w)));
+};
+const alikeThai = (a: string, b: string) => { const x = a.replace(/\s|\(.*\)/g, ''), y = b.replace(/\s|\(.*\)/g, ''); return x.length > 4 && y.length > 4 && (x.includes(y) || y.includes(x)); };
 
 /** The article about a place, with its opening lines. Looks it up by name when the AI did not know the article. */
 export async function article(p: Wanted): Promise<WikiPlace | null> {
-  const known = (await thumbs([p]))[p.name];
-  if (known || !spot(p)) return known ?? null;
+  const { got, whole } = await thumbs([p]);
+  if (got[p.name] || !spot(p)) return got[p.name] ?? null;
+  if (!whole) throw new Error('wiki busy');
   const none = `nowiki1:${keyOf(p)}`;
   if (await loadJSON(none, false)) return null;
   for (const [lang, q] of [['en', (p.place_query ?? '').replace(/,/g, ' ')], ['th', p.name]] as const) {
     if (!q.trim()) continue;
     const j = await ask<{ query?: { pages?: Page[] } }>(`${lang}.wikipedia.org`, { ...INTRO, generator: 'search', gsrsearch: q, gsrlimit: '3' });
-    const page = (j.query?.pages ?? []).sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).find(x => near(x, p, 5) && alike(x.title, q));
+    const page = (j.query?.pages ?? []).sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).find(x => near(x, p, 5) && (lang === 'en' ? about(x.title, p) : alikeThai(x.title, p.name)));
     if (!page) continue;
     const w = made(page, lang, page.pageimage ? await images({ titles: `File:${page.pageimage}` }) : []);
     await saveJSON(keyOf(p), w).catch(() => {});

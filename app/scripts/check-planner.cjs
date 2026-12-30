@@ -57,7 +57,8 @@ const tokyo = { lat: 35.69, lon: 139.7 };
 is('a park across town', O.outing(2, O.roughMinutes(tokyo, { lat: 35.715, lon: 139.797 })).verdict, 'ราวครึ่งเช้าหรือครึ่งบ่าย');
 is('Fuji from Tokyo', O.outing(3, O.roughMinutes(tokyo, { lat: 35.5, lon: 138.76 })).verdict, 'เกือบทั้งวัน');
 is('another region is no outing', O.roughMinutes(tokyo, { lat: 43.06, lon: 141.35 }), null);
-is('half hours', [20, 30, 95, 120].map(O.roughHours).join(), '20 นาที,30 นาที,1½ ชม.,2 ชม.');
+is('minutes written as hours', [2, 180, 0, 'x', 10].map(P.visitHours).join(), '2,3,,,10');
+is('half hours', [20, 30, 95, 120].map(O.roughHours).join().replace(/\u00a0/g, ' '), '20 นาที,30 นาที,1½ ชม.,2 ชม.');
 // Asking the models: nobody is waited for.
 (async () => {
   const A = load('ai.ts', { 'expo/fetch': {} }), sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -92,7 +93,10 @@ is('half hours', [20, 30, 95, 120].map(O.roughHours).join(), '20 นาที,30
   global.fetch = async u => { asked.push(u); return { ok: true, json: async () => ({ query: /commons/.test(u) ? { pages: [{ title: 'File:Sky.jpg', imageinfo: [{ url: 'big.jpg', descriptionurl: 'p', extmetadata: { Artist: { value: '<b>Ann</b>' }, LicenseShortName: { value: 'CC0' } } }] }] } : { redirects: [{ from: 'Skytree', to: 'Tokyo Skytree' }], pages } }) }; };
   const W = load('wiki.ts', { 'react-native': { Platform: { OS: 'web' } }, './geo/home': H, './storage': { loadJSON: async (k, d) => store[k] ?? d, saveJSON: async (k, v) => { store[k] = v; } } });
   const near = { lat: 35.7, lon: 139.8 }, want = [{ name: 'S', wiki: 'Skytree', ...near }, { name: 'P', wiki: 'Phoenix', ...near }, { name: 'N', wiki: 'Nowhere', ...near }, { name: 'X', wiki: 'Skytree' }];
-  is('photo by redirect, none from elsewhere', JSON.stringify(Object.entries(await W.thumbs(want)).map(([k, v]) => k + v.thumb)), '["Ssky.jpg"]');
-  const again = await W.thumbs(want.slice(0, 1)); is('kept on the phone, two requests in all', `${asked.length} ${again.S.lead.by} ${again.S.lead.licence}`, '2 Ann CC0');
+  is('photo by redirect, none from elsewhere', JSON.stringify(Object.entries((await W.thumbs(want)).got).map(([k, v]) => k + v.thumb)), '["Ssky.jpg"]');
+  const again = (await W.thumbs(want.slice(0, 1))).got; is('kept on the phone, two requests in all', `${asked.length} ${again.S.lead.by} ${again.S.lead.licence}`, '2 Ann CC0');
+  for (const [title, q, area, yes] of [['Shibuya', 'Ichiran, Shibuya, Tokyo, Japan', 'ชิบูยา', false], ['Shibuya Crossing', 'Shibuya Crossing, Shibuya, Tokyo', '', true], ['Ueno', 'Ueno Zoo Tokyo Japan', 'Ueno', false], ['Ueno Zoo', 'Ueno Zoo Tokyo Japan', 'Ueno', true], ['Tokyo', 'Ichiran Shibuya Tokyo', '', false], ['Sensō-ji', 'Senso-ji Temple, Tokyo', '', true]]) is(`article ${title} for ${q}`, W.about(title, { name: '', place_query: q, area }), yes);
+  r = await go(async m => { if (m === 'a') E(404); });
+  is('a model that is gone does not stop the others', `${r.v} ${r.used}`, 'b2 ab');
 console.log(bad ? `${bad} failed` : 'planner checks ok'); process.exit(bad ? 1 : 0);
 })();

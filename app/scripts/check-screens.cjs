@@ -273,6 +273,9 @@ async function seed(pg, trips) {
       await pg.getByText('วันที่ 3 ตัดเหลือ 3 ที่', { exact: true }).click(); await pg.getByText('เพิ่มที่ในร่มเผื่อฝน', { exact: true }).click();
       await pg.getByText('วัน 2', { exact: true }).click(); await pg.waitForTimeout(400);
       await shotAudit('ai-3-days');
+      // a stop of the plan opens the same page, with the way from the stop before
+      await pg.getByText('โตเกียวสกายทรี', { exact: true }).last().click(); await pg.getByLabel('ดูรูปและรายละเอียด โตเกียวสกายทรี').click(); await pg.waitForSelector('text=จุดที่คนมักชอบ'); await pg.getByText(/จากวัดเซ็นโซจิ/).first().waitFor({ timeout: 8000 }); await pg.waitForTimeout(700);
+      await shotAudit('ai-3-stop'); await pg.getByText('ปิด', { exact: true }).click(); await pg.waitForTimeout(500);
       await pg.getByLabel('ให้ AI เสนอที่อื่นแทน สวนอุเอโนะ').click(); await pg.waitForSelector('text=teamLab Planets', { timeout: 15000 });
       await shotAudit('ai-3-swap');
       await pg.getByText('สวนสัตว์อุเอโนะ', { exact: true }).click(); await pg.waitForTimeout(300);
