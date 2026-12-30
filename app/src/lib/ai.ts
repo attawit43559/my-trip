@@ -18,50 +18,93 @@ export class AiError extends Error {
 let preferred: string | null = null;
 let searchBlocked = false;
 
-type Opts = { json?: boolean; timeoutMs?: number; search?: boolean; models?: string[] };
+type Opts = { json?: boolean; timeoutMs?: number; models?: string[]; onSlow?: () => void };
+type Attempt = { model: string; search: boolean };
+const fatal = (e: AiError) => !!e.status && e.status < 500 && e.status !== 429 && e.status !== 408; // bad key or request: another model will not help
+
+/** Free models sometimes sit silent for half a minute, or stall halfway, while the one next door answers in a second.
+ *  So nobody is waited for: after `quiet` ms without a word the next model is asked as well, and the first to start
+ *  writing gets to finish. A model that fails, stalls or never
+ *  starts is replaced; at most three are asked at the same time, to spare the user's allowance. */
+export async function race<T>(attempts: Attempt[], run: (a: Attempt, signal: AbortSignal, word: () => boolean) => Promise<T>,
+  o: { quiet: number; stall: number; silent: number; limit: number; onSlow?: () => void }): Promise<T> {
+  return new Promise<T>((ok, no) => {
+    const live = new Map<number, AbortController>();
+    const spent = new Set<string>(); // models whose allowance is used up
+    let next = 0, winner = -1, over = false, busy = 0, lastErr: AiError | null = null;
+    let waiting: ReturnType<typeof setTimeout> | undefined;
+    const end = () => { over = true; clearTimeout(waiting); clearTimeout(whole); live.forEach(c => c.abort()); };
+    const giveUp = () => { end(); no(lastErr ?? new AiError('AI unavailable')); };
+    const whole = setTimeout(giveUp, o.limit);
+    const later = (ms: number) => { clearTimeout(waiting); waiting = setTimeout(() => { if (winner >= 0) return; if (live.size < 3) start(); else later(1000); }, ms); };
+    const start = () => {
+      while (next < attempts.length && spent.has(attempts[next].model)) next++;
+      if (over || next >= attempts.length) { if (!over && !live.size) giveUp(); return; }
+      const me = next++, a = attempts[me], ctrl = new AbortController();
+      let still = setTimeout(() => lost(new AiError('no answer')), a.search ? Math.max(o.silent, 25000) : o.silent);
+      live.set(me, ctrl);
+      if (me > 0) o.onSlow?.();
+      // A search takes its time, so it gets longer before the plain answer is started next to it.
+      later(a.search ? Math.max(o.quiet, 15000) : o.quiet * Math.max(1, live.size));
+      const word = () => {
+        if (over || !live.has(me) || (winner >= 0 && winner !== me)) return false;
+        if (winner < 0) { winner = me; clearTimeout(waiting); live.forEach((c, i) => { if (i !== me) { live.delete(i); c.abort(); } }); }
+        clearTimeout(still); still = setTimeout(() => lost(new AiError('answer stalled')), o.stall);
+        return true;
+      };
+      const lost = (e: AiError) => {
+        clearTimeout(still);
+        if (over || !live.has(me)) return;
+        live.delete(me); ctrl.abort();
+        if (winner === me) winner = -1;
+        lastErr = e;
+        if (a.search && (e.status === 429 || e.status === 403 || e.status === 400)) searchBlocked = true;
+        else if (fatal(e)) { end(); no(e); return; }
+        else if (e.status === 429) spent.add(a.model);
+        if (winner >= 0) return;
+        // Overloaded: the first two fallbacks go at once, after that give the servers a moment.
+        if (e.status && e.status >= 500) busy++;
+        if (busy > 2 && next < attempts.length) later(1500); else if (!live.size || busy) start();
+      };
+      run(a, ctrl.signal, word).then(v => {
+        clearTimeout(still);
+        if (over || !live.has(me) || (winner >= 0 && winner !== me)) return;
+        end(); preferred = a.model;
+        ok(v);
+      }, e => lost(e instanceof AiError ? e : new AiError(String((e as Error)?.message ?? e))));
+    };
+    start();
+  });
+}
+
+const URL_OF = (model: string, how: string) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:${how}`;
+/** The model that answered last goes first; the quick ones get a second chance before the big one. */
+function line(models: string[], search: boolean): Attempt[] {
+  const order = preferred && models.includes(preferred) ? [preferred, ...models.filter(m => m !== preferred)] : models;
+  const quick = order.filter(m => LITE.includes(m)), big = order.filter(m => !LITE.includes(m));
+  const plain = [...quick, ...quick, ...big, ...quick, ...quick].map(model => ({ model, search: false }));
+  return search && !searchBlocked ? [{ model: order[0], search: true }, ...plain] : plain;
+}
 
 export async function generate(apiKey: string, system: string, turns: Turn[], opts: Opts = {}) {
-  let lastErr: AiError | null = null;
-  const base = opts.models ?? MODELS;
-  const order = preferred && base.includes(preferred) ? [preferred, ...base.filter(m => m !== preferred)] : base;
-  // With search on, try Google Search grounding first (needs a billing-enabled key); without it, plain calls.
-  const useSearch = opts.search && !opts.json && !searchBlocked;
-  const attempts = order.flatMap(m => (useSearch ? [{ model: m, search: true }, { model: m, search: false }] : [{ model: m, search: false }]));
-  for (const [i, { model, search }] of attempts.entries()) {
-    const ctrl = new AbortController();
-    // the first try gets a short leash: an overloaded free model can hang for minutes
-    const limit = opts.timeoutMs ?? 45000;
-    const timer = setTimeout(() => ctrl.abort(), i === 0 && attempts.length > 1 ? Math.min(limit, 20000) : limit);
-    try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: 'POST',
-        signal: ctrl.signal,
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents: turns.map(t => ({ role: t.role, parts: [{ text: t.text }] })),
-          ...(opts.json ? { generationConfig: { responseMimeType: 'application/json' } } : {}),
-          ...(search ? { tools: [{ google_search: {} }] } : {}),
-        }),
-      });
-      const j = await r.json();
-      if (!r.ok) {
-        lastErr = new AiError(j?.error?.message ?? `HTTP ${r.status}`, r.status);
-        if (search && (r.status === 429 || r.status === 403 || r.status === 400)) { searchBlocked = true; continue; }
-        if (r.status === 400 || r.status === 401 || r.status === 403) throw lastErr; // bad key: don't try other models
-        continue;
-      }
-      const text: string = (j.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('');
-      if (!opts.models) preferred = model;
-      return { text, model, searched: search };
-    } catch (e) {
-      if (e instanceof AiError && e.status && e.status < 500 && e.status !== 429) throw e;
-      lastErr = e instanceof AiError ? e : new AiError(String((e as Error)?.message ?? e));
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  throw lastErr ?? new AiError('AI unavailable');
+  return race(line(opts.models ?? MODELS, false), async ({ model }, signal) => {
+    const r = await fetch(URL_OF(model, 'generateContent'), {
+      method: 'POST',
+      signal,
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: turns.map(t => ({ role: t.role, parts: [{ text: t.text }] })),
+        ...(opts.json ? { generationConfig: { responseMimeType: 'application/json' } } : {}),
+      }),
+    });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw new AiError(j?.error?.message ?? `HTTP ${r.status}`, r.status);
+    const text: string = (j?.candidates?.[0]?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? '').join('');
+    if (!text) throw new AiError('empty answer');
+    return { text, model };
+  // The answer comes in one piece, so silence says less here: wait a little longer before asking another model too.
+  }, { quiet: 4500, stall: 20000, silent: 22000, limit: opts.timeoutMs ?? 45000, onSlow: opts.onSlow });
 }
 
 // Every iPhone build should have TextDecoder; the fallback keeps answers readable if one does not.
@@ -73,70 +116,49 @@ const utf8 = (b: Uint8Array): string => {
 
 /** Like generate(), but hands over the text as it is being written. onText gets everything so far; if a model
  *  breaks off and the next one takes over, it starts again from the beginning. */
-export async function stream(apiKey: string, system: string, turns: Turn[], onText: (soFar: string) => void, opts: { search?: boolean } = {}) {
-  let lastErr: AiError | null = null;
-  const order = preferred && MODELS.includes(preferred) ? [preferred, ...MODELS.filter(m => m !== preferred)] : MODELS;
-  const attempts = order.flatMap(m => (opts.search && !searchBlocked ? [{ model: m, search: true }, { model: m, search: false }] : [{ model: m, search: false }]));
-  for (const [i, { model, search }] of attempts.entries()) {
-    if (search && searchBlocked) continue;
-    const ctrl = new AbortController();
-    // Give up on a model that stays silent, not on one that is still writing.
-    let timer = setTimeout(() => ctrl.abort(), i === attempts.length - 1 ? 45000 : search ? 25000 : 12000);
-    const alive = () => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(), 20000); };
-    try {
-      const r = await streamFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`, {
-        method: 'POST',
-        signal: ctrl.signal,
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents: turns.map(t => ({ role: t.role, parts: [{ text: t.text }] })),
-          ...(search ? { tools: [{ google_search: {} }] } : {}),
-        }),
-      });
-      if (!r.ok) {
-        const j = await r.json().catch(() => null);
-        lastErr = new AiError(j?.error?.message ?? `HTTP ${r.status}`, r.status);
-        if (search && (r.status === 429 || r.status === 403 || r.status === 400)) { searchBlocked = true; continue; }
-        if (r.status === 400 || r.status === 401 || r.status === 403) throw lastErr;
-        continue;
-      }
-      let text = ''; let finish = '';
-      const line = (l: string) => {
-        if (!l.startsWith('data:')) return;
-        const j = JSON.parse(l.slice(5));
-        if (j.error) throw new AiError(j.error.message ?? 'stream error', j.error.code);
-        const c = j.candidates?.[0];
-        const t = (c?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? '').join('');
-        if (c?.finishReason) finish = c.finishReason;
-        if (t) { text += t; onText(text); }
-      };
-      const reader = r.body!.getReader();
-      // Decode whole lines only, so a Thai letter split over two chunks is never broken.
-      let rest = new Uint8Array(0);
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        alive();
-        const buf = new Uint8Array(rest.length + value.length); buf.set(rest); buf.set(value, rest.length);
-        const nl = buf.lastIndexOf(10);
-        if (nl < 0) { rest = buf; continue; }
-        rest = buf.slice(nl + 1);
-        for (const l of utf8(buf.slice(0, nl)).split(/\r?\n/)) line(l);
-      }
-      if (rest.length) line(utf8(rest));
-      // Anything but a normal stop (cut connection, safety or recitation stop) leaves half an answer: try the next model.
-      if (!text || finish !== 'STOP') throw new AiError('answer was cut off');
-      preferred = model;
-      return { text, model };
-    } catch (e) {
-      if (e instanceof AiError && e.status && e.status < 500 && e.status !== 429) throw e;
-      lastErr = e instanceof AiError ? e : new AiError(String((e as Error)?.message ?? e));
-    } finally {
-      clearTimeout(timer);
+export async function stream(apiKey: string, system: string, turns: Turn[], onText: (soFar: string) => void, opts: { search?: boolean; onSlow?: () => void } = {}) {
+  return race(line(MODELS, !!opts.search), async ({ model, search }, signal, word) => {
+    const r = await streamFetch(`${URL_OF(model, 'streamGenerateContent')}?alt=sse`, {
+      method: 'POST',
+      signal,
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: turns.map(t => ({ role: t.role, parts: [{ text: t.text }] })),
+        ...(search ? { tools: [{ google_search: {} }] } : {}),
+      }),
+    });
+    if (!r.ok) {
+      const j = await r.json().catch(() => null);
+      throw new AiError(j?.error?.message ?? `HTTP ${r.status}`, r.status);
     }
-  }
-  throw lastErr ?? new AiError('AI unavailable');
+    let text = ''; let finish = '';
+    const read = (l: string) => {
+      if (!l.startsWith('data:')) return;
+      const j = JSON.parse(l.slice(5));
+      if (j.error) throw new AiError(j.error.message ?? 'stream error', j.error.code);
+      const c = j.candidates?.[0];
+      const t = (c?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? '').join('');
+      if (c?.finishReason) finish = c.finishReason;
+      if (t) { text += t; if (word()) onText(text); }
+    };
+    const reader = r.body!.getReader();
+    // Decode whole lines only, so a Thai letter split over two chunks is never broken.
+    let rest = new Uint8Array(0);
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const buf = new Uint8Array(rest.length + value.length); buf.set(rest); buf.set(value, rest.length);
+      const nl = buf.lastIndexOf(10);
+      if (nl < 0) { rest = buf; continue; }
+      rest = buf.slice(nl + 1);
+      for (const l of utf8(buf.slice(0, nl)).split(/\r?\n/)) read(l);
+    }
+    if (rest.length) read(utf8(rest));
+    // Anything but a normal stop (cut connection, safety or recitation stop) leaves half an answer: try the next model.
+    if (!text || finish !== 'STOP') throw new AiError('answer was cut off');
+    return { text, model };
+  }, { quiet: 3500, stall: 6000, silent: 14000, limit: 75000, onSlow: opts.onSlow });
 }
 
 // Quick check that a key works before it is saved: list the models (no tokens used).

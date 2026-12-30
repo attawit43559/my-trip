@@ -1,0 +1,121 @@
+// Real photos and a few facts about a place from Wikipedia and Wikimedia Commons (free to use, also in a paid app,
+// as long as the photographer and licence are named). Asked from the phone and kept there. Wikimedia allows an app
+// without a contact address only about 10 requests a minute per network, so a whole list takes two requests and one
+// place one more; when the limit is hit the photos come a little later.
+import { Platform } from 'react-native';
+import { kmBetween, Spot } from './geo/home';
+import { loadJSON, saveJSON } from './storage';
+
+export type Photo = { url: string; by: string; licence: string; page: string };
+export type WikiPlace = { title: string; lang: 'en' | 'th'; thumb?: string; file?: string; intro?: string; lead?: Photo };
+type Page = { title: string; missing?: boolean; index?: number; thumbnail?: { source: string }; pageimage?: string; extract?: string; coordinates?: { lat: number; lon: number }[] };
+export type Wanted = { name: string; wiki?: string | null; place_query?: string; lat?: number | null; lon?: number | null };
+
+/** For Image: Wikimedia asks apps to say who they are. */
+export const HEADERS = Platform.OS === 'web' ? undefined : { 'User-Agent': 'TripPlannerApp/1.0' };
+
+let turn: Promise<unknown> = Promise.resolve(); // one request after another
+async function ask<T>(host: string, params: Record<string, string>): Promise<T> {
+  const q = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', origin: '*', maxlag: '5', ...params }).toString();
+  const job = turn.catch(() => {}).then(async () => {
+    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 10000);
+    try {
+      const r = await fetch(`https://${host}/w/api.php?${q}`, { signal: ctrl.signal, headers: HEADERS });
+      if (!r.ok) throw new Error(`wiki ${r.status}`);
+      const j = await r.json();
+      if (j.error) throw new Error(j.error.code ?? 'wiki error');
+      return j as T;
+    } finally { clearTimeout(t); }
+  });
+  turn = job;
+  return job;
+}
+
+const spot = (p: { lat?: number | null; lon?: number | null }): Spot | null => (typeof p.lat === 'number' && typeof p.lon === 'number' ? { lat: p.lat, lon: p.lon } : null);
+// A page is only trusted when it is about something in the right spot: a wrong photo is worse than none.
+const near = (page: Page, p: Wanted, km: number) => { const a = page.coordinates?.[0], b = spot(p); return !!a && !!b && kmBetween(a, b) <= km; };
+const FIELDS = { prop: 'pageimages|coordinates', piprop: 'thumbnail|name', pithumbsize: '330', pilimit: '50', colimit: '50' };
+const INTRO = { ...FIELDS, prop: `${FIELDS.prop}|extracts`, exintro: '1', explaintext: '1', exchars: '900', exlimit: '20' };
+const keyOf = (p: Wanted) => `wiki3:${p.wiki ?? ''}|${p.name}|${spot(p) ? `${p.lat!.toFixed(2)},${p.lon!.toFixed(2)}` : ''}`;
+
+/** Small photos for a list of places, by place name: one request for all of them. */
+export async function thumbs(places: Wanted[]): Promise<Record<string, WikiPlace>> {
+  const out: Record<string, WikiPlace> = {};
+  const ask1: Wanted[] = [];
+  for (const p of places) {
+    const hit = await loadJSON<WikiPlace | null>(keyOf(p), null);
+    if (hit) out[p.name] = hit; else if (p.wiki && spot(p)) ask1.push(p);
+  }
+  if (!ask1.length) return out;
+  const titleOf = (p: Wanted) => p.wiki!.replace(/_/g, ' ').replace(/\|/g, ' ');
+  const j = await ask<{ query?: { pages?: Page[]; normalized?: { from: string; to: string }[]; redirects?: { from: string; to: string }[] } }>('en.wikipedia.org', { ...INTRO, redirects: '1', titles: [...new Set(ask1.map(titleOf))].slice(0, 20).join('|') });
+  const follow = (t: string) => { for (const list of [j.query?.normalized, j.query?.redirects]) t = list?.find(x => x.from === t)?.to ?? t; return t; };
+  const got = ask1.flatMap(p => { const page = j.query?.pages?.find(x => x.title === follow(titleOf(p)) && !x.missing); return page && (near(page, p, 30) || (!page.coordinates?.length && named(page.title, p.place_query ?? ''))) ? [{ p, page }] : []; });
+  const files = [...new Set(got.flatMap(x => x.page.pageimage ?? []))];
+  const info = files.length ? await images({ titles: files.map(f => `File:${f}`).join('|') }).catch(() => null) : [];
+  for (const { p, page } of got) {
+    out[p.name] = made(page, 'en', info ?? []);
+    if (info) saveJSON(keyOf(p), out[p.name]).catch(() => {});
+  }
+  return out;
+}
+// An article without a position is only taken when its whole name is in what we look for.
+const named = (title: string, q: string) => { const t = bare(title), x = new Set(bare(q)); return t.length > 1 && t.every(w => x.has(w)); };
+const same = (a: string, b: string) => a.replace(/_/g, ' ') === b.replace(/_/g, ' ');
+const made = (page: Page, lang: 'en' | 'th', info: Info[]): WikiPlace => {
+  const lead = info.find(x => page.pageimage && x.imageinfo?.[0] && same(x.title, `File:${page.pageimage}`));
+  // No photographer and licence, no photo.
+  return { title: page.title, lang, thumb: lead && page.thumbnail?.source, file: lead && page.pageimage, intro: page.extract ?? '', lead: lead && photo(lead) };
+};
+/** Like thumbs(), but tries again a little later when Wikimedia is busy. onGot is called with what there is so far. */
+export function watchThumbs(places: Wanted[], onGot: (x: Record<string, WikiPlace>) => void): () => void {
+  let live = true, tries = 0, t: ReturnType<typeof setTimeout>;
+  const go = () => thumbs(places).then(x => { if (live) onGot(x); }, () => { if (live && tries++ < 3) t = setTimeout(go, 20000 * tries); });
+  go();
+  return () => { live = false; clearTimeout(t); };
+}
+
+const bare = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9\u0e00-\u0e7f]+/).filter(w => w.length > 2);
+const words = (t: string) => new Set(bare(t).filter(w => !['the', 'and', 'park', 'national', 'temple', 'museum', 'market', 'street', 'city', 'thailand', 'japan', 'china', 'korea'].includes(w)));
+const alike = (a: string, b: string) => { const x = words(a); return [...words(b)].some(w => x.has(w)); };
+
+/** The article about a place, with its opening lines. Looks it up by name when the AI did not know the article. */
+export async function article(p: Wanted): Promise<WikiPlace | null> {
+  const known = (await thumbs([p]))[p.name];
+  if (known || !spot(p)) return known ?? null;
+  const none = `nowiki1:${keyOf(p)}`;
+  if (await loadJSON(none, false)) return null;
+  for (const [lang, q] of [['en', (p.place_query ?? '').replace(/,/g, ' ')], ['th', p.name]] as const) {
+    if (!q.trim()) continue;
+    const j = await ask<{ query?: { pages?: Page[] } }>(`${lang}.wikipedia.org`, { ...INTRO, generator: 'search', gsrsearch: q, gsrlimit: '3' });
+    const page = (j.query?.pages ?? []).sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).find(x => near(x, p, 5) && alike(x.title, q));
+    if (!page) continue;
+    const w = made(page, lang, page.pageimage ? await images({ titles: `File:${page.pageimage}` }) : []);
+    await saveJSON(keyOf(p), w).catch(() => {});
+    return w;
+  }
+  await saveJSON(none, true).catch(() => {});
+  return null;
+}
+
+type Info = { title: string; index?: number; imageinfo?: { thumburl?: string; url: string; width: number; height: number; mime?: string; descriptionurl: string; extmetadata?: Record<string, { value: string }> }[] };
+const plain = (t = '') => t.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&[a-z#0-9]+;/g, ' ').replace(/\s+/g, ' ').trim();
+const IMAGE = { prop: 'imageinfo', iiprop: 'url|size|mime|extmetadata', iiurlwidth: '960', iiextmetadatafilter: 'Artist|LicenseShortName' };
+async function images(params: Record<string, string>): Promise<Info[]> {
+  return (await ask<{ query?: { pages?: Info[] } }>('commons.wikimedia.org', { ...IMAGE, ...params })).query?.pages ?? [];
+}
+const photo = (x: Info): Photo => { const i = x.imageinfo![0]; return { url: i.thumburl ?? i.url, by: plain(i.extmetadata?.Artist?.value).slice(0, 60) || 'Wikimedia Commons', licence: plain(i.extmetadata?.LicenseShortName?.value), page: i.descriptionurl }; };
+/** More photos of a place, besides the article's own. */
+export async function morePhotos(w: WikiPlace): Promise<Photo[]> {
+  if (w.lang !== 'en') return [];
+  const key = `photos2:${w.title}`;
+  const hit = await loadJSON<Photo[] | null>(key, null);
+  if (hit) return hit;
+  const found = await images({ generator: 'search', gsrnamespace: '6', gsrlimit: '12', gsrsearch: `"${w.title.replace(/ \(.*\)$/, '').replace(/"/g, '')}" filetype:bitmap` });
+  const list = found.sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+    .filter(x => { const i = x.imageinfo?.[0]; return !!i && bare(w.title.replace(/ \(.*\)$/, '')).every(t => bare(x.title).includes(t)) && !same(x.title, `File:${w.file}`) && i.width >= 1000 && i.width >= i.height && i.width < i.height * 2.2 && i.mime === 'image/jpeg' && !/map|logo|diagram|plan|chart|stamp|poster/i.test(x.title); })
+    .slice(0, 4).map(photo);
+  await saveJSON(key, list).catch(() => {});
+  return list;
+}
+export const wikiLink = (w: WikiPlace) => `https://${w.lang}.wikipedia.org/wiki/${encodeURIComponent(w.title.replace(/ /g, '_'))}`;

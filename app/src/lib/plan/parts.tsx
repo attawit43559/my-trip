@@ -2,7 +2,7 @@
 // the map, tap-to-answer style questions, the draft day plan with swap suggestions, and the bottom dock.
 import { useEffect, useRef, useState } from 'react';
 import type { ScrollViewInstance } from 'react-native';
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { Alt, Ask, mapsLink, Option, Place, pricesLink, Stage, stayOn, Tune, When } from '../planner';
 import { VERSION } from '../version';
 import { Itinerary, Stay } from '../types';
@@ -14,7 +14,10 @@ import Icon from '../Icon';
 import PlanMap, { located } from '../PlanMap';
 import { kmBetween } from '../geo/home';
 import { legFar, legLink, legText, useLegs } from '../routes';
+import { Base, outing, roughHours, roughMinutes } from '../outing';
+import { HEADERS, watchThumbs, WikiPlace } from '../wiki';
 import OptionMap from './OptionMap';
+import PlaceSheet, { AskInfo, Seen } from './PlaceSheet';
 
 export const STEPS = ['ที่ไหน เมื่อไร', 'สไตล์', 'เลือกที่เที่ยว', 'แผนรายวัน'];
 
@@ -188,25 +191,51 @@ export function Questions({ asks, answers, onAnswer, onSubmit, disabled }: {
 
 // ---------- Step 3: places that fit the answers; tick the ones to go to, then the days are planned around them ----------
 const KINDS: [Place['kind'], string][] = [['sight', 'ที่เที่ยว'], ['activity', 'กิจกรรม'], ['food', 'ของกิน']];
-export function PlacePicker({ places, on, onToggle, days, disabled }: { places: Place[]; on: string[]; onToggle: (name: string) => void; days: number; disabled?: boolean }) {
+export function PlacePicker({ places, on, onToggle, days, base, onAsk, disabled }: { places: Place[]; on: string[]; onToggle: (name: string) => void; days: number; base: Base | null; onAsk: AskInfo; disabled?: boolean }) {
+  const [open, setOpen] = useState<Place | null>(null);
+  const [pics, setPics] = useState<Record<string, WikiPlace>>({});
+  // Photos are fetched once the list is complete: all of them together.
+  const names = disabled ? '' : places.map(p => p.name).join('|');
+  useEffect(() => {
+    if (!names) return;
+    return watchThumbs(places, setPics);
+  }, [names]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <View style={{ gap: 14 }}>
       <View>
         <Text style={s.askT}>อยากไปที่ไหนบ้าง</Text>
-        <Text style={s.small}>เลือกได้หลายที่{days > 1 ? ` ทริป ${days} วันกำลังดีราว ${days * 2}–${days * 3} ที่` : ''}</Text>
+        <Text style={s.small}>เลือกได้หลายที่{days > 1 ? ` ทริป ${days} วันกำลังดีราว ${days * 2}–${days * 3} ที่` : ''}{base ? `\nเวลารวมคิดจากไปกลับ${base.name}` : ''}</Text>
       </View>
       {KINDS.map(([kind, title]) => {
         const list = places.filter(p => p.kind === kind);
         return list.length > 0 && (
           <View key={kind} style={{ gap: 8 }}>
             <Text style={s.kind}>{title}</Text>
-            {list.map(p => (
-              <ChoiceRow key={p.name} label={p.name} many on={on.includes(p.name)} disabled={disabled} onPress={() => onToggle(p.name)}
-                hint={[p.area, p.hours ? `ราว ${p.hours} ชม.` : '', p.why].filter(Boolean).join(' · ')} />
-            ))}
+            {list.map(p => <PlaceRow key={p.name} place={p} thumb={pics[p.name]?.thumb} base={base} on={on.includes(p.name)} disabled={disabled} onToggle={() => onToggle(p.name)} onOpen={() => setOpen(p)} />)}
           </View>
         );
       })}
+      {open && <PlaceSheet place={open} base={base} onAsk={onAsk} onClose={() => setOpen(null)} pick={{ on: on.includes(open.name), toggle: () => onToggle(open.name) }} />}
+    </View>
+  );
+}
+function PlaceRow({ place: p, thumb, base, on, disabled, onToggle, onOpen }: { place: Place; thumb?: string; base: Base | null; on: boolean; disabled?: boolean; onToggle: () => void; onOpen: () => void }) {
+  const way = base && typeof p.lat === 'number' && typeof p.lon === 'number' ? roughMinutes(base, { lat: p.lat, lon: p.lon }) : null;
+  const o = p.hours ? outing(p.hours, way) : null;
+  return (
+    <View style={[s.place, on && s.cardOn, disabled && { opacity: 0.4 }]}>
+      <Pressable style={s.placeTop} disabled={disabled} onPress={onToggle} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
+        {!!thumb && <Image source={{ uri: thumb, headers: HEADERS }} style={s.thumb} accessibilityIgnoresInvertColors />}
+        <View style={{ flex: 1 }}>
+          <Text style={s.choiceT}>{p.name}</Text>
+          {!!(p.area || p.why) && <Text style={s.small}>{[p.area, p.why].filter(Boolean).join(' · ')}</Text>}
+          {o && <Text style={[s.small, { color: C.ink }]}>เที่ยว {roughHours(o.visit)}{way != null ? ` · รวมเดินทางราว ${roughHours(o.total)}` : ''}{o.heavy ? ` (${o.verdict})` : ''}</Text>}
+        </View>
+        <View style={[s.box, on && s.boxOn]}>{on && <Icon name="check" size={13} color={C.bg} width={2.6} />}</View>
+      </Pressable>
+      <Pressable style={s.more} disabled={disabled} onPress={onOpen} accessibilityRole="button" accessibilityLabel={`ดูรูปและรายละเอียด ${p.name}`}>
+        <Text style={s.moreT}>ดูรูปและรายละเอียด</Text><Icon name="next" size={14} color={C.muted} />
+      </Pressable>
     </View>
   );
 }
@@ -267,8 +296,9 @@ function StayRow({ stay, onAsk, onPick, disabled }: { stay?: Stay; onAsk: () => 
 }
 
 // ---------- Step 4: draft plan with day map and swaps ----------
-export function Draft({ plan, onSwapAsk, onSwapPick, onStayAsk, onStayPick, onDayTune, changed, answerId, disabled }: {
+export function Draft({ plan, base, onAsk, onSwapAsk, onSwapPick, onStayAsk, onStayPick, onDayTune, changed, answerId, disabled }: {
   plan: Itinerary; disabled?: boolean;
+  base: Base | null; onAsk: AskInfo; // for the details of one stop
   changed: string[]; // dates the last answer changed: marked, and the first one opened
   answerId: number; // which answer this plan came from
   onDayTune: (text: string) => void;
@@ -285,6 +315,7 @@ export function Draft({ plan, onSwapAsk, onSwapPick, onStayAsk, onStayPick, onDa
   const day = Math.min(picked, plan.days.length - 1); // a plan being written starts with fewer days
   const [focus, setFocus] = useState<number | null>(null);
   const [swap, setSwap] = useState<{ idx: number; alts?: Alt[]; err?: string } | null>(null);
+  const [open, setOpen] = useState<Seen | null>(null);
   const asked = useRef(0); // suggestions that arrive after moving on are dropped
   useEffect(() => { asked.current++; setFocus(null); setSwap(null); }, [day]);
   const firstChanged = changed.length ? plan.days.findIndex(x => x.date === changed[0]) : -1;
@@ -353,6 +384,11 @@ export function Draft({ plan, onSwapAsk, onSwapPick, onStayAsk, onStayPick, onDa
                   </Pressable>
                 )}
               </Pressable>
+              {on && !disabled && (it.type === 'sight' || it.type === 'food') && (
+                <Pressable style={s.stopMore} onPress={() => setOpen({ name: it.name, why: it.note, place_query: it.place_query, lat: it.lat, lon: it.lon })} accessibilityRole="button" accessibilityLabel={`ดูรูปและรายละเอียด ${it.name}`}>
+                  <Text style={s.moreT}>ดูรูปและรายละเอียด</Text><Icon name="next" size={14} color={C.muted} />
+                </Pressable>
+              )}
               {swap?.idx === i && (
                 <View style={s.alts}>
                   <View style={s.label}><Icon name="sparkle" size={13} color={C.muted} /><Text style={s.small}>เปลี่ยนเป็นที่อื่นแทน {it.name}</Text></View>
@@ -374,6 +410,7 @@ export function Draft({ plan, onSwapAsk, onSwapPick, onStayAsk, onStayPick, onDa
           ))}
         </View>
       </View>
+      {open && <PlaceSheet place={open} base={base} onAsk={onAsk} onClose={() => setOpen(null)} />}
     </View>
   );
 }
@@ -408,6 +445,12 @@ export function Dock({ quick, onQuick, primary, input, setInput, onSend, busy, p
 }
 
 const s = StyleSheet.create({
+  place: { borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: C.bg, overflow: 'hidden' },
+  placeTop: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 },
+  thumb: { width: 64, height: 64, borderRadius: 14, backgroundColor: C.soft },
+  stopMore: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, marginLeft: 38 },
+  more: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, marginHorizontal: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
+  moreT: { fontFamily: F.medium, fontSize: 13.5, color: C.ink },
   stay: { gap: 12, padding: 14, borderRadius: 20, backgroundColor: C.soft },
   stayBtn: { minHeight: 44, borderRadius: 22, backgroundColor: C.bg, paddingHorizontal: 14, justifyContent: 'center' },
   progress: { gap: 8, padding: 14, borderRadius: 20, backgroundColor: C.soft },

@@ -98,7 +98,7 @@ const ITIN = { title: 'ญี่ปุ่น โตเกียว + ฟูจ�
   ] })) };
 const ALTS = [{ name: 'สวนสัตว์อุเอโนะ', note: 'แพนด้า · เดิน 5 นาที', place_query: 'Ueno Zoo', type: 'sight', lat: 35.7164, lon: 139.7713 }, { name: 'teamLab Planets', note: 'ในร่ม · ถ้าฝนตก', place_query: 'teamLab Planets Tokyo', type: 'sight', lat: 35.649, lon: 139.789 }, { name: 'KidZania', note: 'เด็กเล่นได้ทั้งบ่าย', place_query: 'KidZania Tokyo', type: 'sight', lat: 35.6456, lon: 139.7856 }];
 const PLACES = [['วัดเซ็นโซจิ', 'sight', 1], ['โตเกียวสกายทรี', 'sight', 1], ['สวนอุเอโนะ', 'sight', 0], ['ศาลเจ้าเมจิ', 'sight', 0], ['โตเกียวดิสนีย์แลนด์', 'activity', 1], ['teamLab Planets', 'activity', 0], ['ตลาดนอกสึกิจิ', 'food', 1], ['ตรอกโอโมอิเดะ', 'food', 0]]
-  .map(([name, kind, pick], i) => ({ name, kind, area: 'อาซากุสะ', why: 'เหมาะกับลูกเล็ก เดินไม่ไกล', hours: 2, place_query: name + ' Tokyo', lat: 35.7 + i / 200, lon: 139.75 + i / 200, pick: !!pick }));
+  .map(([name, kind, pick], i) => ({ name, kind, area: 'อาซากุสะ', why: 'เหมาะกับลูกเล็ก เดินไม่ไกล', hours: 2, place_query: name + ' Tokyo', wiki: i % 2 ? null : 'Page ' + i, lat: 35.7 + i / 200, lon: 139.75 + i / 200, pick: !!pick }));
 // Street routes: one leg per gap, a bent line so it is clear a real route is drawn.
 const enc = n => { let v = n < 0 ? ~(n << 1) : n << 1, o = ''; while (v >= 32) { o += String.fromCharCode((32 | (v & 31)) + 63); v >>= 5; } return o + String.fromCharCode(v + 63); };
 function fakeRoute(route) {
@@ -130,6 +130,7 @@ async function fakeGemini(route) {
     ? { when: 'none', days: null, start: null, end: null, countries: ['JP'], cities: [], brief: { who: 'มีลูกเล็ก', where: 'ญี่ปุ่น' } }
     : { when: 'exact', start: '2027-04-03', end: '2027-04-10', countries: ['JP'], cities: [], brief: { who: '4 คน มีลูกเล็ก', where: 'ญี่ปุ่น' } });
   else if (sys.includes('เลือกที่พัก')) text = JSON.stringify([{ name: 'APA Hotel Shinjuku Kabukicho', area: 'ชินจูกุ', note: 'ใกล้สถานี', price: '2,000–3,000 บาท' }, { name: 'Keio Plaza Hotel Tokyo', area: 'ชินจูกุตะวันตก', note: 'มีห้องครอบครัว รถสนามบินจอดหน้าโรงแรม', price: '5,500–8,000 บาท' }]);
+  else if (sys.includes('แนะนำสถานที่เที่ยว')) text = JSON.stringify(INFO);
   else if (sys.includes('ปรับแผนทริป')) text = JSON.stringify(ALTS);
   else if (/```when/.test(lastUser)) text = 'ญี่ปุ่นไปได้หลายช่วงครับ 3 ช่วงนี้เหมาะกับลูกเล็กที่สุด\n' + fence('when', WHENS) + fence('quick', ['อยากหนีร้อน', 'ขอช่วงคนน้อย']);
   // The day that changed comes back as if it were the whole plan: the other days must stay.
@@ -157,6 +158,16 @@ const drip = () => {
   };
 };
 
+// Place articles and photos: every second place has one, so rows with and without a photo are both seen.
+const PIC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAYAAAAECAIAAAAiZtkUAAAAEUlEQVR4nGOYu/0kGmIgVwgAg+UyuXnIAkwAAAAASUVORK5CYII=';
+function fakeWiki(route) {
+  const q = new URL(route.request().url()).searchParams, say = pages => route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ query: { pages } }) });
+  const files = q.get('titles')?.split('|') ?? ['File:Page 0 more1.jpg', 'File:Page 0 more2.jpg'];
+  if (q.get('prop') === 'imageinfo') return say(files.map((title, i) => ({ title, index: i, imageinfo: [{ url: PIC + '#' + title, width: 2000, height: 1400, mime: 'image/jpeg', descriptionurl: 'https://commons.wikimedia.org/', extmetadata: { Artist: { value: '<a href="x">ช่างภาพตัวอย่าง</a>' }, LicenseShortName: { value: 'CC BY-SA 4.0' } } }] })));
+  return say((q.get('titles') || '').split('|').filter(Boolean).map(title => ({ title, thumbnail: { source: PIC }, pageimage: 'A.jpg', extract: 'A famous temple.', coordinates: [{ lat: 35.71, lon: 139.76 }] })));
+}
+const INFO = { about: 'วัดเก่าแก่ที่สุดในโตเกียว มีโคมแดงยักษ์ที่ประตูคามินาริมง และถนนขนมนากามิเสะยาวราว 250 เมตร', best: ['โคมแดงประตูคามินาริมง', 'ขนมนิงเงียวยากิร้อน ๆ'], go: 'นั่งรถไฟใต้ดินสาย Ginza ลงสถานี Asakusa ทางออก 1 เดินต่อ 5 นาที', hours: 2, when: 'ก่อน 9 โมงเช้า คนยังน้อย', cost: 'เข้าฟรี', like: ['บรรยากาศเมืองเก่า', 'ของกินเดินไปชิมไป'], watch: ['คนแน่นช่วงบ่ายวันหยุด', 'พื้นหินบางช่วง เข็นรถเด็กลำบาก'] };
+
 async function seed(pg, trips) {
   await pg.goto('http://localhost:8099/'); await pg.evaluate(t => { localStorage.clear(); localStorage.setItem('trips', JSON.stringify(t)); }, trips);
 }
@@ -166,7 +177,7 @@ async function seed(pg, trips) {
   const report = []; let problems = 0;
   for (const [dev, w, h] of SIZES) {
     const pg = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: 'Asia/Bangkok' });
-    await pg.route(/routing\.openstreetmap\.de/, fakeRoute);
+    await pg.route(/routing\.openstreetmap\.de/, fakeRoute); await pg.route(/wikipedia\.org|wikimedia\.org/, fakeWiki);
     await pg.addInitScript(drip);
     const errs = []; pg.on('pageerror', e => errs.push(e.message)); pg.on('console', m => m.type() === 'error' && !/Failed to load resource|tile|openstreetmap/i.test(m.text()) && errs.push(m.text()));
     for (const [scr, url, trips] of ONLY_FLOWS ? [] : SCREENS) {
@@ -229,6 +240,11 @@ async function seed(pg, trips) {
       await pg.getByText('ดูที่เที่ยวที่เหมาะกับเรา', { exact: true }).click(); await pg.waitForSelector('text=/^จัดแผนจากที่เลือก/', { timeout: 15000 }); await pg.waitForTimeout(400);
       await pg.getByText('โตเกียวดิสนีย์แลนด์', { exact: true }).click(); await pg.waitForTimeout(100); await pg.getByText('ศาลเจ้าเมจิ', { exact: true }).click(); await pg.waitForTimeout(300);
       await shotAudit('ai-3-places');
+      await pg.getByLabel('ดูรูปและรายละเอียด วัดเซ็นโซจิ').click(); await pg.waitForSelector('text=อ่านรีวิวจริงใน Google Maps'); await pg.waitForSelector('text=จุดที่คนมักชอบ'); await pg.waitForSelector('text=/^ภาพ: ช่างภาพตัวอย่าง/'); await pg.waitForTimeout(700);
+      await shotAudit('ai-3-place');
+      await pg.getByText('อ่านรีวิวจริงใน Google Maps').scrollIntoViewIfNeeded(); await pg.waitForTimeout(200); await shotAudit('ai-3-place-end');
+      if (!(await pg.getByText('เอาที่นี่ออก', { exact: true }).count())) throw new Error('ปุ่มในหน้ารายละเอียดไม่ตรงกับที่เลือกไว้');
+      await pg.getByText('ปิด', { exact: true }).click(); await pg.waitForTimeout(500);
       await pg.getByText('จัดแผนจากที่เลือก (6)', { exact: true }).click(); await pg.waitForSelector('text=/กำลังจัดวันที่ [23]/', { timeout: 15000 });
       if (!(await pg.getByText('ร่างทริป').count())) throw new Error('แผนไม่ขึ้นทีละวัน');
       await shotAudit('ai-3-live');

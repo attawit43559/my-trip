@@ -1,5 +1,6 @@
 // One planning turn: 1) AI extracts dates/countries/candidate cities, 2) app builds the fact sheet, 3) AI answers.
-import { AiError, generate, LITE, MODELS, stream, Turn } from './ai';
+import { AiError, generate, MODELS, stream, Turn } from './ai';
+import { Base } from './outing';
 import { buildFactSheet, buildWhenSheet, WhenSheet } from './facts';
 import { daysUntil, thaiRange, todayISO } from './dates';
 import { longWeekends } from './windows';
@@ -30,7 +31,7 @@ export const ANSWER_SYSTEM = (profile: Profile) => `คุณคือผู้�
 - ถ้าผู้ใช้บอกแค่เดือนหรือฤดู ให้บอกสั้น ๆ ว่าใช้ช่วงวันไหนคิดให้ และปรับได้
 ขั้นตอน (ทำทีละขั้น ห้ามข้าม ยกเว้นเมื่อแอปสั่งให้ถามช่วงเวลาก่อน):
 1) ยังไม่ได้เลือกปลายทาง: เสนอ 3 ตัวเลือก (ตัวหลักก่อน) ในบล็อก \`\`\`options เป็น JSON array:
-[{"title":"ชื่อเมืองหรือเส้นทาง ไม่เกิน 18 ตัวอักษร เช่น โตเกียว + ฟูจิ","base":str,"city":"ชื่อเมืองหลักภาษาอังกฤษ","country":alpha-2,"lat":number,"lon":number,"weather":"เช่น 10–17° · ซากุระเต็มที่","why":"เหตุผลสั้น 1 ประโยค","tradeoff":str,"tags":["คำสั้น ไม่เกิน 3 คำ"]}]
+[{"title":"ชื่อเมืองหรือเส้นทาง ไม่เกิน 18 ตัวอักษร เช่น โตเกียว + ฟูจิ","base":"ชื่อย่านที่ควรพัก","city":"ชื่อเมืองหลักภาษาอังกฤษ","country":alpha-2,"lat":number,"lon":number,"weather":"เช่น 10–17° · ซากุระเต็มที่","why":"เหตุผลสั้น 1 ประโยค","tradeoff":str,"tags":["คำสั้น ไม่เกิน 3 คำ"]}]
    3 ตัวเลือกต้องต่างกันจริงทั้งบรรยากาศและจุดเด่น why บอกว่าเหมาะกับผู้เดินทางกลุ่มนี้ตรงไหน ถ้าผู้ใช้ขอดูที่อื่น ห้ามเสนอที่ที่เคยเสนอแล้ว
 2) ผู้ใช้เลือกปลายทางแล้ว แต่ยังไม่ได้ตอบเรื่องสไตล์: ถาม 3-5 ข้อในบล็อก \`\`\`ask (ห้ามจัดแผนรายวันในขั้นนี้) เป็น JSON array:
 [{"id":str,"q":"คำถามสั้น","type":"one"|"many","choices":[{"label":"คำสั้น","hint":"ถ้าเลือกข้อนี้จะได้อะไร 1 ประโยค"}],"default":[index]}]
@@ -39,8 +40,8 @@ export const ANSWER_SYSTEM = (profile: Profile) => `คุณคือผู้�
    ตัวเลือกต้องเจาะจงกับปลายทาง ช่วงเวลา และผู้เดินทาง ใช้ชื่อสถานที่ ย่าน อาหาร หรือกิจกรรมจริงของที่นั่น เช่น "ชินคันเซ็นไปคาวากุจิโกะ 1 คืน" ห้ามใช้คำกว้าง ๆ อย่าง "ธรรมชาติ" หรือ "ช้อปปิ้ง" คำเดียว
    ข้อ type many ให้ 5-6 ตัวเลือก (default ไม่เกิน 2) ข้อ type one ให้ 3-4 ตัวเลือก ไม่ต้องใส่ตัวเลือก "อื่น ๆ" เพราะผู้ใช้พิมพ์ตอบเองได้
 3) ผู้ใช้ตอบสไตล์แล้ว แต่ยังไม่ได้เลือกสถานที่: เสนอสถานที่ให้กดเลือกก่อนในบล็อก \`\`\`places (ยังไม่จัดแผนรายวัน) เป็น JSON array:
-[{"name":"ชื่อที่คนไทยเรียก เขียนด้วยอักษรไทย เช่น วัดเซ็นโซจิ","kind":"sight|activity|food","area":"ย่านหรือเมือง","why":"เหตุผลสั้น ไม่เกิน 10 คำ","hours":number,"place_query":"ชื่ออังกฤษ เมือง ประเทศ","lat":number,"lon":number,"pick":boolean}]
-   เลือกให้ตรงกับสไตล์ งบ และผู้เดินทางที่ตอบมา สถานที่จริงเท่านั้น อยู่ในระยะที่ไปได้จริงในทริปนี้ เรียงจากที่แนะนำที่สุด kind food คือร้านหรือย่านของกินเด่น 2-4 แห่ง pick true เฉพาะที่แนะนำที่สุดให้พอดีกับจำนวนวัน (ราววันละ 2 ที่)
+[{"name":"ชื่อที่คนไทยเรียก เขียนด้วยอักษรไทย เช่น วัดเซ็นโซจิ","kind":"sight|activity|food","area":"ย่านหรือเมือง","why":"เหตุผลสั้น ไม่เกิน 10 คำ","hours":number,"place_query":"ชื่ออังกฤษ เมือง ประเทศ","wiki":"ชื่อบทความ Wikipedia ภาษาอังกฤษของที่นี่ หรือ null ถ้าไม่มี","lat":number,"lon":number,"pick":boolean}]
+   hours คือเวลาเที่ยวในที่นั้นอย่างเดียว ไม่รวมเดินทาง เลือกให้ตรงกับสไตล์ งบ และผู้เดินทางที่ตอบมา สถานที่จริงเท่านั้น อยู่ในระยะที่ไปได้จริงในทริปนี้ เรียงจากที่แนะนำที่สุด kind food คือร้านหรือย่านของกินเด่น 2-4 แห่ง pick true เฉพาะที่แนะนำที่สุดให้พอดีกับจำนวนวัน (ราววันละ 2 ที่)
 4) ผู้ใช้เลือกสถานที่แล้ว หรือขอแผนรายวัน หรือขอแก้แผน: ใส่บล็อก \`\`\`json ท้ายคำตอบ ตาม schema:
 {"title":str,"start":"YYYY-MM-DD","end":"YYYY-MM-DD","stays":[{"name":str,"area":str,"nights":[date],"note":"เหมาะเพราะอะไร สั้น ๆ","price":"ช่วงราคาต่อคืนโดยประมาณ เช่น 2,500–3,500 บาท"}],
  "days":[{"date":date,"theme":str,"items":[{"time":"HH:MM"|null,"name":str,"place_query":str,"type":"transport|sight|food|rest|hotel","note":str,"rain_alt":str|null,"lat":number|null,"lon":number|null}]}]}
@@ -111,8 +112,7 @@ function stepGuard(history: ChatMsg[], narrow: boolean, days?: number | null): s
 export async function extractIntent(apiKey: string, history: ChatMsg[]): Promise<Intent> {
   const convo = history.map(m => `${m.role}: ${m.text.replace(/```json[\s\S]*?```/g, '[itinerary]')}`).join('\n');
   const ask = (timeoutMs: number, models: string[]) => generate(apiKey, INTENT_SYSTEM, [{ role: 'user', text: `today: ${today()}\n\n${convo}` }], { json: true, timeoutMs, models });
-  // The lite model normally answers in 1-4 s; when it is overloaded, asking it again beats waiting on the big one.
-  const { text } = await ask(12000, LITE).catch(() => ask(30000, MODELS));
+  const { text } = await ask(35000, MODELS);
   const j = JSON.parse(text);
   // A time card the user tapped is certain; the model sometimes misses it. It holds until they ask for another time.
   const said = history.filter(m => m.role === 'user').map(m => m.text);
@@ -167,11 +167,11 @@ export function parseAsk(text: string): Ask[] {
   const j = block<Ask[]>(text, 'ask');
   return Array.isArray(j) ? j.filter(a => a && a.q && Array.isArray(a.choices)).map(a => ({ ...a, default: [a.default ?? []].flat().filter(n => typeof n === 'number'), choices: a.choices.filter(c => c && c.label) })).filter(a => a.choices.length).slice(0, 5) : [];
 }
-export type Place = { name: string; kind: 'sight' | 'activity' | 'food'; area?: string; why?: string; hours?: number; place_query?: string; lat?: number | null; lon?: number | null; pick?: boolean };
+export type Place = { name: string; kind: 'sight' | 'activity' | 'food'; area?: string; why?: string; hours?: number; place_query?: string; wiki?: string | null; lat?: number | null; lon?: number | null; pick?: boolean };
 const cleanPlaces = (j: unknown): Place[] => {
   const seen = new Set<string>();
   return (Array.isArray(j) ? j : []).filter(p => p && typeof p.name === 'string' && p.name && !seen.has(p.name) && seen.add(p.name))
-    .map(p => ({ ...p, kind: ['activity', 'food'].includes(p.kind) ? p.kind : 'sight', hours: typeof p.hours === 'number' ? p.hours : undefined })).slice(0, 18);
+    .map(p => ({ ...p, kind: ['activity', 'food'].includes(p.kind) ? p.kind : 'sight', hours: typeof p.hours === 'number' && p.hours > 0 ? Math.min(12, p.hours) : undefined, wiki: typeof p.wiki === 'string' && !/^(null|none)?$/i.test(p.wiki) ? p.wiki : null })).slice(0, 18);
 };
 export const parsePlaces = (text: string): Place[] => cleanPlaces(block(text, 'places'));
 export function parseTune(text: string): Tune[] {
@@ -185,6 +185,24 @@ export function parseQuick(text: string): string[] {
 export const stripBlocks = (t: string) => t.replace(/```(json|days|options|when|ask|places|tune|quick)[\s\S]*?(```|$)/g, '').replace(/`{1,3}[a-z]*\s*$/, '').trim();
 
 export type Alt = { name: string; note: string; place_query: string; type: ItineraryItem['type']; lat: number | null; lon: number | null };
+export type PlaceInfo = { about: string; best: string[]; go: string; hours?: number; when?: string; cost?: string; like: string[]; watch: string[] };
+/** What to know about one place before picking it. The opening lines of its Wikipedia article keep the facts straight. */
+export async function placeInfo(apiKey: string, profile: Profile, p: { name: string; place_query?: string; area?: string }, base: Base | null, brief: Brief, intro?: string): Promise<PlaceInfo> {
+  const prompt = `สถานที่: ${p.name}${p.place_query ? ` (${p.place_query})` : ''}${p.area ? ` · ${p.area}` : ''}
+เดินทางจาก: ${base?.name ?? 'กลางเมืองที่พัก'} · ช่วงเวลา: ${brief.when ?? 'ไม่ระบุ'} · ผู้เดินทาง: ${brief.who ?? (profile.travelers || 'ไม่ระบุ')}
+${intro ? `ข้อมูลจาก Wikipedia (ยึดข้อเท็จจริงตามนี้):\n"""${intro}"""\n` : ''}ตอบเป็น JSON object:
+{"about":"ที่นี่คืออะไร ทำไมน่าไป 2-3 ประโยคสั้น","best":["สิ่งที่ไม่ควรพลาดในที่นี้ สั้น ๆ 2-3 อย่าง"],"go":"ไปอย่างไรด้วยรถสาธารณะหรือวิธีที่สะดวกที่สุด 1-2 ประโยค บอกสายหรือสถานีถ้ารู้แน่","hours":ชั่วโมงที่ควรใช้เที่ยว (number ไม่รวมเดินทาง),"when":"ไปเวลาไหนของวันดี สั้น ๆ","cost":"ค่าเข้าโดยประมาณเป็นเงินท้องถิ่น หรือ เข้าฟรี หรือ null ถ้าไม่แน่ใจ","like":["จุดที่คนมักชอบ 2 ข้อ"],"watch":["ข้อที่ควรรู้ก่อนไปสำหรับผู้เดินทางกลุ่มนี้ 2 ข้อ"]}
+ภาษาไทยทั้งหมด ชื่อเฉพาะใช้อังกฤษได้ ห้ามใส่คะแนน จำนวนรีวิว หรือคำพูดที่อ้างว่าเป็นของผู้รีวิว อะไรที่ไม่แน่ใจไม่ต้องเขียน`;
+  const { text } = await generate(apiKey, 'คุณช่วยแนะนำสถานที่เที่ยว ตอบเป็น JSON เท่านั้น', [{ role: 'user', text: prompt }], { json: true, timeoutMs: 30000 });
+  const j = looseJson<Record<string, unknown>>(text.replace(/^```(json)?|```$/g, ''));
+  const o = (Array.isArray(j) ? j[0] : j) as Record<string, unknown> | null;
+  const str = (x: unknown) => (typeof x === 'string' && x.trim() && x.trim() !== 'null' ? x.trim() : undefined);
+  const list = (x: unknown) => (Array.isArray(x) ? x : [x]).map(str).filter((t): t is string => !!t).slice(0, 3);
+  const about = str(o?.about);
+  if (!o || !about) throw new AiError('unreadable answer');
+  return { about, best: list(o.best), go: str(o.go) ?? '', hours: typeof o.hours === 'number' && o.hours > 0 ? Math.min(12, o.hours) : undefined, when: str(o.when), cost: str(o.cost), like: list(o.like), watch: list(o.watch) };
+}
+
 /** Three other places that could replace one stop of a draft plan (quick call, no fact sheet). */
 export async function suggestSwap(apiKey: string, profile: Profile, plan: Itinerary, dayIdx: number, itemIdx: number): Promise<Alt[]> {
   const day = plan.days[dayIdx]; const it = day.items[itemIdx];
@@ -300,6 +318,8 @@ function daysNamed(asked: string, n: number): number[] | null {
   const parts = asked.replace(/^ปรับแผน:/, '').split(' / ').map(part => [...part.matchAll(DAY_REF)].flatMap(m => refDays(m[1])).filter(d => d >= 1 && d <= n));
   return parts.every(p => p.length) ? parts.flat() : null;
 }
+/** Asks for a change to certain days and says nothing new about the trip itself, so its details need no new reading. */
+export const onlyDays = (t: string, plan: Itinerary) => !!daysNamed(t, plan.days.length) && !newDates(t) && shrinkTo(t, plan.days.length) === null && !/งบ|บาท|\d+\s*คน|เด็ก|ลูก|แม่|พ่อ|ผู้สูงอายุ|เพื่อน|แฟน|เมือง|ประเทศ|ปลายทาง/.test(t);
 /** The plan after a tuning answer. Days the user did not ask about stay exactly as they were, and days can only
  *  disappear when the user asked for a shorter trip: the model likes to send back just the day it changed. */
 export function tuned(plan: Itinerary, answer: Itinerary, asked: string): Itinerary | null {
@@ -418,6 +438,12 @@ export function firstPicks(places: Place[], days: number): string[] {
 }
 /** Length of the trip being planned, when it is known. */
 export const tripLength = () => (known?.intent.start && known.intent.end ? daysUntil(known.intent.end, known.intent.start) + 1 : known?.intent.days ?? 0);
+/** Where outings start from: the middle of the city being planned. */
+export const tripBase = (o?: Option | null): Base | null => {
+  if (o && typeof o.lat === 'number' && typeof o.lon === 'number') return { lat: o.lat, lon: o.lon, name: `ใจกลาง ${o.city ?? o.title}` };
+  const c = known?.intent.narrow ? known.intent.cities[0] : null;
+  return c ? { lat: c.lat, lon: c.lon, name: `ใจกลาง ${c.name}` } : null;
+};
 /** After an undo: read the trip details from the chat again. */
 export const forgetTrip = () => { known = null; };
 const km = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180)) * 111;
@@ -450,7 +476,7 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
   }
   let facts: string | null = null; let intent: Intent | null = null; let whenSheet: WhenSheet | null = null;
   try {
-    intent = intentFromTap(chat, tap) ?? await extractIntent(apiKey, history);
+    intent = intentFromTap(chat, tap ?? (plan && onlyDays(history[history.length - 1].text, plan) ? {} : undefined)) ?? await extractIntent(apiKey, history);
     known = { chat, intent };
     onBrief?.(intent.brief);
     const got = [intent.brief.where, intent.brief.when, intent.brief.who].filter(Boolean).join(' · ');
@@ -461,7 +487,8 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
       if (whenSheet.found) done.push(whenSheet.found);
       facts = `${whenSheet.text}\n\n${WHEN_STEP(whenSheet, intent.days)}`;
     } else {
-      const sheet = await buildFactSheet(intent);
+      // A new city can take the server a while; after 7 s the answer starts without it and the next step has it.
+      const sheet = await Promise.race([buildFactSheet(intent), new Promise<null>(r => setTimeout(() => r(null), 7000))]);
       if (sheet?.found) done.push(sheet.found);
       facts = sheet?.text ?? null;
     }
@@ -498,7 +525,7 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
   };
   let res = { text: '', model: '' };
   for (let i = 0; ; i++) {
-    res = await stream(apiKey, ANSWER_SYSTEM(profile), turns, show, { search: !!profile.webSearch });
+    res = await stream(apiKey, ANSWER_SYSTEM(profile), turns, show, { search: !!profile.webSearch, onSlow: () => stage('AI ตอบช้า กำลังลองอีกทางให้') });
     // Before there is a plan every answer comes with something to tap; one without has usually broken off.
     const ok = readable(res.text, plan, asked) && !(picking && !i && !parsePlaces(res.text).length) && !(tooSoon && !i && parseItinerary(res.text));
     if (ok && (plan || i || res.text.includes('```'))) break;

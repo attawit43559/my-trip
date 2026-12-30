@@ -40,6 +40,7 @@ is('put somewhere else', show(P.tuned(plan, ans([3, 5]), 'เอาวัดอ�
 is('a stop moved within the trip', show(P.tuned(plan, ans([2, 3]), 'เลื่อนวัดไปวันที่ 3')), 'old1 new2 new3 old4 old5 old6');
 for (const [t, ns] of [['เลื่อนไปอีก 1 วัน', [2, 3, 4, 5, 6, 7]], ['เปลี่ยนวันเดินทาง 2027-04-04 ถึง 2027-04-09', [4, 5, 6, 7, 8, 9]], ['ช่วงเวลา: 4–7 เม.ย. 2027', [4, 5, 6, 7]]]) is(`other dates: ${t}`, show(P.tuned(plan, ans(ns), t)), ns.map(x => 'new' + x).join(' '));
 is('all days', show(P.tuned(plan, ans([1, 2, 3, 4, 5, 6]), 'ขอตื่นสายทุกวัน')), all);
+for (const [t, yes] of [['แก้วันที่ 2 ให้เบาลงหน่อย', true], ['ขอพักบ่าย', false], ['วันที่ 2 แม่มาด้วย', false], ['ตัดวันที่ 6 ออก', false], ['เลื่อนเป็นวันที่ 5 เม.ย.', false], ['วันที่ 3 งบไม่เกิน 2000 บาท', false]]) is(`only days: ${t}`, P.onlyDays(t, plan), yes);
 const H = load('geo/home.ts', { './zones.json': require('../src/lib/geo/zones.json') });
 const bkk = H.homeSpot('Asia/Bangkok');
 is('Bangkok to Shanghai', H.going(bkk, { lat: 31.2, lon: 121.5, country: 'CN' }).text, 'บิน 4½ ชม.');
@@ -51,4 +52,47 @@ for (const [name, pts] of Object.entries({ near: [[34.69, 135.5], [35.01, 135.77
   const dots = pts.map(([lat, lon]) => f.xy({ lat, lon })), b = L.placeLabels([...dots.map(d => ({ ...d, w: 150, h: 28 })), { ...f.xy(bkk), w: 60, h: 20 }], [...dots, f.xy(bkk)], w, h);
   b.forEach((x, i) => { if (x.x < 0 || x.y < 0 || x.x + x.w > w || x.y + x.h > h) is(`${name} ${w}×${h} label inside`, 'outside', 'inside'); b.slice(i + 1).forEach(y => { if (x.x < y.x + y.w && y.x < x.x + x.w && x.y < y.y + y.h && y.y < x.y + x.h) is(`${name} ${w}×${h} labels`, 'overlap', 'apart'); }); });
 }
+const O = load('outing.ts', { './geo/home': H });
+const tokyo = { lat: 35.69, lon: 139.7 };
+is('a park across town', O.outing(2, O.roughMinutes(tokyo, { lat: 35.715, lon: 139.797 })).verdict, 'ราวครึ่งเช้าหรือครึ่งบ่าย');
+is('Fuji from Tokyo', O.outing(3, O.roughMinutes(tokyo, { lat: 35.5, lon: 138.76 })).verdict, 'เกือบทั้งวัน');
+is('another region is no outing', O.roughMinutes(tokyo, { lat: 43.06, lon: 141.35 }), null);
+is('half hours', [20, 30, 95, 120].map(O.roughHours).join(), '20 นาที,30 นาที,1½ ชม.,2 ชม.');
+// Asking the models: nobody is waited for.
+(async () => {
+  const A = load('ai.ts', { 'expo/fetch': {} }), sleep = ms => new Promise(r => setTimeout(r, ms));
+  const line = ['a', 'b', 'a', 'b', 'c'].map(model => ({ model, search: false })), opt = { quiet: 60, stall: 80, silent: 400, limit: 1500 };
+  const go = async (script, o = {}) => { const used = [], t = Date.now(); const said = [];
+    const v = await A.race(line, async (a, sig, word) => { const n = used.push(a.model); const r = await script(a.model, n, () => { const y = word(); if (y) said.push(a.model + n); return y; }, sig); return r ?? a.model + n; }, { ...opt, ...o }).catch(e => `error ${e.status ?? e.message}`);
+    await sleep(120); return { v, used: used.join(''), said: [...new Set(said)].join(), ms: Date.now() - t - 120 }; };
+  const E = st => { throw new A.AiError('x', st); };
+  let r = await go(async (m, n, word) => { word(); });
+  is('quick answer: one request', `${r.v} ${r.used}`, 'a1 a');
+  r = await go(async (m, n, word) => { if (n === 1) await sleep(900); word(); });
+  is('silent model: the next one answers', `${r.v} ${r.used} ${r.said}`, 'b2 ab b2'); is('and soon', r.ms < 300, true);
+  r = await go(async (m, n, word) => { if (n === 1) await sleep(75); if (n === 2) await sleep(50); word(); await sleep(50); word(); });
+  is('first to write finishes alone', `${r.v} ${r.said}`, 'a1 a1');
+  r = await go(async (m, n, word) => { word(); if (n === 1) await sleep(900); word(); });
+  is('stalled halfway: the next one takes over', `${r.v} ${r.used}`, 'b2 ab');
+  r = await go(async (m, n) => { if (n < 3) E(503); });
+  is('overloaded twice', `${r.v} ${r.used}`, 'a3 aba');
+  r = await go(async m => { if (m === 'a') E(429); if (m === 'b') E(503); });
+  is('used-up model is not asked again', `${r.v} ${r.used}`, 'c4 abbc');
+  r = await go(async () => E(400));
+  is('bad key stops at once', `${r.v} ${r.used}`, 'error 400 a');
+  r = await go(async () => { await sleep(3000); }, { limit: 350 });
+  is('gives up in the end, never more than three at once', `${r.v} ${r.used}`, 'error AI unavailable aba');
+  r = await go(async (m, n) => { if (n < 4) await sleep(3000); });
+  is('three hang: a fourth is asked', `${r.v} ${r.used}`, 'b4 abab');
+  r = await go(async () => { throw new Error('offline'); });
+  is('offline fails fast', `${r.v} ${r.ms < 300}`, 'error offline true');
+  // Photos: only from an article about something in the right spot.
+  const store = {}, asked = [];
+  const pages = [{ title: 'Tokyo Skytree', thumbnail: { source: 'sky.jpg' }, pageimage: 'Sky.jpg', coordinates: [{ lat: 35.71, lon: 139.81 }] }, { title: 'Phoenix', thumbnail: { source: 'wrong.jpg' }, coordinates: [{ lat: 33.4, lon: -112 }] }, { title: 'Nowhere', missing: true }];
+  global.fetch = async u => { asked.push(u); return { ok: true, json: async () => ({ query: /commons/.test(u) ? { pages: [{ title: 'File:Sky.jpg', imageinfo: [{ url: 'big.jpg', descriptionurl: 'p', extmetadata: { Artist: { value: '<b>Ann</b>' }, LicenseShortName: { value: 'CC0' } } }] }] } : { redirects: [{ from: 'Skytree', to: 'Tokyo Skytree' }], pages } }) }; };
+  const W = load('wiki.ts', { 'react-native': { Platform: { OS: 'web' } }, './geo/home': H, './storage': { loadJSON: async (k, d) => store[k] ?? d, saveJSON: async (k, v) => { store[k] = v; } } });
+  const near = { lat: 35.7, lon: 139.8 }, want = [{ name: 'S', wiki: 'Skytree', ...near }, { name: 'P', wiki: 'Phoenix', ...near }, { name: 'N', wiki: 'Nowhere', ...near }, { name: 'X', wiki: 'Skytree' }];
+  is('photo by redirect, none from elsewhere', JSON.stringify(Object.entries(await W.thumbs(want)).map(([k, v]) => k + v.thumb)), '["Ssky.jpg"]');
+  const again = await W.thumbs(want.slice(0, 1)); is('kept on the phone, two requests in all', `${asked.length} ${again.S.lead.by} ${again.S.lead.licence}`, '2 Ann CC0');
 console.log(bad ? `${bad} failed` : 'planner checks ok'); process.exit(bad ? 1 : 0);
+})();

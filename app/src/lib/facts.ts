@@ -91,13 +91,18 @@ const forPrompt = (l: ServerPlace[]) => [...l.slice(0, 30), ...l.slice(30).filte
 // "found" is one short line for the user, shown while the AI is still working.
 export type FactSheet = { text: string; found: string };
 const recent = new Map<string, FactSheet>(); // the same trip is asked about many times in a chat
+const making = new Map<string, Promise<FactSheet | null>>(); // still being fetched, also for the next step
 export async function buildFactSheet(intent: Intent): Promise<FactSheet | null> {
   const key = JSON.stringify([intent.when, intent.start, intent.end, intent.countries, intent.cities.map(c => c.name)]);
   const hit = recent.get(key);
   if (hit) return hit;
-  const made = await makeFactSheet(intent);
-  if (made?.whole) { if (recent.size > 5) recent.clear(); recent.set(key, made); }
-  return made;
+  const now = making.get(key); if (now) return now;
+  const job = makeFactSheet(intent).then(made => {
+    if (made?.whole) { if (recent.size > 5) recent.clear(); recent.set(key, made); }
+    return made;
+  }).finally(() => making.delete(key));
+  making.set(key, job);
+  return job;
 }
 async function makeFactSheet(intent: Intent): Promise<(FactSheet & { whole: boolean }) | null> {
   if (!intent.start || !intent.end) return null;
@@ -172,7 +177,7 @@ async function makeFactSheet(intent: Intent): Promise<(FactSheet & { whole: bool
   const near = await Promise.all(top.map(async c => {
     const sp = Array.isArray(srv?.places) ? srv.places.find(x => x?.name === c.name && x.country === c.country) : undefined;
     if (sp?.status === 'done' && Array.isArray(sp.list) && sp.list.length) return { src: 'Wikidata', lines: forPrompt(sp.list).map(placeLine) };
-    const ps = await Promise.race([placesNear(c.lat, c.lon).catch(() => []), new Promise<[]>(r => setTimeout(() => r([]), 6000))]);
+    const ps = await Promise.race([placesNear(c.lat, c.lon).catch(() => []), new Promise<[]>(r => setTimeout(() => r([]), 3500))]);
     return { src: 'OpenStreetMap', lines: ps.map(p => `- ${p.name} [${p.kind}] ${p.lat},${p.lon}`) };
   }));
   for (const [i, c] of top.entries()) {
