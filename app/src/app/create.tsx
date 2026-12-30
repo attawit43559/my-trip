@@ -75,6 +75,7 @@ export default function Create() {
             <Text style={s.chipT}>มีตั๋ว ที่พัก หรือแผนบางส่วนแล้ว</Text>
             <Text style={s.chipS}>วางข้อความหรือเลือกรูป แล้วให้ AI จัดต่อ</Text>
           </View>
+          <Icon name="next" size={16} color={C.muted} />
         </Pressable>
 
         {hasKey === false && (

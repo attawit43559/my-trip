@@ -55,7 +55,7 @@ export function startRun(work: (id: number) => Promise<void>) {
 
 async function clearDraft() {
   cancelRun();
-  await Promise.all([saveJSON(K.chat, []), saveJSON(K.plan, null), saveJSON(K.choice, null), saveJSON(K.brief, emptyBrief), saveJSON(K.savedPlan, null)]);
+  await Promise.all([saveJSON(K.chat, []), saveJSON(K.plan, null), saveJSON(K.choice, null), saveJSON(K.brief, emptyBrief), saveJSON(K.savedPlan, null), saveJSON(K.have, null)]);
 }
 
 export function askDiscard(after: () => void) {

@@ -37,7 +37,7 @@ export const ANSWER_SYSTEM = (profile: Profile) => `คุณคือผู้�
 1) ยังไม่ได้เลือกปลายทาง: เสนอ 3 ตัวเลือก (ตัวหลักก่อน) ในบล็อก \`\`\`options เป็น JSON array:
 [{"title":"ชื่อเมืองหรือเส้นทาง ไม่เกิน 18 ตัวอักษร เช่น โตเกียว + ฟูจิ","base":"ชื่อย่านที่ควรพัก","city":"ชื่อเมืองหลักภาษาอังกฤษ","country":alpha-2,"lat":number,"lon":number,"weather":"เช่น 10–17° · ซากุระเต็มที่","why":"เหตุผลสั้น 1 ประโยค","tradeoff":str,"tags":["คำสั้น ไม่เกิน 3 คำ"]}]
    3 ตัวเลือกต้องต่างกันจริงทั้งบรรยากาศและจุดเด่น why บอกว่าเหมาะกับผู้เดินทางกลุ่มนี้ตรงไหน ถ้าผู้ใช้ขอดูที่อื่น ห้ามเสนอที่ที่เคยเสนอแล้ว
-2) ผู้ใช้เลือกปลายทางแล้ว แต่ยังไม่ได้ตอบเรื่องสไตล์: ถาม 3-5 ข้อในบล็อก \`\`\`ask (ห้ามจัดแผนรายวันในขั้นนี้) เป็น JSON array:
+2) ผู้ใช้เลือกปลายทางแล้ว แต่ยังไม่ได้ตอบเรื่องสไตล์: ถาม 3-5 ข้อในบล็อก \`\`\`ask (ห้ามจัดแผนรายวันในขั้นนี้ และไม่ต้องบอกว่ามีกี่ข้อ) เป็น JSON array:
 [{"id":str,"q":"คำถามสั้น","type":"one"|"many","choices":[{"label":"คำสั้น","hint":"ถ้าเลือกข้อนี้จะได้อะไร 1 ประโยค"}],"default":[index]}]
    แอปจะถามทีละข้อเหมือนคุยกัน default คือตัวที่แนะนำสำหรับผู้เดินทางกลุ่มนี้
    ถามเฉพาะเรื่องที่คำตอบทำให้แผนเปลี่ยนจริง และยังไม่รู้จากบทสนทนา เช่น อยากได้อะไรจากทริปนี้ (type many), พักที่เดียวหรือย้าย, จังหวะเที่ยว
@@ -489,10 +489,12 @@ let reading = 0;
 
 /** Dates on tickets and bookings are certain; the model's reading of them is not needed. */
 function withHave(i: Intent, h: NonNullable<ReturnType<typeof parseHave>>, said: string[]): Intent {
-  const d = haveDates(h);
+  const d = haveDates(h), out = h.flights.find(f => f.dir === 'out'), back = h.flights.find(f => f.dir === 'back');
+  // A room or a stop covers only a part of the trip, so just tickets may change dates that are known.
+  if (i.when === 'exact' && i.start && i.end) { if (!out) d.start = i.start; if (!back) d.end = i.end; }
   // Travel dates the user chose after adding the details win.
   const since = said.slice(said.findLastIndex(hasHave) + 1).some(t => PICKED_TIME.test(t) || newDates(t));
-  if (!d.start || !d.end || since) return i;
+  if (!d.start || !d.end || d.end < d.start || since) return i;
   return { ...i, when: 'exact', start: d.start, end: d.end, brief: { ...i.brief, when: thaiRange(d.start, d.end) } };
 }
 export async function planTurn(apiKey: string, profile: Profile, history: ChatMsg[], { tap, onStage, onBrief, onLive }: Opts = {}) {
@@ -588,7 +590,7 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
   if (answer && have) answer = !plan || newHave ? fitHave(answer, have) : keepMine(plan, answer, asked);
   // The way there and back; when tuning, only on days that changed (all of them when the flight itself changed).
   const news = plan && answer ? changedDays(plan, answer) : [];
-  const merged = answer && way ? fitTravel(answer, way, intent?.cities[0] ? intent.brief.where ?? '' : '', !plan || newHave || askedFlight([asked]) || answer.start !== plan.start || answer.end !== plan.end ? undefined : news) : answer;
+  const merged = answer && way ? fitTravel(answer, way, intent?.cities[0] ? intent.brief.where ?? '' : '', !plan || newHave || askedFlight([asked]) || answer.start !== plan.start || answer.end !== plan.end ? undefined : news, said.join('\n')) : answer;
   if (merged) {
     const at = text.search(/```(json|days)/);
     const pre = at < 0 ? `${text}\n` : text.slice(0, at), post = at < 0 ? '' : text.slice(at);

@@ -93,6 +93,19 @@ is('fitting twice changes nothing', JSON.stringify(T.fitTravel(f, T.travel(bkk, 
 is('no room on the night in the plane', f.stays.flatMap(s => s.nights).includes(D(1)) + ' ' + P.cleanPlan(f).stays.flatMap(s => s.nights).includes(D(1)), 'false false');
 const late = T.wholeTrip({ ...full, days: full.days.slice(1) }, D(1), D(6));
 is('a plan that starts on landing gets its first day back', late.days.length + late.days[0].date + late.days[1].items.length, '6' + D(1) + '4');
+// ---- found in review ----
+const car = T.travel(bkk, KY, [], D(1)), drove = T.fitTravel(full, car, 'เขาใหญ่');
+is('driving, fitted twice', JSON.stringify(T.fitTravel(drove, car, 'เขาใหญ่')), JSON.stringify(drove));
+const room = V.cleanHave({ stays: [{ name: 'H', in: D(3), out: D(5) }] }), typedT = `${T.FLIGHT_Q}: ถึง 14:30 กลับ 17:00`;
+is('typed times stay when a room is added', tell(T.travel(bkk, TYO, [typedT, V.haveMessage(room)], D(1))), '14:30+0 free 16:30 go 13:30 (1/1)');
+is('typed times in the same message', tell(T.travel(bkk, TYO, [`${typedT}\n${V.haveMessage(room)}`], D(1))), '14:30+0 free 16:30 go 13:30 (1/1)');
+is('fewer days', T.wholeTrip(full, D(1), D(4)).days.length + ' ' + T.wholeTrip(full, D(1), D(4)).stays[0].nights.length, '4 3');
+const two = V.cleanHave({ items: [{ day: 2, name: 'ช้อปปิ้งชินจูกุ' }, { day: 3, name: 'ช้อปปิ้งชินจูกุ' }, { day: 4, name: 'วัดเซ็นโซจิ' }, { day: 5, name: 'ถนนนากามิเสะ วัดเซ็นโซจิ' }] }), t2 = V.fitHave(full, two);
+is('stops with the same name on other days', t2.days.map(d => d.items.filter(x => x.fixed).length).join(), '0,1,1,1,1,0');
+is('and again', JSON.stringify(V.fitHave(t2, two)), JSON.stringify(t2));
+is('they survive tuning', V.keepMine(t2, full, 'เบาลง').days.map(d => d.items.filter(x => x.fixed).length).join(), '0,1,1,1,1,0');
+const early = T.fitTravel({ ...full, days: full.days.map((d, i) => (i ? d : { ...d, items: [mk('09:00', 'เช้าเกินไป')] })) }, T.travel(bkk, TYO, [typedT], D(1)), 'x', [D(1)]);
+is('tuning the first day loses no sight', early.days.flatMap(d => d.items).filter(x => x.name === 'เช้าเกินไป').length, 1);
 const mid = T.fitTravel(full, { ...T.travel(bkk, TYO, said, D(1)), back: 30, go: 30 - 210, last: 0 }, 'โตเกียว');
 is('a flight just after midnight: leave the evening before', names(mid)[4].endsWith('ไปสนามบิน') + ' ' + mid.days[5].items.length, 'true 1');
 is('own stop survives tuning', V.keepMine(w, full, 'วันที่ 3 เบาลง').days[2].items.some(x => x.name === 'วัดเซ็นโซจิ'), true);

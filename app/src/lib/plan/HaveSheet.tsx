@@ -23,6 +23,7 @@ export default function HaveSheet({ have, first, ticket, onRead, onUse, onClose 
   const [adding, setAdding] = useState(!have || isEmpty(have));
   const [text, setText] = useState(first ?? '');
   const [shots, setShots] = useState<Shot[]>([]);
+  const [fresh, setFresh] = useState(false); // something was read that still needs a look
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const live = useRef(true);
@@ -43,7 +44,7 @@ export default function HaveSheet({ have, first, ticket, onRead, onUse, onClose 
       const h = await onRead(text, shots.map(({ mime, data }) => ({ mime, data })));
       if (!live.current) return;
       if (isEmpty(h)) setErr('ยังหาตั๋ว ที่พัก หรือแผนในข้อมูลนี้ไม่เจอ ลองพิมพ์เพิ่ม เช่น วันและเวลา');
-      else { setGot(addHave(got, h)); setAdding(false); setText(''); setShots([]); }
+      else { setGot(addHave(got, h)); setFresh(true); setAdding(false); setText(''); setShots([]); }
     } catch { if (live.current) setErr('AI ยังอ่านไม่ได้ตอนนี้ ลองอีกครั้งได้เลย ข้อมูลที่ใส่ยังอยู่'); }
     finally { if (live.current) setBusy(false); }
   }
@@ -63,14 +64,15 @@ export default function HaveSheet({ have, first, ticket, onRead, onUse, onClose 
     <Modal visible animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal={!busy} onRequestClose={onClose}>
       <KeyboardPad height={kb} style={{ flex: 1, backgroundColor: C.bg, paddingTop: Platform.OS === 'ios' ? 8 : inset.top }}>
         <View style={s.head}>
-          <Text style={s.title}>{adding ? (ticket ? 'ใส่ข้อมูลตั๋ว' : 'ใส่ข้อมูลที่มีอยู่แล้ว') : 'อ่านได้ตามนี้ ถูกไหม'}</Text>
-          <Pressable style={s.close} onPress={onClose} accessibilityRole="button"><Text style={s.closeT}>ปิด</Text></Pressable>
+          <Text style={s.title}>{adding ? (ticket ? 'ใส่ข้อมูลตั๋ว' : 'ใส่ข้อมูลที่มีอยู่แล้ว') : fresh ? 'อ่านได้ตามนี้ ถูกไหม' : 'ข้อมูลที่ใส่ไว้แล้ว'}</Text>
+          <Pressable style={s.close} onPress={onClose} accessibilityRole="button"><Text style={s.closeT}>{got !== (have ?? nothing) ? 'ยกเลิก' : 'ปิด'}</Text></Pressable>
         </View>
         <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
           {adding ? (
             <>
-              <Text style={s.text}>วางข้อความ พิมพ์เอง หรือเลือกรูปหน้าจอ ใส่รวมกันได้ทั้งตั๋วเครื่องบิน ที่พักที่จอง และแผนที่วางไว้บางส่วน</Text>
-              <TextInput style={s.input} value={text} onChangeText={setText} multiline editable={!busy} textAlignVertical="top" placeholderTextColor={C.muted}
+              {!isEmpty(got) && <Pressable style={s.pill} disabled={busy} onPress={() => { Keyboard.dismiss(); setErr(null); setAdding(false); }} accessibilityRole="button"><Text style={s.pillT}>กลับไปดูรายการที่อ่านแล้ว</Text></Pressable>}
+              {!kb && <Text style={s.text}>วางข้อความ พิมพ์เอง หรือเลือกรูปหน้าจอ ใส่รวมกันได้ทั้งตั๋วเครื่องบิน ที่พักที่จอง และแผนที่วางไว้บางส่วน</Text>}
+              <TextInput style={[s.input, kb > 0 && { minHeight: 120, maxHeight: 150 }]} value={text} onChangeText={setText} multiline editable={!busy} textAlignVertical="top" placeholderTextColor={C.muted}
                 placeholder={'เช่น\nไป 3 เม.ย. TG640 ออก 22:10 ถึง 06:20\nกลับ 8 เม.ย. ออก 17:30\nพัก Hotel Gracery 4–8 เม.ย.\nวันที่ 2 เช้าไปวัดเซ็นโซจิ'} accessibilityLabel="ข้อมูลที่มีอยู่แล้ว" />
               {shots.length > 0 && (
                 <View style={s.shots}>
@@ -83,10 +85,11 @@ export default function HaveSheet({ have, first, ticket, onRead, onUse, onClose 
                 </View>
               )}
               {shots.length < MAX && <Pressable style={[s.pill, busy && { opacity: 0.4 }]} disabled={busy} onPress={pick} accessibilityRole="button"><Icon name="plus" size={16} color={C.ink} /><Text style={s.pillT}>เลือกรูปหรือภาพหน้าจอ</Text></Pressable>}
-              <Text style={s.small}>ข้อความและรูปจะส่งให้ Gemini อ่าน ถ้ามีเลขพาสปอร์ตหรือรหัสจอง ปิดไว้ก่อนได้ แอปไม่เก็บรูปไว้</Text>
+              <Text style={s.small}>ข้อความและรูปจะส่งให้ Gemini อ่าน ควรลบหรือบังเลขพาสปอร์ตและรหัสจองก่อน แอปไม่เก็บรูปไว้</Text>
             </>
           ) : (
             <>
+              {!groups.length && <Text style={s.text}>ไม่มีข้อมูลเหลือแล้ว กดใช้เพื่อเอาออกจากแผน</Text>}
               {groups.map(([name, k, list]) => (
                 <View key={k} style={{ gap: 8 }}>
                   <Text style={s.part} accessibilityRole="header">{name}</Text>
@@ -98,8 +101,8 @@ export default function HaveSheet({ have, first, ticket, onRead, onUse, onClose 
                   ))}
                 </View>
               ))}
-              <Pressable style={s.pill} onPress={() => setAdding(true)} accessibilityRole="button"><Icon name="edit" size={16} color={C.ink} /><Text style={s.pillT}>แก้หรือใส่เพิ่ม</Text></Pressable>
-              <Text style={s.small}>เวลาเป็นเวลาท้องถิ่น AI จะจัดแผนรอบสิ่งเหล่านี้โดยไม่ย้ายหรือตัดออก</Text>
+              <Pressable style={s.pill} onPress={() => setAdding(true)} accessibilityRole="button"><Icon name="plus" size={16} color={C.ink} /><Text style={s.pillT}>ใส่เพิ่ม</Text></Pressable>
+              <Text style={s.small}>ถ้าข้อมูลผิด กดเอาออกแล้วใส่ใหม่ เวลาเป็นเวลาท้องถิ่น AI จะจัดแผนรอบสิ่งเหล่านี้โดยไม่ย้ายหรือตัดออก</Text>
             </>
           )}
           {!!err && <Text style={s.err}>{err}</Text>}
@@ -122,7 +125,7 @@ const s = StyleSheet.create({
   body: { paddingHorizontal: 20, paddingBottom: 24, gap: 16 },
   text: { fontFamily: F.body, fontSize: 15, lineHeight: 23, color: C.ink },
   small: { fontFamily: F.body, fontSize: 13, lineHeight: 19, color: C.muted },
-  input: { minHeight: 170, borderRadius: 20, backgroundColor: C.soft, padding: 14, fontFamily: F.body, fontSize: 16, lineHeight: 24, color: C.ink },
+  input: { minHeight: 170, maxHeight: 280, borderRadius: 20, backgroundColor: C.soft, padding: 14, fontFamily: F.body, fontSize: 16, lineHeight: 24, color: C.ink },
   shots: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   shot: { width: 72, height: 96, borderRadius: 14, backgroundColor: C.soft },
   pill: { flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', gap: 8, minHeight: 44, borderRadius: 22, paddingHorizontal: 16, backgroundColor: C.soft },

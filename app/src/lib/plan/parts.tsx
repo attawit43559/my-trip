@@ -159,7 +159,7 @@ export function Questions({ asks, answers, onAnswer, onSubmit, disabled }: {
       {asks.map((x, i) => answers[i] != null && (
         <Pressable key={x.id + i} style={s.answered} onPress={() => onAnswer(i, null)} disabled={disabled} accessibilityRole="button" accessibilityLabel={`${x.q}: ${answers[i]} แตะเพื่อเปลี่ยน`}>
           <View style={{ flex: 1 }}><Text style={s.small}>{x.q}</Text><Text style={s.choiceT}>{answers[i]}</Text></View>
-          <Icon name="edit" size={16} color={C.muted} />
+          <Text style={[s.small, { color: C.ink, textDecorationLine: 'underline' }]}>เปลี่ยน</Text>
         </Pressable>
       ))}
       {a ? (
@@ -177,7 +177,7 @@ export function Questions({ asks, answers, onAnswer, onSubmit, disabled }: {
               <Text style={s.primaryT}>ต่อไป</Text>
             </Pressable>
           )}
-          <Pressable style={s.skip} disabled={disabled} onPress={() => onAnswer(cur, SKIP)} accessibilityRole="button"><Text style={s.textBtnT}>ข้อนี้ให้ AI เลือกให้</Text></Pressable>
+          {a.id !== 'flight' && <Pressable style={s.skip} disabled={disabled} onPress={() => onAnswer(cur, SKIP)} accessibilityRole="button"><Text style={s.textBtnT}>ข้อนี้ให้ AI เลือกให้</Text></Pressable>}
         </View>
       ) : (
         <View style={{ gap: 8 }}>
@@ -204,7 +204,7 @@ export function PlacePicker({ places, on, onToggle, days, full, base, about, onA
     <View style={{ gap: 14 }}>
       <View>
         <Text style={s.askT}>อยากไปที่ไหนบ้าง</Text>
-        <Text style={s.small}>เลือกได้หลายที่{days > 1 ? ` ทริป ${days} วัน${full < days ? ` หักเวลาเดินทางแล้วเที่ยวได้ราว ${full} วันเต็ม` : ''} กำลังดีราว ${full * 2}–${full * 3} ที่` : ''}{base ? `\nเวลารวมคิดจากไปกลับ${base.name}` : ''}</Text>
+        <Text style={s.small}>เลือกได้หลายที่{days > 1 ? ` แนะนำ ${full * 2}–${full * 3} ที่\nทริป ${days} วัน${full < days ? ` หักเวลาเดินทางแล้วเที่ยวได้ราว ${full} วัน` : ''}` : ''}{base ? `\nเวลารวมคิดจากไปกลับ${base.name}` : ''}</Text>
       </View>
       {KINDS.map(([kind, title]) => {
         const list = places.filter(p => p.kind === kind);

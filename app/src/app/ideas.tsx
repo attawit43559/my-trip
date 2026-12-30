@@ -71,9 +71,9 @@ export default function PlanWithAI() {
   const [error, setError] = useState<string | null>(null);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [haveOpen, setHaveOpen] = useState<{ ticket?: boolean; first?: string; fresh?: boolean } | null>(null);
-  const [pending, setPending] = useState<Have | null>(null); // added while choosing: goes along with the next answer
+  const [pending, setPending, pendingReady] = usePersisted<Have | null>(K.have, null); // added while choosing: goes along with the next answer
   const [slotOpen, setSlotOpen] = useState(false);
-  const allReady = chatReady && profileReady && planReady && choiceReady && savedReady && briefReady;
+  const allReady = chatReady && profileReady && planReady && choiceReady && savedReady && briefReady && pendingReady;
   // With the keyboard up there is only room for the text box, so the rest of the dock and the trip bar step aside.
   const kb = useKeyboard();
   const typing = kb > 0;
@@ -115,9 +115,9 @@ export default function PlanWithAI() {
     return () => { live = false; };
   }, [allReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function send(text: string, { base = chat, tap }: { base?: ChatMsg[]; tap?: Tap } = {}) {
-    let t = text.trim(); if (!t || stage) return;
-    if (pending && !hasHave(t)) t = `${t}\n${haveMessage(pending)}`;
+  async function send(text: string, { base = chat, tap, fresh }: { base?: ChatMsg[]; tap?: Tap; fresh?: boolean } = {}) {
+    let t = text.trim(); if (!t || (stage && !fresh)) return;
+    if (pending && base.length && !hasHave(t)) t = `${t}\n${haveMessage(pending)}`;
     const key = await getApiKey();
     if (!key) { if (!hasHave(t)) setInput(t); router.push('/ai-key'); return; }
     const next: ChatMsg[] = [...base, { role: 'user', text: t, at: Date.now() }];
@@ -169,11 +169,11 @@ export default function PlanWithAI() {
   // While choosing, it waits for the answers so nothing tapped so far is lost; otherwise the AI works with it at once.
   function haveUse(h: Have) {
     const fresh = haveOpen?.fresh; setHaveOpen(null);
-    if (fresh) { setPlan(null); setChoice(null); setSavedAs(null); setBrief(emptyBrief); send(haveMessage(h), { base: [] }); return; }
+    if (fresh) { cancelRun(); setPlan(null); setChoice(null); setSavedAs(null); setBrief(emptyBrief); send(haveMessage(h), { base: [], fresh: true }); return; }
     if (!asking && !choosing) { send(haveMessage(h)); return; }
     setPending(h);
     const i = asks.findIndex(a => a.id === 'flight');
-    if (asking && i >= 0 && hasTicket(h)) answer(i, BY_TICKET); else if (asking && i >= 0 && given[i] === BY_TICKET) answer(i, null);
+    if (asking && i >= 0 && hasTicket(h)) answer(i, BY_TICKET);
   }
   async function infoAsk(p: Seen, from: Base | null, intro?: string) {
     const key = await getApiKey();
@@ -244,7 +244,11 @@ export default function PlanWithAI() {
   const quick = plan || asking ? [] : options.length || whens.length ? quickRaw.filter(q => !q.startsWith('เลือก')) : quickRaw.filter(q => !choosing || !/จัดแผน|เลือกทั้งหมด/.test(q));
 
   // Style questions are answered one by one on the phone; the AI gets all answers in one message.
-  const given = asks.map((_, i) => (answers.at === lastIdx ? answers.list[i] ?? null : null));
+  const given = asks.map((a, i) => {
+    const v = answers.at === lastIdx ? answers.list[i] ?? null : null;
+    if (a.id !== 'flight' || (v && v !== BY_TICKET)) return v;
+    return hasTicket(pending) ? BY_TICKET : null; // answered by the ticket, for as long as it is there
+  });
   const answer = (i: number, v: string | null) => {
     setAnswers({ at: lastIdx, list: given.map((x, k) => (k === i ? v : x)) });
     setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 120);
@@ -294,7 +298,7 @@ export default function PlanWithAI() {
   const shownWhens = busy ? live?.whens ?? [] : plan ? [] : whens;
   const shownPlaces = busy ? live?.places ?? [] : plan ? [] : places;
   const cardKey = busy ? chat.length : lastIdx; // the same cards stay in place when the answer is complete
-  const title = plan?.title || choice?.title || (stripBlocks(chat[0]?.text ?? '') || 'วางแผนทริปใหม่');
+  const title = plan?.title || choice?.title || (hasHave(chat[0]?.text ?? '') ? (mine?.where ? `ทริป${mine.where}` : 'วางแผนทริปใหม่') : chat[0]?.text ?? 'วางแผนทริปใหม่');
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   return (
@@ -340,7 +344,7 @@ export default function PlanWithAI() {
           )}
           {shownOptions.length > 0 && <Destinations key={`o${cardKey}`} options={shownOptions} onChoose={choose} disabled={busy} />}
           {shownWhens.length > 0 && <Whens key={`w${cardKey}`} whens={shownWhens} onChoose={chooseWhen} disabled={busy} />}
-          {asking && <Questions key={`q${lastIdx}`} asks={asks} answers={given} onAnswer={(i, v) => (v === TICKET ? openHave({ ticket: true }) : answer(i, v))} onSubmit={() => submitAnswers()} />}
+          {asking && <Questions key={`q${lastIdx}`} asks={asks} answers={given} onAnswer={(i, v) => (v === TICKET || (v === null && given[i] === BY_TICKET) ? openHave({ ticket: true }) : answer(i, v))} onSubmit={() => submitAnswers()} />}
           {shownPlaces.length > 0 && <PlacePicker key={`p${cardKey}`} places={shownPlaces} base={base} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} days={nDays} full={full} on={busy ? firstPicks(shownPlaces, full) : placesOn} onToggle={togglePlace} disabled={busy} />}
           {changed.length > 0 && plan && (
             <View style={s.changed}>
@@ -351,12 +355,12 @@ export default function PlanWithAI() {
           {shownPlan && <Draft plan={shownPlan} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} changed={changed} answerId={lastIdx} disabled={busy} onSwapAsk={swapAsk} onSwapPick={swapPick} onStayAsk={stayAsk} onStayPick={stayPick} onDayTune={t => send(t, { tap: {} })} />}
           {plan && !busy && <TuneList tunes={tunes.length ? tunes : DEFAULT_TUNE} on={tuneOn} onToggle={l => setTunePick({ at: lastIdx, on: tuneOn.includes(l) ? tuneOn.filter(x => x !== l) : [...tuneOn, l] })} />}
 
-          {!busy && !unanswered && allReady && (
+          {!busy && !unanswered && allReady && !(!mine && openAsk >= 0 && asks[openAsk].id === 'flight') && (
             <Pressable style={s.have} onPress={() => openHave()} accessibilityRole="button">
               <Icon name={mine ? 'check' : 'plus'} size={18} color={C.ink} />
               <View style={{ flex: 1 }}>
-                <Text style={s.haveT}>{mine ? 'ข้อมูลที่ใส่ไว้แล้ว' : 'มีตั๋ว ที่พัก หรือแผนบางส่วนแล้ว'}</Text>
-                <Text style={s.small}>{mine ? `${[mine.flights.length && `เที่ยวบิน ${mine.flights.length}`, mine.stays.length && `ที่พัก ${mine.stays.length}`, mine.items.length && `ในแผน ${mine.items.length}`, mine.other.length && `อื่น ๆ ${mine.other.length}`].filter(Boolean).join(' · ') || 'ยังไม่มี'} แตะเพื่อดูหรือเพิ่ม` : 'ใส่ไว้ให้ AI จัดแผนต่อโดยไม่ทับของเดิม'}</Text>
+                <Text style={s.haveT}>{mine ? 'ดูหรือเพิ่มข้อมูลที่ใส่ไว้' : 'มีตั๋ว ที่พัก หรือแผนบางส่วนแล้ว'}</Text>
+                <Text style={s.small}>{mine ? `${[mine.flights.length && `เที่ยวบิน ${mine.flights.length}`, mine.stays.length && `ที่พัก ${mine.stays.length}`, mine.items.length && `แผนที่วางไว้ ${mine.items.length}`, mine.other.length && `เรื่องอื่น ${mine.other.length}`].filter(Boolean).join(' · ') || 'ยังไม่มี'}` : 'ใส่ไว้ให้ AI จัดแผนต่อโดยไม่ทับของเดิม'}</Text>
               </View>
               <Icon name="next" size={16} color={C.muted} />
             </Pressable>

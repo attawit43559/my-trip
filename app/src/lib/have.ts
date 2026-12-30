@@ -64,7 +64,7 @@ const same = (a: string, b: string) => { const f = (t: string) => t.toLowerCase(
 export function addHave(a: Have, b: Have): Have {
   const flights = [...a.flights.filter(x => !b.flights.some(y => (y.dir !== 'other' && y.dir === x.dir) || (y.code && y.code === x.code && y.dep?.slice(0, 10) === x.dep?.slice(0, 10)))), ...b.flights];
   const stays = [...a.stays.filter(x => !b.stays.some(y => same(x.name, y.name))), ...b.stays];
-  const items = [...a.items.filter(x => !b.items.some(y => same(x.name, y.name))), ...b.items];
+  const items = [...a.items.filter(x => !b.items.some(y => same(x.name, y.name) && (!x.date || !y.date || x.date === y.date) && (!x.day || !y.day || x.day === y.day))), ...b.items];
   return { where: b.where ?? a.where, start: b.start ?? a.start, end: b.end ?? a.end, flights, stays, items, other: [...new Set([...a.other, ...b.other])] };
 }
 
@@ -117,20 +117,25 @@ export function fitHave(plan: Itinerary, h: Have): Itinerary {
   const inTrip: Stop[] = h.flights.filter(f => f.dir === 'other').map(f => ({ date: (f.dep ?? f.arr)!.slice(0, 10), day: null, time: (f.dep ?? f.arr)!.slice(11), name: `บิน${f.from ? ` ${f.from}` : ''}${f.to ? ` ไป ${f.to}` : ''}`, place_query: '', type: 'transport', note: [f.code, f.arr && f.dep && `ถึง ${f.arr.slice(11)}`].filter(Boolean).join(' · '), lat: null, lon: null }));
   // Taken off the list by the user: out of the plan too.
   for (const d of days) d.items = d.items.filter(x => !x.fixed || [...h.items, ...inTrip].some(i => same(i.name, x.name)));
+  const placed = new Set<ItineraryItem>(); // the user's own stops may share a name, on other days
   for (const i of [...h.items, ...inTrip]) {
     const want = i.date ? days.findIndex(d => d.date === i.date) : i.day ? i.day - 1 : -1;
     if ((i.date || i.day) && !days[want]) continue; // outside this trip
     const is = (x: ItineraryItem) => same(x.name, i.name) || (!!x.place_query && !!i.place_query && x.type === i.type && same(x.place_query, i.place_query));
-    const had = days.flatMap((d, k) => d.items.filter(is).map(x => ({ k, x }))), keep = had.find(y => y.k === want) ?? had[0];
+    let had = days.flatMap((d, k) => d.items.filter(x => !placed.has(x) && !(x.fixed && x.name !== i.name && h.items.some(o => o.name === x.name)) && is(x)).map(x => ({ k, x })));
+    const twin = h.items.filter(o => o !== i && o.name === i.name && (o.date || o.day)).length > 0; // on several days: only this day's one is meant
+    if (twin && want >= 0) had = had.filter(y => y.k === want);
+    const keep = had.find(y => y.k === want && y.x.name === i.name) ?? had.find(y => y.k === want) ?? had[0];
     if (want < 0) { // no day given: where the AI put it, else the emptiest day
-      if (keep) { days[keep.k].items[days[keep.k].items.indexOf(keep.x)] = { ...keep.x, name: i.name, time: i.time ?? keep.x.time, fixed: true }; continue; }
+      if (keep) { const now = { ...keep.x, name: i.name, time: i.time ?? keep.x.time, fixed: true }; placed.add(now); days[keep.k].items[days[keep.k].items.indexOf(keep.x)] = now; continue; }
       const inner = days.length > 2 ? days.slice(1, -1) : days;
-      put(inner.reduce((a, b) => (b.items.length < a.items.length ? b : a)).items, mine(i));
+      const own = mine(i); placed.add(own);
+      put(inner.reduce((a, b) => (b.items.length < a.items.length ? b : a)).items, own);
       continue;
     }
     had.forEach(({ k, x }) => { days[k].items = days[k].items.filter(y => y !== x); });
-    const own = mine(i);
-    put(days[want].items, { ...own, time: i.time ?? keep?.x.time ?? null, note: own.note || keep?.x.note, rain_alt: keep?.x.rain_alt ?? null, lat: own.lat ?? keep?.x.lat ?? null, lon: own.lon ?? keep?.x.lon ?? null });
+    const own = mine(i), now = { ...own, time: i.time ?? keep?.x.time ?? null, note: own.note || keep?.x.note, rain_alt: keep?.x.rain_alt ?? null, lat: own.lat ?? keep?.x.lat ?? null, lon: own.lon ?? keep?.x.lon ?? null };
+    placed.add(now); put(days[want].items, now);
   }
   let out: Itinerary = { ...plan, days };
   const nights = days.slice(0, -1).map(d => d.date), free = new Set(nights);
@@ -152,7 +157,7 @@ export function keepMine(before: Itinerary, after: Itinerary, asked: string): It
   const days = after.days.map(d => ({ ...d, items: [...d.items] }));
   for (const d of before.days) for (const x of d.items) {
     if (!x.fixed) continue;
-    const found = days.flatMap(y => y.items).find(y => same(y.name, x.name));
+    const found = days.find(y => y.date === d.date)?.items.find(y => same(y.name, x.name)) ?? days.flatMap(y => y.items).find(y => !y.fixed && same(y.name, x.name));
     if (found) { found.fixed = true; if (!loose && days.find(y => y.date === d.date)?.items.includes(found)) found.time = x.time; continue; }
     const to = days.find(y => y.date === d.date);
     if (!loose && to) put(to.items, x);
