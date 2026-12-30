@@ -25,7 +25,8 @@
       "expo-router",
       "expo-status-bar",
       "expo-secure-store",
-      "expo-font"
+      "expo-font",
+      ["expo-image-picker", { "photosPermission": "ใช้เลือกรูปตั๋ว ที่พัก หรือแผนที่คุณมีอยู่แล้ว เพื่อให้ AI ช่วยจัดทริป", "cameraPermission": false, "microphonePermission": false }]
     ],
     "scheme": "mytrip",
     "extra": {

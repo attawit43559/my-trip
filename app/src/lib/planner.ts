@@ -2,6 +2,9 @@
 import { AiError, generate, MODELS, stream, Turn } from './ai';
 import { hasOdd, mendLetters, stripOdd } from './letters';
 import { Base } from './outing';
+import { homeSpot } from './geo/home';
+import { askedFlight, fitTravel, flightAsk, fullDays, travel, travelOrder, Trip, wholeTrip } from './travel';
+import { fitHave, hasHave, hasTicket, haveDates, haveOrder, keepMine, parseHave } from './have';
 import { buildFactSheet, buildWhenSheet, WhenSheet } from './facts';
 import { daysUntil, thaiRange, todayISO } from './dates';
 import { longWeekends } from './windows';
@@ -185,7 +188,7 @@ export function parseQuick(text: string): string[] {
   const j = block<string[]>(text, 'quick');
   return Array.isArray(j) ? j.filter(x => typeof x === 'string').slice(0, 4) : [];
 }
-export const stripBlocks = (t: string) => t.replace(/```(json|days|options|when|ask|places|tune|quick)[\s\S]*?(```|$)/g, '').replace(/`{1,3}[a-z]*\s*$/, '').trim();
+export const stripBlocks = (t: string) => t.replace(/```(json|days|options|when|ask|places|tune|quick|have)[\s\S]*?(```|$)/g, '').replace(/`{1,3}[a-z]*\s*$/, '').trim();
 
 export type Alt = { name: string; note: string; place_query: string; type: ItineraryItem['type']; lat: number | null; lon: number | null };
 export type PlaceInfo = { about: string; best: string[]; go: string; hours?: number; when?: string; cost?: string; like: string[]; watch: string[] };
@@ -233,7 +236,7 @@ export async function suggestStays(apiKey: string, profile: Profile, plan: Itine
   const j = looseJson<Stay[]>(await mendLetters(apiKey, text));
   return (Array.isArray(j) ? j : []).filter(x => x && x.name).slice(0, 3).map(x => ({ name: String(x.name), area: String(x.area ?? ''), note: x.note ? String(x.note) : undefined, price: x.price ? String(x.price) : undefined, nights: [] }));
 }
-const nightsOf = (plan: Itinerary) => plan.days.slice(0, -1).map(d => d.date);
+const nightsOf = (plan: Itinerary) => plan.days.slice(0, -1).map(d => d.date).filter(d => !plan.overnight?.includes(d));
 /** Where the traveller sleeps on this date (none on the last day). */
 export const stayOn = (plan: Itinerary, date: string) => plan.stays.find(s => s.nights.includes(date));
 /** The plan with another place to sleep: for all nights of the stay it replaces, or all nights still without one. */
@@ -267,7 +270,7 @@ const cleanDays = (days: unknown): Itinerary['days'] => (Array.isArray(days) ? d
 export function cleanPlan(j: Itinerary | null): Itinerary | null {
   const days = cleanDays(j?.days);
   if (!j || !days.length) return null;
-  return { ...j, title: j.title ?? '', start: j.start ?? days[0].date, end: j.end ?? days[days.length - 1].date, stays: cleanStays(j.stays, days.slice(0, -1).map(d => d.date)), days };
+  return { ...j, title: j.title ?? '', start: j.start ?? days[0].date, end: j.end ?? days[days.length - 1].date, stays: cleanStays(j.stays, days.slice(0, -1).map(d => d.date).filter(d => !j.overnight?.includes?.(d))), days };
 }
 // The model may leave the nights out or write a number; every stay needs its dates to show up on the right days.
 function cleanStays(stays: unknown, nights: string[]): Stay[] {
@@ -441,6 +444,13 @@ export function firstPicks(places: Place[], days: number): string[] {
 }
 /** Length of the trip being planned, when it is known. */
 export const tripLength = (chat: number) => (known?.chat !== chat ? 0 : known.intent.start && known.intent.end ? daysUntil(known.intent.end, known.intent.start) + 1 : known.intent.days ?? 0);
+/** The way there and back for the trip in this chat, once its city is known. */
+export function tripWay(chat: number, said: string[]): Trip | null {
+  const i = known?.chat === chat ? known.intent : null, c = i?.narrow || hasTicket(parseHave(said)) ? i?.cities[0] : null;
+  return c ? travel(homeSpot(), c, said, i!.start) : null;
+}
+/** Days of real sightseeing, after the flights. */
+export const sightDays = (chat: number, said: string[]) => fullDays(tripLength(chat), tripWay(chat, said));
 /** Where outings start from: the middle of the city being planned. */
 export const tripBase = (chat: number, o?: Option | null): Base | null => {
   const c = known?.chat === chat && known.intent.narrow ? known.intent.cities[0] : null;
@@ -477,6 +487,14 @@ async function readTrip(apiKey: string, chat: number, history: ChatMsg[]): Promi
 }
 let reading = 0;
 
+/** Dates on tickets and bookings are certain; the model's reading of them is not needed. */
+function withHave(i: Intent, h: NonNullable<ReturnType<typeof parseHave>>, said: string[]): Intent {
+  const d = haveDates(h);
+  // Travel dates the user chose after adding the details win.
+  const since = said.slice(said.findLastIndex(hasHave) + 1).some(t => PICKED_TIME.test(t) || newDates(t));
+  if (!d.start || !d.end || since) return i;
+  return { ...i, when: 'exact', start: d.start, end: d.end, brief: { ...i.brief, when: thaiRange(d.start, d.end) } };
+}
 export async function planTurn(apiKey: string, profile: Profile, history: ChatMsg[], { tap, onStage, onBrief, onLive }: Opts = {}) {
   const done: string[] = [];
   const stage = (now: string) => onStage?.({ done: [...done], now });
@@ -484,14 +502,16 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
   const chat = history[0]?.at ?? 0;
   reading = history.length; // a slow reading of an earlier message no longer counts
   const plan = latestPlan(history);
-  const kept = plan && showPlan(history, plan);
+  const kept = plan && !hasHave(history[history.length - 1].text) && showPlan(history, plan);
   if (kept) {
     const say = kept.back ? 'กลับไปใช้แผนก่อนหน้าให้แล้วครับ' : `แผนครบทั้ง ${kept.plan.days.length} วันอยู่ด้านล่างแล้วครับ แตะเลขวันเพื่อดูแต่ละวันได้เลย`;
     return { text: `${say}\n\`\`\`json\n${JSON.stringify(kept.plan)}\n\`\`\``, model: '', facts: null, intent: known?.chat === chat ? known.intent : null, itinerary: kept.plan };
   }
+  const mine = history.filter(m => m.role === 'user').map(m => m.text), have = parseHave(mine), newHave = hasHave(history[history.length - 1].text);
   let facts: string | null = null; let intent: Intent | null = null; let whenSheet: WhenSheet | null = null;
   try {
     intent = intentFromTap(chat, tap ?? (plan && onlyDays(history[history.length - 1].text, plan) ? {} : undefined)) ?? await readTrip(apiKey, chat, history);
+    if (have) intent = withHave(intent, have, mine);
     known = { chat, intent };
     onBrief?.(intent.brief);
     const got = [intent.brief.where, intent.brief.when, intent.brief.who].filter(Boolean).join(' · ');
@@ -511,16 +531,23 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
   stage(plan ? 'กำลังปรับแผนให้' : 'กำลังคิดคำตอบ');
   const total = intent?.start && intent.end ? daysUntil(intent.end, intent.start) + 1 : 0;
   const picking = !plan && wantsPlaces(history);
+  const said = mine, way = tripWay(chat, said);
   const tooSoon = !plan && (!!whenSheet || !!stepGuard(history, !!intent?.narrow, total || intent?.days)); // no day plan before time, place and style are chosen
+  const otherDates = !!(plan && newHave && intent?.start && intent.end && (intent.start !== plan.start || intent.end !== plan.end));
   if (!whenSheet) {
     const orders = plan ? [TUNE_STEP] : [stepGuard(history, !!intent?.narrow, total || intent?.days), !intent && !history.slice(0, -1).some(m => m.role === 'assistant') && ASK_TIME, intent && !picking && missingStep(intent.brief, profile, intent.when, intent.start)].filter(Boolean);
+    if (way && !tooSoon || way && picking) orders.push(travelOrder(way, total || intent?.days || plan?.days.length || 3, intent?.when === 'exact' ? intent.start : null, intent?.end));
+    else if (way?.by === 'fly' || hasTicket(have)) orders.push('ไม่ต้องถามเรื่องเที่ยวบินหรือเวลาบิน แอปถามให้เอง');
+    if (have) orders.push(haveOrder(have));
+    if (plan && newHave) orders.push(`ผู้ใช้เพิ่งใส่ข้อมูลที่มีอยู่แล้ว ให้ปรับแผนให้เข้ากับข้อมูลนั้น${otherDates ? ` วันเดินทางเปลี่ยนเป็น ${intent!.start} ถึง ${intent!.end} ใส่บล็อก json เต็มครบทุกวัน` : ' แก้เฉพาะวันที่เกี่ยว'}`);
     if (orders.length) facts = [facts, ...orders].filter(Boolean).join('\n\n');
   }
   const turns = toTurns(history);
   if (facts) turns[turns.length - 1] = { role: 'user', text: facts + '\n\n---\n' + turns[turns.length - 1].text };
   // The weather and holiday notes on each time card come from our climate data, not from the AI.
   const noted = (w: When): When => (whenSheet ? { ...w, weather: whenSheet.weather(w.start, w.end) ?? '', notes: whenSheet.notes(w.start, w.end) } : w);
-  const asked = history[history.length - 1].text;
+  // The details of a ticket say nothing about which days to change; only new travel dates do.
+  const asked = plan && newHave ? (otherDates ? 'เปลี่ยนวันเดินทาง' : 'ใส่ข้อมูลที่มีอยู่แล้ว') : history[history.length - 1].text;
   let shown = 0;
   const show = (soFar: string) => {
     // A few updates a second are enough, and keep the phone smooth.
@@ -543,7 +570,9 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
     res = await stream(apiKey, ANSWER_SYSTEM(profile), turns, show, { search: !!profile.webSearch, onSlow: () => stage('AI ตอบช้า กำลังลองอีกทางให้') });
     // Before there is a plan every answer comes with something to tap; one without has usually broken off.
     const ok = readable(res.text, plan, asked) && !(picking && !i && !parsePlaces(res.text).length) && !(tooSoon && !i && parseItinerary(res.text));
-    if (ok && (plan || i || res.text.includes('```'))) break;
+    // "I changed day 2" without the day itself: ask once more.
+    const saidOnly = plan && !i && !/```(json|days)/.test(res.text) && /^\s*(ได้)?(ปรับ|แก้|ตัด|ย้าย|เปลี่ยน|เพิ่ม|ลด|สลับ|จัด)/.test(res.text) && !/ไหม|หรือเปล่า|อะไร|ยังไง|อย่างไร|\?/.test(asked);
+    if (ok && !saidOnly && (plan || i || res.text.includes('```'))) break;
     if (i) throw new AiError('unreadable answer');
     stage('กำลังเรียบเรียงใหม่อีกรอบ');
   }
@@ -552,10 +581,24 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
   const whens = parseWhen(text).map(noted);
   if (whenSheet && whens.length) text = text.replace(/```when[\s\S]*?```/, () => '```when\n' + JSON.stringify(whens) + '\n```');
   // Changed days are stored as the whole plan, so the chat always holds the current version.
-  const merged = plan && fromAnswer(text, plan, asked);
+  let answer = plan ? fromAnswer(text, plan, asked) : parseItinerary(text);
+  if (plan && newHave && !answer && !otherDates) answer = plan; // nothing rewritten: the app still puts the new details in
+  if (answer && !plan && way && intent?.when === 'exact' && intent.start && intent.end) answer = wholeTrip(answer, intent.start, intent.end);
+  if (answer && plan && otherDates) answer = wholeTrip(answer, intent!.start!, intent!.end!);
+  if (answer && have) answer = !plan || newHave ? fitHave(answer, have) : keepMine(plan, answer, asked);
+  // The way there and back; when tuning, only on days that changed (all of them when the flight itself changed).
+  const news = plan && answer ? changedDays(plan, answer) : [];
+  const merged = answer && way ? fitTravel(answer, way, intent?.cities[0] ? intent.brief.where ?? '' : '', !plan || newHave || askedFlight([asked]) || answer.start !== plan.start || answer.end !== plan.end ? undefined : news) : answer;
   if (merged) {
     const at = text.search(/```(json|days)/);
-    text = `${text.slice(0, at)}\`\`\`json\n${JSON.stringify(merged)}\n\`\`\`${text.slice(at).replace(/```(json|days)[\s\S]*?(```|$)/g, '')}`;
+    const pre = at < 0 ? `${text}\n` : text.slice(0, at), post = at < 0 ? '' : text.slice(at);
+    text = `${pre}\`\`\`json\n${JSON.stringify(merged)}\n\`\`\`${post.replace(/```(json|days)[\s\S]*?(```|$)/g, '')}`;
+  }
+  const asks = parseAsk(text);
+  if (asks.length && !plan && way?.by === 'fly' && !hasTicket(have) && !askedFlight(said)) {
+    const own = asks.filter(a => !/เที่ยวบิน|ไฟลต์|บินช่วง/.test(a.q)).slice(0, 4), i = own[0]?.id === 'dates' ? 1 : 0;
+    own.splice(i, 0, flightAsk(homeSpot(), intent!.cities[0], intent!.start));
+    text = text.replace(/```ask[\s\S]*?(```|$)/, () => '```ask\n' + JSON.stringify(own) + '\n```');
   }
   return { text, model: res.model, facts, intent, itinerary: parseItinerary(text) };
 }

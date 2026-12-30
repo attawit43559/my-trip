@@ -9,6 +9,7 @@ export type ItineraryItem = {
   rain_alt?: string | null;
   lat?: number | null;
   lon?: number | null;
+  fixed?: boolean; // the user's own: a ticket, a booking, or a part of a plan made before
 };
 export type ItineraryDay = { date: string; theme: string; items: ItineraryItem[] };
 /** note and price come from the AI as a rough guide; the app links to live prices. */
@@ -19,6 +20,7 @@ export type Itinerary = {
   end: string;
   stays: Stay[];
   days: ItineraryDay[];
+  overnight?: string[]; // nights spent on a plane: no room needed
 };
 
 export type Profile = { travelers: string; style: string; webSearch?: boolean };

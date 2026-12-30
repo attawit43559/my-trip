@@ -1,7 +1,11 @@
 // Small checks of the plan logic that needs no screen: node scripts/check-planner.cjs
 const ts = require('typescript'), fs = require('fs'), path = require('path');
 const load = (f, stubs = {}) => { const m = { exports: {} }; new Function('require', 'exports', 'module', ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib', f), 'utf8'), { compilerOptions: { module: 'commonjs', target: 'es2023' } }).outputText)(x => stubs[x] ?? {}, m.exports, m); return m.exports; };
-const dates = load('dates.ts'); const P = load('planner.ts', { './dates': dates });
+const dates = load('dates.ts'), zones = require('../src/lib/geo/zones.json');
+const home = load('geo/home.ts', { './zones.json': zones });
+// planner, travel and have use each other: hand each the finished others.
+const P = {}, V = {}, T = {}, also = { './dates': dates, './geo/home': home, './geo/zones.json': zones, './planner': P, './have': V, './travel': T, './letters': { hasOdd: () => false, stripOdd: x => x } };
+Object.assign(V, load('have.ts', also)); Object.assign(T, load('travel.ts', also)); Object.assign(P, load('planner.ts', also));
 const D = n => `2027-04-0${n}`;
 const day = (n, name) => ({ date: D(n), theme: '', items: [{ time: '09:00', name, place_query: name, type: 'sight' }] });
 const plan = P.cleanPlan({ title: 'x', start: D(1), end: D(6), stays: [{ name: 'H', area: '', nights: [1, 2, 3, 4, 5].map(D) }], days: [1, 2, 3, 4, 5, 6].map(n => day(n, 'old' + n)) });
@@ -57,6 +61,42 @@ const tokyo = { lat: 35.69, lon: 139.7 };
 is('a park across town', O.outing(2, O.roughMinutes(tokyo, { lat: 35.715, lon: 139.797 })).verdict, 'ราวครึ่งเช้าหรือครึ่งบ่าย');
 is('Fuji from Tokyo', O.outing(3, O.roughMinutes(tokyo, { lat: 35.5, lon: 138.76 })).verdict, 'เกือบทั้งวัน');
 is('another region is no outing', O.roughMinutes(tokyo, { lat: 43.06, lon: 141.35 }), null);
+// ---- flights ----
+const TYO = { lat: 35.69, lon: 139.7, country: 'JP' }, PAR = { lat: 48.86, lon: 2.35, country: 'FR' }, KY = { lat: 14.44, lon: 101.37, country: 'TH' };
+const tell = t => t && `${T.clock(t.arrive)}+${t.shift} free ${T.clock(t.free)} go ${T.clock(t.go)} (${t.first}/${t.last})`;
+is('Tokyo, no ticket', tell(T.travel(bkk, TYO, [], D(1))), '17:25+0 free 19:25 go 11:30 (0/1)');
+is('Tokyo, by night', tell(T.travel(bkk, TYO, [`${T.FLIGHT_Q}: บินกลางคืนทั้งไปและกลับ`], D(1))), '07:55+1 free 09:55 go 19:30 (4/4)');
+is('Tokyo, typed times', tell(T.travel(bkk, TYO, [`${T.FLIGHT_Q}: ถึง 14:30 กลับ 17:00`], D(1))), '14:30+0 free 16:30 go 13:30 (1/1)');
+is('Paris goes overnight', T.travel(bkk, PAR, [], D(1)).shift, 1);
+is('Khao Yai by car', T.travel(bkk, KY, [], D(1)).by, 'drive');
+const have = V.cleanHave({ where: 'โตเกียว', flights: [{ dir: 'out', code: 'TG640', from: 'กรุงเทพ', to: 'โตเกียว', dep: D(1) + 'T22:10', arr: D(2) + 'T06:20' }, { dir: 'back', code: 'TG641', dep: D(6) + 'T17:30', arr: D(6) + 'T22:30' }],
+  stays: [{ name: 'Gracery', area: 'ชินจูกุ', in: D(2), out: D(4) }], items: [{ day: 3, time: '9:30', name: 'วัดเซ็นโซจิ', type: 'sight' }, { name: 'teamLab Planets', type: 'sight' }] });
+const said = [V.haveMessage(have)];
+is('the message gives the details back', JSON.stringify(V.parseHave(said)), JSON.stringify(have));
+is('trip dates from the tickets', JSON.stringify(V.haveDates(have)), JSON.stringify({ start: D(1), end: D(6) }));
+is('Tokyo, with tickets', tell(T.travel(bkk, TYO, said, D(1))), '06:20+1 free 08:20 go 14:00 (4/2)');
+is('a time typed later corrects the ticket', T.clock(T.travel(bkk, TYO, [...said, 'เที่ยวบินขากลับเปลี่ยน กลับ 20:00'], D(1)).go), '16:30');
+const mk = (time, name, type = 'sight', x = {}) => ({ time, name, place_query: name, type, lat: null, lon: null, ...x });
+const full = P.cleanPlan({ title: 'x', stays: [{ name: 'AI Hotel', area: '', nights: [1, 2, 3, 4, 5].map(D) }], days: [1, 2, 3, 4, 5, 6].map(n => ({ date: D(n), theme: '', items: [mk('09:00', 'a' + n), mk('13:00', 'b' + n, 'food'), mk('16:00', 'c' + n), mk('20:00', 'เช็กอิน AI Hotel', 'hotel')] })) });
+const names = p => p.days.map(d => d.items.map(x => x.name.split(' ')[0]).join(','));
+const w = V.fitHave(full, have);
+is('own stop on its day and time', w.days[2].items.map(x => x.time + x.name).slice(0, 2).join(), '09:00a3,09:30วัดเซ็นโซจิ');
+is('own stop without a day is in the plan', w.days.flatMap(d => d.items).filter(x => x.name === 'teamLab Planets' && x.fixed).length, 1);
+is('booked room on its nights', w.stays.map(s => s.name + s.nights.length).join(), 'AI Hotel3,Gracery2');
+is('doing it twice changes nothing', JSON.stringify(V.fitHave(w, have)), JSON.stringify(w));
+is('taken off the list, out of the plan', JSON.stringify(V.fitHave(w, { ...have, items: [] }).days.flatMap(d => d.items).filter(x => x.fixed)), '[]');
+const f = T.fitTravel(w, T.travel(bkk, TYO, said, D(1)), 'โตเกียว');
+is('flight day holds only the flight', names(f)[0], 'บินไปโตเกียว');
+is('nothing after leaving for the airport', f.days[5].items.map(x => x.time).join(), '09:00,13:00,13:30,14:00');
+is('sights moved, not lost', ['a1', 'c1', 'c6'].every(n => f.days.slice(1, 5).some(d => d.items.some(x => x.name === n))), true);
+is('fitting twice changes nothing', JSON.stringify(T.fitTravel(f, T.travel(bkk, TYO, said, D(1)), 'โตเกียว')), JSON.stringify(f));
+is('no room on the night in the plane', f.stays.flatMap(s => s.nights).includes(D(1)) + ' ' + P.cleanPlan(f).stays.flatMap(s => s.nights).includes(D(1)), 'false false');
+const late = T.wholeTrip({ ...full, days: full.days.slice(1) }, D(1), D(6));
+is('a plan that starts on landing gets its first day back', late.days.length + late.days[0].date + late.days[1].items.length, '6' + D(1) + '4');
+const mid = T.fitTravel(full, { ...T.travel(bkk, TYO, said, D(1)), back: 30, go: 30 - 210, last: 0 }, 'โตเกียว');
+is('a flight just after midnight: leave the evening before', names(mid)[4].endsWith('ไปสนามบิน') + ' ' + mid.days[5].items.length, 'true 1');
+is('own stop survives tuning', V.keepMine(w, full, 'วันที่ 3 เบาลง').days[2].items.some(x => x.name === 'วัดเซ็นโซจิ'), true);
+is('own stop goes when asked', V.keepMine(w, full, 'ตัดวัดเซ็นโซจิออก').days[2].items.some(x => x.name === 'วัดเซ็นโซจิ'), false);
 is('minutes written as hours', [2, 180, 0, 'x', 10].map(P.visitHours).join(), '2,3,,,10');
 is('half hours', [20, 30, 95, 120].map(O.roughHours).join().replace(/\u00a0/g, ' '), '20 นาที,30 นาที,1½ ชม.,2 ชม.');
 // Asking the models: nobody is waited for.
