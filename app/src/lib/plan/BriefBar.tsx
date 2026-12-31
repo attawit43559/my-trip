@@ -46,7 +46,7 @@ export default function BriefBar({ brief, onSend, onOpenChange, disabled }: { br
             <Pressable key={x.id} style={[s.slot, !v && s.empty, open === x.id && s.on]} onPress={() => toggle(x.id)}
               accessibilityRole="button" accessibilityState={{ expanded: open === x.id }} accessibilityLabel={v ? `${x.name}: ${v} แตะเพื่อเปลี่ยน` : `ยังไม่ได้บอก${x.name} แตะเพื่อเพิ่ม`}>
               <Icon name={v ? x.icon : 'plus'} size={16} color={v ? C.ink : C.muted} />
-              <Text style={[s.slotT, !v && { color: C.muted, fontFamily: F.body }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>{(x.id === 'when' ? v?.replace(/ \d{4}/g, '').replace(/ – /g, '–') : x.id === 'budget' ? v?.replace(/\s*บาท.*$/, '') : v) || x.name}</Text>
+              <Text style={[s.slotT, !v && { color: C.muted, fontFamily: F.body }]} numberOfLines={1}>{(x.id === 'when' ? v?.replace(/ \d{4}/g, '').replace(/ – /g, '–') : x.id === 'budget' ? v?.replace(/\s*บาท.*$/, '') : x.id === 'who' ? v?.replace(/^(\d+ คน)\s.*$/, '$1') : v?.replace(/\s*\(.*$/, '')) || x.name}</Text>
             </Pressable>
           );
         })}

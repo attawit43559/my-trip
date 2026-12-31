@@ -48,21 +48,23 @@ export function StepHeader({ title, step, onBack, onReset }: { title: string; st
 }
 
 // ---------- Step 1: destinations on a map + cards ----------
-export function Destinations({ options, onChoose, disabled }: { options: Option[]; onChoose: (o: Option) => void; disabled?: boolean }) {
+// Which card is meant is known to the screen: the button that goes on with it is in the dock, in reach wherever the chat is.
+export function Destinations({ options, on, setOn }: { options: Option[]; on: number; setOn: (i: number) => void }) {
   const { width, height } = useWindowDimensions();
-  const [on, setOn] = useState(0);
   const ref = useRef<ScrollViewInstance>(null);
   // One card fills the content width (20pt margins like the rest of the screen); no half-cut neighbour.
   const cardW = width - 40;
-  const go = (i: number) => { setOn(i); ref.current?.scrollTo({ x: i * (cardW + 20), animated: true }); };
+  const go = (i: number) => { ref.current?.scrollTo({ x: i * (cardW + 20), animated: true }); };
   return (
     <View style={{ gap: 12 }}>
-      <View style={s.mapBox}><OptionMap options={options} on={on} onPick={go} height={height < 700 ? 180 : 240} /></View>
-      <Text style={[s.small, { marginTop: -4 }]}>เวลาเดินทางโดยประมาณ ไม่รวมต่อเครื่อง</Text>
+      <View>
+        <Text style={s.askT}>เลือกปลายทาง 1 แบบ</Text>
+        {options.length > 1 && <Text style={s.small}>ปัดการ์ดไปด้านข้างเพื่อดูอีก {options.length - 1} แบบ</Text>}
+      </View>
       <ScrollView
         ref={ref} horizontal showsHorizontalScrollIndicator={false} snapToInterval={cardW + 20} decelerationRate="fast"
         contentContainerStyle={{ gap: 20, paddingHorizontal: 20 }} style={{ marginHorizontal: -20 }}
-        onMomentumScrollEnd={e => setOn(Math.max(0, Math.min(options.length - 1, Math.round(e.nativeEvent.contentOffset.x / (cardW + 20)))))}>
+        scrollEventThrottle={32} onScroll={e => { const i = Math.max(0, Math.min(options.length - 1, Math.round(e.nativeEvent.contentOffset.x / (cardW + 20)))); if (i !== on) setOn(i); }}>
         {options.map((o, i) => {
           const sel = i === on;
           return (
@@ -79,9 +81,6 @@ export function Destinations({ options, onChoose, disabled }: { options: Option[
               </View>
               {!!o.why && <Text style={s.why} numberOfLines={2}>{o.why}</Text>}
               {!!o.tags?.length && <View style={s.tags}>{o.tags.slice(0, 3).map(t => <Text key={t} style={s.tag}>{t}</Text>)}</View>}
-              <Pressable style={[s.pick, { marginTop: 'auto' }, sel ? s.pickOn : null, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => (sel ? onChoose(o) : go(i))}>
-                <Text style={[s.pickT, sel && { color: '#fff' }]}>{sel ? 'เลือกแบบนี้' : 'ดูแบบนี้'}</Text>
-              </Pressable>
             </Pressable>
           );
         })}
@@ -89,15 +88,20 @@ export function Destinations({ options, onChoose, disabled }: { options: Option[
       {options.length > 1 && (
         <View style={s.dots}>{options.map((_, i) => <View key={i} style={[s.dot, i === on && s.dotOn]} />)}</View>
       )}
+      <View style={s.mapBox}><OptionMap options={options} on={on} onPick={go} height={height < 700 ? 180 : 240} /></View>
+      <Text style={[s.small, { marginTop: -4 }]}>เวลาเดินทางโดยประมาณ ไม่รวมต่อเครื่อง</Text>
     </View>
   );
 }
 
 // ---------- Step 1, when no time was given: good times to go ----------
-export function Whens({ whens, onChoose, disabled }: { whens: When[]; onChoose: (w: When) => void; disabled?: boolean }) {
-  const [on, setOn] = useState(0);
+export function Whens({ whens, on, setOn }: { whens: When[]; on: number; setOn: (i: number) => void }) {
   return (
     <View style={{ gap: 10 }}>
+      <View>
+        <Text style={s.askT}>เลือกช่วงเวลา 1 ช่วง</Text>
+        <Text style={s.small}>แตะการ์ดที่ชอบ แล้วกดปุ่มดำด้านล่าง</Text>
+      </View>
       {whens.map((w, i) => (
         <Pressable key={w.start + i} style={[s.card, i === on && s.cardOn]} onPress={() => setOn(i)} accessibilityRole="radio" accessibilityState={{ checked: i === on }}>
           <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -109,11 +113,6 @@ export function Whens({ whens, onChoose, disabled }: { whens: When[]; onChoose: 
           {!!w.why && <Text style={s.why}>{w.why}</Text>}
           {!!w.tradeoff && <Text style={s.small}>ข้อควรรู้: {w.tradeoff}</Text>}
           {!!w.tags?.length && <View style={s.tags}>{w.tags.slice(0, 3).map(t => <Text key={t} style={s.tag}>{t}</Text>)}</View>}
-          {i === on && (
-            <Pressable style={[s.pick, s.pickOn, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => onChoose(w)} accessibilityRole="button">
-              <Text style={[s.pickT, { color: C.bg }]}>เลือกช่วงนี้</Text>
-            </Pressable>
-          )}
         </Pressable>
       ))}
     </View>
@@ -150,15 +149,15 @@ function ChoiceRow({ label, hint, on, rec, many, disabled, onPress }: { label: s
 
 // ---------- Step 2: one question at a time, answered with a tap (or typed in the box below) ----------
 export const SKIP = 'ให้ AI เลือกให้';
-export function Questions({ asks, answers, onAnswer, onSubmit, disabled }: {
-  asks: Ask[]; answers: (string | null)[]; onAnswer: (i: number, v: string | null) => void; onSubmit: () => void; disabled?: boolean;
+export function Questions({ asks, answers, onAnswer, disabled, on, onTick, onLayout, onOpen }: {
+  onLayout: (y: number) => void; onOpen: (y: number) => void; // where the list and the open question start
+  on: number[]; onTick: (choice: number) => void; // ticks of the open question; the button that goes on is in the dock
+  asks: Ask[]; answers: (string | null)[]; onAnswer: (i: number, v: string | null) => void; disabled?: boolean;
 }) {
   const cur = asks.findIndex((_, i) => answers[i] == null);
   const a = asks[cur];
-  const [picked, setPicked] = useState<Record<number, number[]>>({});
-  const on = picked[cur] ?? a?.default ?? [];
   return (
-    <View style={{ gap: 10 }}>
+    <View style={{ gap: 10 }} onLayout={e => onLayout(e.nativeEvent.layout.y)}>
       {asks.map((x, i) => answers[i] != null && (
         <Pressable key={x.id + i} style={s.answered} onPress={() => onAnswer(i, null)} disabled={disabled} accessibilityRole="button" accessibilityLabel={`${x.q}: ${answers[i]} แตะเพื่อเปลี่ยน`}>
           <View style={{ flex: 1 }}><Text style={s.small}>{x.q}</Text><Text style={s.choiceT}>{answers[i]}</Text></View>
@@ -166,27 +165,18 @@ export function Questions({ asks, answers, onAnswer, onSubmit, disabled }: {
         </Pressable>
       ))}
       {a ? (
-        <View style={{ gap: 8, paddingTop: 6 }}>
+        <View key={cur} style={{ gap: 8, paddingTop: 6 }} onLayout={e => onOpen(e.nativeEvent.layout.y)}>
           <Text style={s.small}>ข้อ {cur + 1} จาก {asks.length}{a.type === 'many' ? ' · เลือกได้หลายข้อ' : ''}</Text>
           <Text style={s.askT}>{a.q}</Text>
           {a.choices.map((c, i) => (
             <ChoiceRow key={c.label + i} label={c.label} hint={c.hint} many={a.type === 'many'} disabled={disabled}
               on={a.type === 'many' && on.includes(i)} rec={a.type !== 'many' && a.default?.[0] === i}
-              onPress={() => (a.type === 'many' ? setPicked(p => ({ ...p, [cur]: on.includes(i) ? on.filter(v => v !== i) : [...on, i] })) : onAnswer(cur, c.label))} />
+              onPress={() => (a.type === 'many' ? onTick(i) : onAnswer(cur, c.label))} />
           ))}
-          {a.type === 'many' && (
-            <Pressable style={[s.primary, (disabled || !on.length) && { opacity: 0.4 }]} disabled={disabled || !on.length} accessibilityRole="button"
-              onPress={() => onAnswer(cur, on.map(i => a.choices[i]?.label).filter(Boolean).join(', '))}>
-              <Text style={s.primaryT}>ต่อไป</Text>
-            </Pressable>
-          )}
           {a.id !== 'flight' && <Pressable style={s.skip} disabled={disabled} onPress={() => onAnswer(cur, SKIP)} accessibilityRole="button"><Text style={s.textBtnT}>ข้อนี้ให้ AI เลือกให้</Text></Pressable>}
         </View>
       ) : (
-        <View style={{ gap: 8 }}>
-          <Text style={s.small}>แตะคำตอบด้านบนเพื่อเปลี่ยนได้ มีอะไรอยากบอกเพิ่มพิมพ์ด้านล่างได้เลย</Text>
-          <Pressable style={[s.primary, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={onSubmit} accessibilityRole="button"><Text style={s.primaryT}>ดูที่เที่ยวที่เหมาะกับเรา</Text></Pressable>
-        </View>
+        <Text style={s.small}>แตะคำตอบด้านบนเพื่อเปลี่ยนได้ มีอะไรอยากบอกเพิ่มพิมพ์ด้านล่างได้เลย</Text>
       )}
     </View>
   );
@@ -255,19 +245,34 @@ function PlaceRow({ place: p, thumb, maps, base, on, disabled, onToggle, onOpen 
 
 // ---------- Step 4: ideas for tuning this very plan; tick several and change them in one go ----------
 // The button is in the dock, so it is always in reach.
-export function TuneList({ tunes, on, onToggle }: { tunes: Tune[]; on: string[]; onToggle: (label: string) => void }) {
+const DAY_TUNES = [['เบาลง', 'ลดจำนวนที่เที่ยว เผื่อเวลาพัก'], ['เน้นของกิน', 'เพิ่มร้านหรือย่านของกินเด่น'], ['เผื่อฝนตก', 'เปลี่ยนเป็นที่ในร่มเป็นหลัก'], ['เปลี่ยนทั้งวัน', 'จัดใหม่ทั้งวัน ไม่ซ้ำที่เดิม']];
+/** Everything there is to change, in one place and all working alike: tick, then the black button. */
+function TuneList({ day, tunes, on, onToggle }: { day: number; tunes: Tune[]; on: string[]; onToggle: (what: string) => void }) {
+  const others = on.flatMap(v => { const m = v.match(/^วันที่ (\d+): (.*)$/), t = m && +m[1] !== day + 1 && DAY_TUNES.find(x => x[1] === m[2]); return t ? [{ v, label: `วัน ${m[1]} ${t[0]}` }] : []; });
   return (
-    <View style={{ gap: 8 }}>
-      <Text style={s.askT}>อยากปรับตรงไหนอีกไหม</Text>
-      <Text style={s.small}>เลือกได้หลายข้อ แล้วปรับทีเดียว</Text>
+    <View style={{ gap: 10, paddingTop: 16, borderTopWidth: 1, borderColor: C.line }}>
+      <View>
+        <Text style={s.askT}>อยากปรับตรงไหนอีกไหม</Text>
+        <Text style={s.small}>เลือกได้หลายข้อ หรือพิมพ์เพิ่มด้านล่าง แล้วส่งไปพร้อมกัน</Text>
+      </View>
+      <Text style={s.kind}>เฉพาะวัน {day + 1}</Text>
+      <View style={s.chips}>
+        {DAY_TUNES.map(([label, what]) => {
+          const v = `วันที่ ${day + 1}: ${what}`, sel = on.includes(v);
+          return <Pressable key={label} style={[s.chip, sel && { backgroundColor: C.ink }]} onPress={() => onToggle(v)} accessibilityRole="checkbox" accessibilityState={{ checked: sel }}><Text style={[s.chipT, sel && { color: '#fff' }]}>{label}</Text></Pressable>;
+        })}
+      </View>
+      {others.length > 0 && <>
+        <Text style={s.kind}>เลือกไว้ในวันอื่น แตะเพื่อเอาออก</Text>
+        <View style={s.chips}>{others.map(o => <Pressable key={o.v} style={[s.chip, { backgroundColor: C.ink }]} onPress={() => onToggle(o.v)} accessibilityRole="checkbox" accessibilityState={{ checked: true }}><Text style={[s.chipT, { color: '#fff' }]}>{o.label}</Text></Pressable>)}</View>
+      </>}
+      <Text style={s.kind}>ทั้งทริป</Text>
       {tunes.map(t => (
         <ChoiceRow key={t.label} label={t.label} hint={t.hint} many on={on.includes(t.label)} onPress={() => onToggle(t.label)} />
       ))}
     </View>
   );
 }
-
-const DAY_TUNES = [['เบาลง', 'ลดจำนวนที่เที่ยว เผื่อเวลาพัก'], ['เน้นของกิน', 'เพิ่มร้านหรือย่านของกินเด่น'], ['เผื่อฝนตก', 'เปลี่ยนเป็นที่ในร่มเป็นหลัก'], ['เปลี่ยนทั้งวัน', 'จัดใหม่ทั้งวัน ไม่ซ้ำที่เดิม']];
 
 // ---------- Step 4: where to sleep that night, with other choices and live prices ----------
 const perNight = (p: string) => `ราว ${p.replace(/^(ราว ?ๆ?|ประมาณ)\s*/, '').replace(/\s*(ต่อคืน|\/\s*คืน).*$/, '')} ต่อคืน`;
@@ -309,13 +314,13 @@ function StayRow({ stay, onAsk, onPick, disabled }: { stay?: Stay; onAsk: () => 
 }
 
 // ---------- Step 4: draft plan with day map and swaps ----------
-export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, onStayPick, onDayTune, changed, answerId, disabled, details }: {
+export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, onStayPick, tune, changed, answerId, disabled, details }: {
   plan: Itinerary; disabled?: boolean;
   details?: ReturnType<typeof useDetails>; // comes in day by day after the plan
   about: string; onAsk: AskInfo; // for the details of one stop
   changed: string[]; // dates the last answer changed: marked, and the first one opened
   answerId: number; // which answer this plan came from
-  onDayTune: (text: string) => void;
+  tune?: { tunes: Tune[]; on: string[]; onToggle: (what: string) => void };
   onSwapAsk: (day: number, idx: number) => Promise<Alt[]>;
   onSwapPick: (day: number, idx: number, alt: Alt) => void;
   onStayAsk: (date: string) => Promise<Stay[]>;
@@ -422,37 +427,32 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
       </View>
       <DayNotes detail={detail} />
       {day < plan.days.length - 1 && !plan.overnight?.includes(d.date) && <StayRow key={d.date} stay={stayOn(plan, d.date)} disabled={disabled} onAsk={() => onStayAsk(d.date)} onPick={x => onStayPick(d.date, x)} />}
-      <View style={{ gap: 8 }}>
-        <Text style={s.small}>ปรับเฉพาะวัน {day + 1}</Text>
-        <View style={s.chips}>
-          {DAY_TUNES.map(([label, what]) => (
-            <Pressable key={label} style={[s.chip, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => onDayTune(`วันที่ ${day + 1}: ${what}`)} accessibilityRole="button"><Text style={s.chipT}>{label}</Text></Pressable>
-          ))}
-        </View>
-      </View>
+      {!!tune && !disabled && <TuneList day={day} {...tune} />}
       {open && <PlaceSheet place={open.stop} base={open.from} about={about} onAsk={onAsk} onClose={() => setOpen(null)} />}
     </View>
   );
 }
 
 // ---------- Bottom dock: quick replies, main button, text box ----------
-export function Dock({ quick, onQuick, primary, input, setInput, onSend, busy, placeholder, bottom }: {
+export function Dock({ label, quick, onQuick, primary, input, setInput, onSend, busy, placeholder, bottom }: {
+  label?: string | null; // over the part for typing, so it reads as the other way to go on
   quick: string[]; onQuick: (q: string) => void; primary?: { label: string; onPress: () => void } | null;
   input: string; setInput: (v: string) => void; onSend: () => void; busy: boolean; placeholder: string; bottom: number;
 }) {
   return (
     <View style={[s.dock, { paddingBottom: bottom }]}>
+      {primary && (
+        <Pressable style={[s.primary, { marginHorizontal: 16 }, busy && { opacity: 0.4 }]} disabled={busy} onPress={primary.onPress} accessibilityRole="button">
+          <Text style={[s.primaryT, { paddingHorizontal: 16 }]} numberOfLines={1}>{primary.label}</Text>
+        </Pressable>
+      )}
+      {!!label && <Text style={[s.small, { paddingHorizontal: 20 }, !!primary && { paddingTop: 2 }]}>{label}</Text>}
       {quick.length > 0 && (
         <View style={[s.chips, { paddingHorizontal: 16 }]}>
           {quick.slice(0, 3).map(q => (
             <Pressable key={q} style={[s.quick, busy && { opacity: 0.4 }]} disabled={busy} onPress={() => onQuick(q)}><Text style={s.quickT}>{q}</Text></Pressable>
           ))}
         </View>
-      )}
-      {primary && (
-        <Pressable style={[s.primary, { marginHorizontal: 16 }, busy && { opacity: 0.4 }]} disabled={busy} onPress={primary.onPress}>
-          <Text style={s.primaryT}>{primary.label}</Text>
-        </Pressable>
       )}
       <Glass style={s.inputBar}>
         <TextInput style={s.input} value={input} onChangeText={setInput} placeholder={placeholder} placeholderTextColor={C.muted} multiline />
@@ -501,9 +501,6 @@ const s = StyleSheet.create({
   why: { fontFamily: F.body, fontSize: 13.5, lineHeight: 20, color: C.ink },
   tags: { flexDirection: 'row', gap: 4, flexWrap: 'wrap' },
   tag: { fontFamily: F.body, fontSize: 12, color: C.muted, backgroundColor: C.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
-  pick: { minHeight: 44, borderRadius: 22, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
-  pickOn: { backgroundColor: C.ink },
-  pickT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#D5D5DA' },
   dotOn: { width: 18, backgroundColor: C.ink },
@@ -533,7 +530,7 @@ const s = StyleSheet.create({
   swap: { minHeight: 44, borderRadius: 22, paddingHorizontal: 14, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
   swapT: { fontFamily: F.medium, fontSize: 13, color: C.ink },
   alts: { paddingVertical: 10, gap: 8 },
-  dock: { paddingTop: 10, gap: 10, backgroundColor: C.bg },
+  dock: { paddingTop: 10, gap: 8, backgroundColor: C.bg, borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.line },
   quick: { minHeight: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line, backgroundColor: '#fff', paddingHorizontal: 11, justifyContent: 'center' },
   quickT: { fontFamily: F.body, fontSize: 13.5, color: C.ink },
   inputBar: { marginHorizontal: 16, borderRadius: 28, flexDirection: 'row', alignItems: 'flex-end', paddingLeft: 16, paddingRight: 6, paddingVertical: 6, gap: 8 },

@@ -12,8 +12,8 @@ import PlaceSheet, { AskInfo } from './PlaceSheet';
 
 const FROM = { link: 'ข้อมูลจากลิงก์ที่ส่งมา', web: 'ข้อมูลจากการค้นเว็บ', user: 'ประเภทตามที่คุณเลือก ยังไม่มีข้อมูลอื่น', ai: 'จากความรู้ของ AI เช็กเวลาเปิดอีกครั้งก่อนไป', none: '' };
 
-export default function TalkView({ talk, base, about, onAsk, isOn, onAdd, addLabel, onLabel, onRetry, disabled }: {
-  talk: Talk; base: Base | null; about: string; onAsk: AskInfo; disabled?: boolean;
+export default function TalkView({ talk, base, about, onAsk, isOn, onAdd, addLabel, onLabel, onRetry, disabled, quiet }: {
+  talk: Talk; base: Base | null; about: string; onAsk: AskInfo; disabled?: boolean; quiet?: boolean; // quiet: no frame around the pick, as there are cards to choose below
   isOn: (p: Spoken) => boolean; onAdd: (p: Spoken, kind?: Spoken['kind']) => void; addLabel: string; onLabel: string; onRetry: () => void;
 }) {
   const [open, setOpen] = useState<Spoken | null>(null);
@@ -26,13 +26,13 @@ export default function TalkView({ talk, base, about, onAsk, isOn, onAdd, addLab
           <Pressable style={[s.pill, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={onRetry} accessibilityRole="button"><Text style={s.pillT}>ถามอีกครั้ง</Text></Pressable>
         </View>
       ) : talk.say ? <Markdown text={talk.say} /> : <View style={s.wait}><ActivityIndicator size="small" color={C.ink} /><Text style={s.small}>กำลังคิดคำตอบ</Text></View>}
-      {talk.places.map(p => <PlaceCard key={p.name} p={p} at={talk.at} pick={talk.pick === p.name} on={isOn(p)} onAdd={onAdd} addLabel={addLabel} onLabel={onLabel} onOpen={() => setOpen(p)} disabled={disabled} />)}
+      {talk.places.map(p => <PlaceCard key={p.name} p={p} at={talk.at} quiet={quiet} pick={talk.pick === p.name} on={isOn(p)} onAdd={onAdd} addLabel={addLabel} onLabel={onLabel} onOpen={() => setOpen(p)} disabled={disabled} />)}
       {open && <PlaceSheet place={{ ...open, why: open.fit }} base={base} about={about} onAsk={onAsk} onClose={() => setOpen(null)} />}
     </View>
   );
 }
 
-function PlaceCard({ p, at, pick, on, onAdd, addLabel, onLabel, onOpen, disabled }: { p: Spoken; at: number; pick: boolean; on: boolean; onAdd: (p: Spoken, kind?: Spoken['kind']) => void; addLabel: string; onLabel: string; onOpen: () => void; disabled?: boolean }) {
+function PlaceCard({ quiet, p, at, pick, on, onAdd, addLabel, onLabel, onOpen, disabled }: { quiet?: boolean; p: Spoken; at: number; pick: boolean; on: boolean; onAdd: (p: Spoken, kind?: Spoken['kind']) => void; addLabel: string; onLabel: string; onOpen: () => void; disabled?: boolean }) {
   const none = p.src === 'none';
   // Where the AI has little to say, Google Maps shows what the place really is.
   const [maps, setMaps] = useState<GPlace | null>(null);
@@ -50,7 +50,7 @@ function PlaceCard({ p, at, pick, on, onAdd, addLabel, onLabel, onOpen, disabled
     <Pressable key={label} style={[s.pill, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => onAdd(p, k)} accessibilityRole="button" accessibilityLabel={`${label} ${p.name}`}><Text style={s.pillT}>{label}</Text></Pressable>
   );
   return (
-    <View style={[s.card, pick && { borderColor: C.ink, borderWidth: 1.5 }]}>
+    <View style={[s.card, pick && !quiet && { borderColor: C.ink, borderWidth: 1.5 }]}>
       <View style={{ gap: 2 }}>
         {pick && <Text style={s.pick}>แนะนำที่นี่ที่สุด</Text>}
         <Text style={s.name}>{p.name}</Text>

@@ -161,7 +161,7 @@ async function fakeGemini(route) {
   else if (sys.includes('ปรับแผนทริป')) text = JSON.stringify(ALTS);
   else if (/```when/.test(lastUser)) text = 'ญี่ปุ่นไปได้หลายช่วงครับ 3 ช่วงนี้เหมาะกับลูกเล็กที่สุด\n' + fence('when', WHENS) + fence('quick', ['อยากหนีร้อน', 'ขอช่วงคนน้อย']);
   // The day that changed comes back as if it were the whole plan: the other days must stay.
-  else if (/^วันที่ 2:/.test(lastUser.split('---').pop().trim())) text = 'วันที่ 2 เบาลงแล้วครับ เหลือช่วงเช้า\n' + fence('json', { title: ITIN.title, start: ITIN.days[1].date, end: ITIN.days[1].date, stays: [], days: [{ ...ITIN.days[1], items: [ITIN.days[1].items[0], ITIN.days[1].items[4]] }] }) + fence('tune', TUNE.slice(1));
+  else if (/^ปรับแผน: วันที่ 2:/.test(lastUser.split('---').pop().trim())) text = 'วันที่ 2 เบาลงแล้วครับ เหลือช่วงเช้า\n' + fence('json', { title: ITIN.title, start: ITIN.days[1].date, end: ITIN.days[1].date, stays: [], days: [{ ...ITIN.days[1], items: [ITIN.days[1].items[0], ITIN.days[1].items[4]] }] }) + fence('tune', TUNE.slice(1));
   else if (/ขอเลือกสถานที่ก่อน|^เลือกไว้แล้ว/.test(lastUser.split('---').pop().trim())) text = 'เลือกที่ที่อยากไปได้เลยครับ\n' + fence('places', PLACES) + fence('quick', ['ขอที่ในร่มเพิ่ม', 'ขอของกินเพิ่ม', 'ขอที่ใกล้โรงแรม']);
   else if (/^(วันที่ 2:|ปรับแผน:)/.test(lastUser.split('---').pop().trim())) text = 'วันที่ 2 เบาลงแล้วครับ เหลือช่วงเช้า\n' + fence('days', [{ ...ITIN.days[1], items: [ITIN.days[1].items[0], ITIN.days[1].items[4]] }]) + fence('tune', TUNE.slice(1));
   else if (/จัดแผนรายวัน/.test(lastUser)) text = 'จัดแผน 4 วันให้แล้วครับ แตะปุ่มสลับข้างจุดไหนก็ได้เพื่อให้เสนอที่อื่นแทน\n' + fence('json', ITIN) + fence('tune', TUNE);
@@ -256,22 +256,31 @@ async function seed(pg, trips) {
       await pg.route(/generativelanguage\.googleapis\.com/, fakeGemini);
       await pg.route(/open-meteo|nager|jma\.go|overpass/, r => r.abort());
       await seed(pg, []); await pg.evaluate(() => localStorage.setItem('gemini_api_key', 'test'));
-      await pg.goto('http://localhost:8099/ideas?q=' + encodeURIComponent('ญี่ปุ่นต้นเมษา 4 คน มีลูกเล็ก')); await pg.waitForSelector('text=เลือกแบบนี้', { timeout: 15000 }); await pg.waitForTimeout(600);
+      await pg.goto('http://localhost:8099/ideas?q=' + encodeURIComponent('ญี่ปุ่นต้นเมษา 4 คน มีลูกเล็ก')); await pg.waitForSelector('text=/^เลือก โตเกียว/', { timeout: 15000 }); await pg.waitForTimeout(600);
       const shotAudit = async name => { const f = await pg.evaluate(audit); report.push({ dev, scr: name, found: f }); problems += f.filter(x => !['small-tap', 'tiny-text', 'truncated'].includes(x[0])).length; await pg.screenshot({ path: `${shots}/${dev}__${name}.png` }); };
       const over = await pg.evaluate(() => { const b = [...document.querySelectorAll('[data-testid=map-label]')].map(e => e.getBoundingClientRect()); return b.length < 3 || b.some((x, i) => b.slice(i + 1).some(y => x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom)); });
       if (over) throw new Error('ชื่อบนแผนที่ทับกันหรือหาย');
       if (!(await pg.getByText(/บิน .*ชม\./).count())) throw new Error('ไม่มีชั่วโมงบินบนแผนที่');
       if (!(await pg.getByText('โอซาก้า + เกียวโต').count()) || (await pg.getByText('교').count())) throw new Error('ตัวอักษรภาษาอื่นยังหลุดมา');
       await shotAudit('ai-1-where');
-      await pg.getByText('เลือกแบบนี้').first().click(); await pg.waitForSelector('text=จะบินช่วงไหน', { timeout: 15000 }); await pg.waitForTimeout(400);
+      // talking first: the cards follow the conversation, and the button that goes on is always there
+      for (const q of ['ที่ไหนเหมาะกับเด็ก', 'แล้วอันไหนดีกว่า']) { const n = await pg.getByText('แนะนำที่นี่ที่สุด').count(); await pg.locator('textarea').last().fill(q); await pg.getByLabel('ส่ง', { exact: true }).click(); await pg.waitForFunction(n => [...document.querySelectorAll('*')].filter(e => !e.children.length && /แนะนำที่นี่ที่สุด/.test(e.textContent)).length > n, n, { timeout: 8000 }); await pg.waitForTimeout(900); }
+      await shotAudit('ai-1-talk'); await pg.getByText('ปัดการ์ดไปด้านข้างเพื่อดูอีก 2 แบบ').scrollIntoViewIfNeeded(); await pg.waitForTimeout(200); await shotAudit('ai-1-cards');
+      // the button follows the card on screen
+      await pg.getByText('โอซาก้า + เกียวโต', { exact: true }).last().evaluate(e => e.closest('[style]') && (() => { let p = e; while (p && p.scrollWidth <= p.clientWidth + 100) p = p.parentElement; p.scrollLeft = p.clientWidth - 20; })()); await pg.getByText('เลือก โอซาก้า + เกียวโต', { exact: true }).waitFor({ timeout: 3000 });
+      await pg.getByText('โตเกียว + ฟูจิ', { exact: true }).last().evaluate(e => { let p = e; while (p && p.scrollWidth <= p.clientWidth + 100) p = p.parentElement; p.scrollLeft = 0; }); await pg.getByText('เลือก โตเกียว + ฟูจิ', { exact: true }).last().waitFor({ timeout: 3000 });
+      const order = await pg.evaluate(() => { const y = t => Math.max(...[...document.querySelectorAll('*')].filter(e => !e.children.length && e.textContent.startsWith(t)).map(e => e.getBoundingClientRect().top)); return y('เวลาเดินทางโดยประมาณ') > y('แนะนำที่นี่ที่สุด'); });
+      if (!order) throw new Error('การ์ดปลายทางไม่ตามลงมาหลังคุย');
+      if (!(await pg.getByText('เลือก โตเกียว + ฟูจิ', { exact: true }).last().isVisible())) throw new Error('ปุ่มเลือกไม่อยู่บนจอ');
+      await pg.getByText('เลือก โตเกียว + ฟูจิ', { exact: true }).last().click(); await pg.waitForSelector('text=จะบินช่วงไหน', { timeout: 15000 }); await pg.waitForTimeout(400);
       await shotAudit('ai-2-flight');
       await pg.getByText('ไปเช้า กลับค่ำ', { exact: true }).click(); await pg.waitForSelector('text=ที่พักกี่ที่'); await pg.waitForTimeout(300);
       await shotAudit('ai-2-style');
       // one question at a time: tap, type an answer, tick several, then change an earlier one
       await pg.getByText('2 ที่', { exact: true }).click(); await pg.waitForSelector('text=จังหวะเที่ยว');
-      await pg.getByPlaceholder('หรือพิมพ์คำตอบเอง').fill('ตื่นสาย กลับเร็ว'); await pg.getByLabel('ส่ง', { exact: true }).click(); await pg.waitForSelector('text=ต้องมีในทริป'); await pg.waitForTimeout(400);
+      await pg.getByPlaceholder('พิมพ์คำตอบ').fill('ตื่นสาย กลับเร็ว'); await pg.getByLabel('ส่ง', { exact: true }).click(); await pg.waitForSelector('text=ต้องมีในทริป'); await pg.waitForTimeout(400);
       await shotAudit('ai-2-many');
-      await pg.getByText('ออนเซ็น', { exact: true }).click(); await pg.getByText('ต่อไป', { exact: true }).click(); await pg.waitForTimeout(500);
+      await pg.getByText('ออนเซ็น', { exact: true }).click(); await pg.getByPlaceholder('พิมพ์คำตอบ').fill('ร้านของเล่น'); await pg.getByText('ต่อไป', { exact: true }).click(); await pg.waitForTimeout(500);
       await pg.getByLabel(/^ที่พักกี่ที่: 2 ที่/).click(); await pg.getByText('1 ที่', { exact: true }).click(); await pg.waitForTimeout(500);
       await shotAudit('ai-2-done');
       await pg.evaluate(() => localStorage.setItem('dripMs', '60'));
@@ -283,12 +292,16 @@ async function seed(pg, trips) {
       await pg.getByText('อ่านรีวิวจริงใน Google Maps').scrollIntoViewIfNeeded(); await pg.waitForTimeout(200); await shotAudit('ai-3-place-end');
       if (!(await pg.getByText('เอาที่นี่ออก', { exact: true }).count())) throw new Error('ปุ่มในหน้ารายละเอียดไม่ตรงกับที่เลือกไว้');
       await pg.getByText('ปิด', { exact: true }).click(); await pg.waitForTimeout(500);
+      // typing in between: the new list still has the park the AI likes, and it must stay out
+      await pg.locator('textarea').last().fill('อยากได้ที่ใกล้โรงแรมกว่านี้'); await pg.getByLabel('ส่ง', { exact: true }).click();
+      await pg.waitForFunction(() => JSON.parse(localStorage.getItem('ideas:chat')).at(-1).role === 'assistant' && JSON.parse(localStorage.getItem('ideas:chat')).at(-2).text.includes('ใกล้โรงแรม'), null, { timeout: 20000 }); await pg.waitForTimeout(500);
+      await shotAudit('ai-3-again');
       await pg.getByText('จัดแผนจากที่เลือก (6)', { exact: true }).click(); await pg.waitForSelector('text=/กำลังจัดวันที่ [23]/', { timeout: 15000 });
       if (!(await pg.getByText('ร่างทริป').count())) throw new Error('แผนไม่ขึ้นทีละวัน');
       await shotAudit('ai-3-live');
       await pg.waitForSelector('text=อยากปรับตรงไหนอีกไหม', { timeout: 30000 }); await pg.evaluate(() => localStorage.removeItem('dripMs'));
-      const sent = await pg.evaluate(() => JSON.parse(localStorage.getItem('ideas:chat')).filter(m => m.role === 'user').slice(-2).map(m => m.text).join());
-      if (!sent.includes('ที่อยากไป: วัดเซ็นโซจิ, โตเกียวสกายทรี, ตลาดนอกสึกิจิ, สวนอุเอโนะ, teamLab Planets, ตรอกโอโมอิเดะ')) throw new Error('ที่ที่เลือกไม่ครบ: ' + sent);
+      const sent = await pg.evaluate(() => JSON.parse(localStorage.getItem('ideas:chat')).filter(m => m.role === 'user').slice(-3).map(m => m.text).join());
+      if (!sent.includes('ที่อยากไป: วัดเซ็นโซจิ, โตเกียวสกายทรี, สวนอุเอโนะ, teamLab Planets, ตลาดนอกสึกิจิ, ตรอกโอโมอิเดะ')) throw new Error('ที่ที่เลือกไม่ครบ: ' + sent);
       await pg.getByText('วัน 2', { exact: true }).click();
       await pg.getByText(/^(เดิน|รถ) \d+ นาที$/).first().waitFor({ timeout: 8000 });
       await pg.getByText('ถ้าฝนตก', { exact: true }).waitFor({ timeout: 8000 });
@@ -297,7 +310,7 @@ async function seed(pg, trips) {
       await pg.getByText('วัน 3', { exact: true }).click(); await pg.getByText('Tsukiji Sushiko', { exact: true }).waitFor({ timeout: 8000 }); await pg.getByText('Tsukiji Sushiko', { exact: true }).scrollIntoViewIfNeeded(); await pg.waitForTimeout(200); await shotAudit('ai-3-eat');
       if (await pg.getByText('ร้านไม่แน่ใจ', { exact: true }).count()) throw new Error('ร้านที่ AI ไม่รู้จักยังขึ้นมา');
       await pg.getByText('วัน 2', { exact: true }).click(); await pg.waitForTimeout(300);
-      for (const x of ['ที่พักกี่ที่: 1 ที่', 'จังหวะเที่ยว: ตื่นสาย กลับเร็ว', 'ออนเซ็น']) if (!sent.includes(x)) throw new Error('คำตอบไม่ครบ: ' + sent);
+      for (const x of ['ที่พักกี่ที่: 1 ที่', 'จังหวะเที่ยว: ตื่นสาย กลับเร็ว', 'ออนเซ็น, ร้านของเล่น']) if (!sent.includes(x)) throw new Error('คำตอบไม่ครบ: ' + sent);
       // where to sleep is shown, and can be changed
       if (!(await pg.getByText('คืนนี้พักที่').count())) throw new Error('แผนไม่แสดงที่พัก');
       await pg.getByText('ดูที่พักอื่น', { exact: true }).click(); await pg.getByText('Keio Plaza Hotel Tokyo', { exact: true }).waitFor(); await pg.getByText('เช็กราคาจริง', { exact: true }).scrollIntoViewIfNeeded(); await pg.waitForTimeout(300);
@@ -306,7 +319,7 @@ async function seed(pg, trips) {
       if (!(await pg.evaluate(() => { const s = JSON.parse(localStorage.getItem('ideas:plan')).stays; return s.length === 1 && s[0].name.startsWith('Keio') && s[0].nights.length === 3; }))) throw new Error('เปลี่ยนที่พักไม่ได้');
       // change one day only, then go back
       const askedFor = detailAsks.length;
-      await pg.getByText('วัน 2', { exact: true }).click(); await pg.getByText('เบาลง', { exact: true }).click(); await pg.waitForSelector('text=ปรับวัน 2 แล้ว', { timeout: 15000 }); await pg.waitForTimeout(500);
+      await pg.getByText('วัน 2', { exact: true }).click(); await pg.getByText('เบาลง', { exact: true }).click(); await pg.getByText('ปรับแผนตามที่เลือก (1)', { exact: true }).click(); await pg.waitForSelector('text=ปรับวัน 2 แล้ว', { timeout: 15000 }); await pg.waitForTimeout(500);
       await shotAudit('ai-3-tuned');
       const planNow = () => pg.evaluate(() => JSON.parse(localStorage.getItem('ideas:plan')).days.map(d => d.items.length).join());
       if (detailAsks.length !== askedFor + 1) throw new Error(`เติมรายละเอียดใหม่ ${detailAsks.length - askedFor} วัน แทนที่จะเป็นวันเดียว`);
@@ -330,7 +343,9 @@ async function seed(pg, trips) {
       // the swapped stop is in the chat the AI reads next, and saving a changed plan updates the same trip
       if (!(await pg.evaluate(() => localStorage.getItem('ideas:chat').includes('Ueno Zoo')))) throw new Error('ที่ที่สลับไม่อยู่ในแชต');
       await pg.goto('http://localhost:8099/ideas'); await pg.waitForSelector('text=ร่างทริป'); await pg.waitForTimeout(500); await pg.getByText('วัน 3', { exact: true }).click(); await pg.waitForTimeout(300);
-      await pg.getByLabel('ให้ AI เสนอที่อื่นแทน สวนอุเอโนะ').click(); await pg.getByText('KidZania', { exact: true }).click(); await pg.waitForTimeout(300);
+      const kids = pg.getByText('KidZania', { exact: true }), told = await kids.count(); await pg.getByLabel('ให้ AI เสนอที่อื่นแทน สวนอุเอโนะ').click(); // one is in the talk above
+      for (let i = 0; i < 50 && await kids.count() <= told; i++) await pg.waitForTimeout(100);
+      await kids.last().click(); await pg.waitForTimeout(300);
       pg.once('dialog', d => d.accept());
       await pg.getByText('อัปเดตทริปนี้', { exact: true }).click(); await pg.waitForURL(/\/trip\//, { timeout: 5000 }); await pg.waitForTimeout(500);
       const saved = await pg.evaluate(() => JSON.parse(localStorage.getItem('trips')));
@@ -380,13 +395,13 @@ async function seed(pg, trips) {
       await readIn('ไม่มีอะไร'); await pg.waitForSelector('text=/^ยังหาตั๋ว/');
       await readIn('TG640 3 เม.ย.'); await pg.waitForSelector('text=อ่านได้ตามนี้ ถูกไหม'); await pg.waitForTimeout(300);
       await audited('have-2-check');
-      await pg.getByText('ใช้ข้อมูลนี้', { exact: true }).click(); await pg.waitForSelector('text=เลือกแบบนี้', { timeout: 15000 }); await pg.waitForTimeout(700); await audited('have-3-where');
+      await pg.getByText('ใช้ข้อมูลนี้', { exact: true }).click(); await pg.waitForSelector('text=/^เลือก โตเกียว/', { timeout: 15000 }); await pg.waitForTimeout(700); await audited('have-3-where');
       if (await pg.getByText('```').count() || await pg.getByText('"flights"').count()) throw new Error('ข้อมูลดิบโผล่บนจอ');
-      await pg.getByText('เลือกแบบนี้').first().click(); await pg.waitForSelector('text=ที่พักกี่ที่', { timeout: 15000 });
+      await pg.getByText('เลือก โตเกียว + ฟูจิ', { exact: true }).last().click(); await pg.waitForSelector('text=ที่พักกี่ที่', { timeout: 15000 });
       if (await pg.getByText('จะบินช่วงไหน').count()) throw new Error('ถามเที่ยวบินทั้งที่มีตั๋วแล้ว');
       // from the question about flights: what was answered before stays
       await seed(pg, []); await pg.evaluate(() => localStorage.setItem('gemini_api_key', 'test'));
-      await pg.goto('http://localhost:8099/ideas?q=' + encodeURIComponent('ญี่ปุ่นต้นเมษา 4 คน')); await pg.getByText('เลือกแบบนี้').first().click({ timeout: 15000 });
+      await pg.goto('http://localhost:8099/ideas?q=' + encodeURIComponent('ญี่ปุ่นต้นเมษา 4 คน')); await pg.getByText('เลือก โตเกียว + ฟูจิ', { exact: true }).last().click({ timeout: 15000 });
       await pg.getByText('มีตั๋วแล้ว ใส่ข้อมูลตั๋ว', { exact: true }).click({ timeout: 15000 }); await pg.waitForTimeout(600); await readIn('TG640'); await pg.getByText('ใช้ข้อมูลนี้', { exact: true }).click(); await pg.waitForSelector('text=ที่พักกี่ที่'); await pg.waitForTimeout(600);
       if (!(await pg.getByText('ตามตั๋วที่ใส่ไว้', { exact: true }).count())) throw new Error('คำถามเที่ยวบินไม่ถูกตอบจากตั๋ว');
       await audited('have-4-ask');
@@ -438,17 +453,17 @@ async function seed(pg, trips) {
       failNext = true;
       await pg.goto('http://localhost:8099/ideas?q=' + encodeURIComponent('อยากไปญี่ปุ่นกับลูกเล็ก ไม่รู้ไปเมื่อไรดี')); await pg.waitForSelector('text=ลองอีกครั้ง', { timeout: 40000 }); await audited('ai-0-retry');
       failNext = false;
-      await pg.getByText('ลองอีกครั้ง', { exact: true }).click(); await pg.waitForSelector('text=เลือกช่วงนี้', { timeout: 40000 }); await pg.waitForTimeout(500);
+      await pg.getByText('ลองอีกครั้ง', { exact: true }).click(); await pg.waitForSelector('text=/^เลือก ต้นเมษายน/', { timeout: 40000 }); await pg.waitForTimeout(500);
       await audited('ai-0-when');
       await pg.getByLabel(/ยังไม่ได้บอกงบ/).click(); await pg.waitForTimeout(300); await audited('ai-0-brief');
       await pg.getByLabel(/ยังไม่ได้บอกเมื่อไร/).click(); await pg.waitForTimeout(300); await audited('ai-0-brief-when');
       await pg.getByLabel(/ยังไม่ได้บอกเมื่อไร/).click();
-      await pg.getByText('เลือกช่วงนี้', { exact: true }).click(); await pg.waitForSelector('text=เลือกแบบนี้', { timeout: 40000 }); await pg.waitForTimeout(500);
+      await pg.getByText('เลือก ต้นเมษายน ซากุระบาน', { exact: true }).click(); await pg.waitForSelector('text=/^เลือก โตเกียว/', { timeout: 40000 }); await pg.waitForTimeout(500);
       await audited('ai-0-then-where');
       if (await pg.getByText('2027-04-03', { exact: false }).count()) throw new Error('วันที่แบบ ISO โผล่บนจอ');
       let asked = false; pg.once('dialog', d => { asked = true; d.dismiss(); });
       await pg.getByText('เริ่มใหม่', { exact: true }).click(); await pg.waitForTimeout(300);
-      if (!asked || !(await pg.getByText('เลือกแบบนี้').count())) throw new Error('เริ่มใหม่ไม่ถามก่อน');
+      if (!asked || !(await pg.getByText('เลือก โตเกียว + ฟูจิ', { exact: true }).count())) throw new Error('เริ่มใหม่ไม่ถามก่อน');
       // leave while the AI is thinking, come back: the answer shows up by itself
       const chatLen = () => pg.evaluate(() => JSON.parse(localStorage.getItem('ideas:chat') || '[]').length);
       const startSlow = async () => {
@@ -459,7 +474,7 @@ async function seed(pg, trips) {
       await startSlow();
       await pg.getByLabel('กลับ', { exact: true }).last().click(); await pg.waitForTimeout(400); await pg.getByText('ทำต่อ', { exact: true }).click(); await pg.waitForTimeout(400);
       if (await pg.getByText('ลองอีกครั้ง', { exact: true }).count()) throw new Error('กลับมาระหว่างรอ AI แล้วขึ้นลองอีกครั้ง');
-      await pg.waitForSelector('text=เลือกแบบนี้', { timeout: 40000 });
+      await pg.waitForSelector('text=/^เลือก โตเกียว/', { timeout: 40000 });
       // start over while the AI is thinking: the late answer must not bring the old chat back
       await startSlow();
       pg.once('dialog', d => d.accept()); await pg.getByText('เริ่มใหม่', { exact: true }).last().click(); await pg.waitForTimeout(5000); slowMs = 0;

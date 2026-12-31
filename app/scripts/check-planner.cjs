@@ -22,6 +22,23 @@ is('one day comes back', show(P.tuned(plan, ans([3]), 'วันที่ 3: ล
 is('one day comes back, free text', show(P.tuned(plan, ans([3]), 'ขอพักบ่ายหน่อย')), only3);
 is('everything rewritten when only day 3 was asked', show(P.tuned(plan, ans([1, 2, 3, 4, 5, 6]), 'แก้วันที่ 3 ให้เบาลง')), only3);
 is('hotel stays when only day 3 was asked', P.tuned(plan, ans([1, 2, 3, 4, 5, 6], [{ name: 'Z', nights: [] }]), 'แก้วันที่ 3').stays[0].name, 'H');
+{ // the chosen city survives a remark
+  const old = { narrow: true, cities: [{ name: 'Tokyo' }], countries: ['JP'], brief: { where: 'โตเกียว' } }, vague = { narrow: false, cities: [], countries: ['JP'], brief: { where: 'ญี่ปุ่น' } };
+  is('city kept', [P.keepCity(old, vague, 'ขอใกล้โรงแรม'), P.keepCity(old, vague, 'ขอเมืองอื่น'), P.keepCity(old, { ...vague, countries: ['KR'] }, 'ไปเกาหลีดีกว่า')].map(x => x.cities.length).join(), '1,0,0');
+}
+{ // ticks survive later answers
+  const pl = (...n) => n.map(x => ({ name: x.replace('*', ''), kind: 'sight', pick: x.endsWith('*') }));
+  const first = pl('Alpha park*', 'Beta tower*', 'Gamma zoo', 'Delta lake');
+  let k = P.holdPicks(P.noPicks, 1, first, ['Alpha park', 'Gamma zoo']); k = { ...k, no: ['Beta tower'] };
+  is('a new list keeps my ticks', P.ticksFor(pl('Alpha park', 'Beta tower*', 'Gamma zoo', 'New one', 'New two*'), k, 3).join(), 'Alpha park,Gamma zoo,New two');
+  is('named again comes back', P.ticksFor(pl('Beta tower*'), { ...k, asked: 'ขอ Beta tower กลับมา' }, 3).join(), 'Beta tower');
+  is('left out stays out two lists later', P.ticksFor(pl('Beta tower*'), P.holdPicks(k, 3, pl('Alpha park'), ['Alpha park']), 3).join(), '');
+  const kk = { ...P.holdPicks(P.noPicks, 1, pl('Ueno Park Zoo', 'Ueno Park'), ['Ueno Park Zoo']), no: ['Ueno Park'] };
+  is('a longer name does not tick the shorter', `${P.ticksFor(pl('Ueno Park', 'Ueno Park Zoo'), kk, 3)}|${P.holdPicks(kk, 1, pl('Ueno Park Zoo', 'Ueno Park'), ['Ueno Park Zoo']).no}`, 'Ueno Park Zoo|Ueno Park');
+  is('asked to take out', `${P.keepsTicked('เลือกไว้แล้ว: A\nขอที่ในร่มเพิ่ม')} ${P.keepsTicked('เลือกไว้แล้ว: A\nเอา A ออก')}`, 'true false');
+  is('everything taken out is not ticked again', P.ticksFor(first, P.holdPicks(P.noPicks, 1, first, []), 3).join(), '');
+  is('more keeps what is ticked', P.parsePlaces(P.withTicked('x\n```places\n' + JSON.stringify(pl('New one')) + '\n```', first, ['Gamma zoo'])).map(p => p.name).join(), 'Gamma zoo,New one');
+}
 is('days 2 and 4', show(P.tuned(plan, ans([1, 2, 3, 4, 5, 6]), 'แก้วันที่ 2 กับ 4 หน่อย')), 'old1 new2 old3 new4 old5 old6');
 is('one tick names a day, one does not', show(P.tuned(plan, ans([2, 3]), 'ปรับแผน: วันที่ 3 ตัดเหลือ 3 ที่ / เพิ่มที่ในร่ม')), 'old1 new2 new3 old4 old5 old6');
 is('move between days', show(P.tuned(plan, ans([2, 4]), 'ย้ายสกายทรีไปวันที่ 4')), 'old1 new2 old3 new4 old5 old6');
@@ -54,6 +71,11 @@ is('one more day', show(P.tuned(plan, ans([7]), 'อยู่ต่ออีก 
   is('another hotel counts for the morning after', DT.daySig(plan, plan.days[5]) === DT.daySig(two, two.days[5]), false);
   is('other words for the same people', DT.daySig(plan, plan.days[0], 'ผู้ใหญ่ 2 ลูก 4 ขวบ') === DT.daySig(plan, plan.days[0], '3 คน มีเด็กเล็ก'), true);
   is('no wish in other words', P.withWish(plan, null, 'ขอบคุณครับ'), null);
+}
+{
+  const u = text => ({ role: 'user', text }), a = text => ({ role: 'assistant', text }), o = a('x\n```options\n[{"title":"T","base":"B","lat":1,"lon":1}]\n```'), at = c => c.indexOf(P.cardsAnswer(c));
+  is('words alone keep the cards', at([u('q'), o, u('ขอบคุณ'), a('ครับ')]), 1);
+  is('cards that were used stay away', at([u('q'), o, u('เลือก T (พักที่ B)'), a('ครับ')]), -1);
 }
 is('a stray date is refused', P.tuned(plan, P.cleanPlan({ stays: [], days: [day(9, 'q')] }), 'ขอพักบ่าย'), null);
 is('6 days 5 nights is not day 5', show(P.tuned(plan, ans([1, 2]), 'ทริป 6 วัน 5 คืนนี้ขอเบาลง')), 'new1 new2 old3 old4 old5 old6');
