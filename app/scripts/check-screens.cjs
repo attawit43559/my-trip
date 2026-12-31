@@ -319,7 +319,7 @@ async function seed(pg, trips) {
       if (!(await pg.evaluate(() => { const s = JSON.parse(localStorage.getItem('ideas:plan')).stays; return s.length === 1 && s[0].name.startsWith('Keio') && s[0].nights.length === 3; }))) throw new Error('เปลี่ยนที่พักไม่ได้');
       // change one day only, then go back
       const askedFor = detailAsks.length;
-      await pg.getByText('วัน 2', { exact: true }).click(); await pg.getByText('เบาลง', { exact: true }).click(); await pg.getByText('ปรับแผนตามที่เลือก (1)', { exact: true }).click(); await pg.waitForSelector('text=ปรับวัน 2 แล้ว', { timeout: 15000 }); await pg.waitForTimeout(500);
+      await pg.getByText('วัน 2', { exact: true }).click(); await pg.getByText('เบาลง', { exact: true }).click(); await pg.getByText('ปรับแผนตามที่เลือก (1)', { exact: true }).click(); await pg.waitForSelector('text=/วัน 2: /', { timeout: 15000 }); await pg.waitForTimeout(500);
       await shotAudit('ai-3-tuned');
       const planNow = () => pg.evaluate(() => JSON.parse(localStorage.getItem('ideas:plan')).days.map(d => d.items.length).join());
       if (detailAsks.length !== askedFor + 1) throw new Error(`เติมรายละเอียดใหม่ ${detailAsks.length - askedFor} วัน แทนที่จะเป็นวันเดียว`);
