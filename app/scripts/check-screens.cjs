@@ -182,10 +182,11 @@ function fakeWiki(route) {
   const q = new URL(route.request().url()).searchParams, say = pages => route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ query: { pages } }) });
   const files = q.get('titles')?.split('|') ?? ['File:Page 0 more1.jpg', 'File:Page 0 more2.jpg'];
   if (q.get('prop') === 'imageinfo') return say(files.map((title, i) => ({ title, index: i, imageinfo: [{ url: PIC + '#' + title, width: 2000, height: 1400, mime: 'image/jpeg', descriptionurl: 'https://commons.wikimedia.org/', extmetadata: { Artist: { value: '<a href="x">ช่างภาพตัวอย่าง</a>' }, LicenseShortName: { value: 'CC BY-SA 4.0' } } }] })));
-  return say((q.get('titles') || '').split('|').filter(Boolean).map(title => ({ title, thumbnail: { source: PIC }, pageimage: 'A.jpg', extract: 'A famous temple.', coordinates: [{ lat: 35.71, lon: 139.76 }] })));
+  return say((q.get('titles') || '').split('|').filter(t => t && !/ Tokyo$/.test(t)).map(title => ({ title, thumbnail: { source: PIC }, pageimage: 'A.jpg', extract: 'A famous temple.', coordinates: [{ lat: 35.71, lon: 139.76 }] })));
 }
 const INFO = { about: 'วัดเก่าแก่ที่สุดในโตเกียว มีโคมแดงยักษ์ที่ประตูคามินาริมง และถนนขนมนากามิเสะยาวราว 250 เมตร', best: ['โคมแดงประตูคามินาริมง', 'ขนมนิงเงียวยากิร้อน ๆ'], go: 'นั่งรถไฟใต้ดินสาย Ginza ลงสถานี Asakusa ทางออก 1 เดินต่อ 5 นาที', hours: 2, when: 'ก่อน 9 โมงเช้า คนยังน้อย', cost: 'เข้าฟรี', like: ['บรรยากาศเมืองเก่า', 'ของกินเดินไปชิมไป'], watch: ['คนแน่นช่วงบ่ายวันหยุด', 'พื้นหินบางช่วง เข็นรถเด็กลำบาก'] };
 
+const photoAsks = []; // places without an article: Google Maps has them
 async function seed(pg, trips) {
   await pg.goto('http://localhost:8099/'); await pg.evaluate(t => { localStorage.clear(); localStorage.setItem('trips', JSON.stringify(t)); }, trips);
 }
@@ -196,6 +197,12 @@ async function seed(pg, trips) {
   for (const [dev, w, h] of SIZES) {
     const pg = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: 'Asia/Bangkok' });
     await pg.route(/routing\.openstreetmap\.de/, fakeRoute); await pg.route(/wikipedia\.org|wikimedia\.org/, fakeWiki);
+    await pg.route(/functions\/v1\/place-photo/, r => { // Google Maps, through our server
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ headers: cors, body: 'ok' });
+      const q = r.request().postDataJSON().query; photoAsks.push(q);
+      return r.fulfill({ contentType: 'application/json', headers: cors, body: JSON.stringify({ place: { name: q, type: /Rootser/.test(q) ? 'สนามเด็กเล่น' : 'แหล่งท่องเที่ยว', food: false, closed: /KidZania/.test(q) ? 'forever' : null, url: 'https://maps.google.com/?cid=1' }, photo: { url: PIC, by: 'ช่างภาพบน Google', byUrl: 'https://maps.google.com/maps/contrib/1' } }) });
+    });
     await pg.addInitScript(drip);
     const errs = []; pg.on('pageerror', e => errs.push(e.message)); pg.on('console', m => m.type() === 'error' && !/Failed to load resource|tile|openstreetmap/i.test(m.text()) && errs.push(m.text()));
     for (const [scr, url, trips] of ONLY_FLOWS ? [] : SCREENS) {
@@ -325,7 +332,7 @@ async function seed(pg, trips) {
       if (!(await pg.getByText('อยากไปที่ไหนบ้าง').count())) throw new Error('รายการให้เลือกหายไปตอนคุย');
       const was = await pg.getByText(/^จัดแผนจากที่เลือก/).innerText(); await pg.getByLabel('เพิ่มในรายการ KidZania').click(); await pg.waitForTimeout(400);
       if (await pg.getByText(/^จัดแผนจากที่เลือก/).innerText() === was || !(await store('ideas:chat'))[1].text.includes('KidZania')) throw new Error('เพิ่มจากที่คุยแล้วไม่เข้ารายการ');
-      await say('Rootser แนะนำมั้ย'); await pg.waitForSelector('text=ยังไม่รู้ว่าเป็นที่เที่ยวหรือร้านอาหาร'); await pg.waitForTimeout(700); await audited('talk-2-unknown');
+      await say('Rootser แนะนำมั้ย'); await pg.waitForSelector('text=/Google Maps: .*สนามเด็กเล่น/'); await pg.waitForTimeout(700); await audited('talk-2-unknown');
       if (await pg.getByText('คาเฟ่ที่ดีมาก').count()) throw new Error('ชมที่ที่ไม่รู้จัก');
       await say('https://example.com/rootser'); await pg.waitForSelector('text=ข้อมูลจากลิงก์ที่ส่งมา'); await pg.waitForTimeout(700); await audited('talk-3-link');
       await pg.getByLabel('เพิ่มในรายการ Rootser').last().click(); await pg.waitForTimeout(400);

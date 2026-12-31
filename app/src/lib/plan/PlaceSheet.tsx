@@ -5,6 +5,7 @@ import { ActivityIndicator, Image, Linking, Modal, Platform, Pressable, ScrollVi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { mapsLink, PlaceInfo } from '../planner';
 import { Base, outing, roughHours, roughMinutes } from '../outing';
+import { closedText, GPlace, onGoogle } from '../gmaps';
 import { article, HEADERS, morePhotos, Photo, WikiPlace, wikiLink } from '../wiki';
 import { legFar, minutes, routeLinkFrom, useLegs } from '../routes';
 import { C, F } from '../theme';
@@ -24,6 +25,7 @@ export default function PlaceSheet({ place, base, about, onAsk, onClose, pick }:
   const [pics, setPics] = useState<Photo[] | null>(null); // null while looking
   const [at, setAt] = useState(0);
   const [wiki, setWiki] = useState<WikiPlace | null>(null);
+  const [maps, setMaps] = useState<GPlace | null>(null);
   const [info, setInfo] = useState<PlaceInfo | null>(null);
   const [err, setErr] = useState(false);
   const [round, setRound] = useState(0);
@@ -34,14 +36,19 @@ export default function PlaceSheet({ place, base, about, onAsk, onClose, pick }:
   useEffect(() => {
     let live = true;
     (async () => {
-      const look = article(place).catch(() => null);
+      let quiet = false; // Wikipedia did not answer, which is not the same as having no photo
+      const look = article(place).catch(() => { quiet = true; return null; });
       look.then(async w => {
         if (!live) return;
         setWiki(w);
         const lead = w?.lead ? [w.lead] : [];
-        if (lead.length || !w) setPics(lead); // the main photo is there at once, the others follow
-        const list = w ? await morePhotos(w).catch(() => []) : [];
-        if (live) setPics([...lead, ...list]);
+        if (lead.length) setPics(lead); // the main photo is there at once, the others follow
+        const list = w ? await morePhotos(w).catch(() => { quiet = true; return []; }) : [];
+        if (!live) return;
+        if (lead.length || list.length) { setPics([...lead, ...list]); return; }
+        const g = quiet ? null : await onGoogle(place);
+        if (!live) return;
+        setMaps(g); setPics(g?.photo ? [{ url: g.photo.url, by: g.photo.by || 'Google Maps', licence: g.photo.by ? 'Google Maps' : '', page: g.photo.byUrl ?? g.url ?? mapsLink(place.place_query || place.name) }] : []);
       });
       const key = `${place.name}|${place.place_query ?? ''}|${base?.name ?? ''}|${about}`;
       try {
@@ -87,6 +94,7 @@ export default function PlaceSheet({ place, base, about, onAsk, onClose, pick }:
             </View>
           )}
           <View style={s.body}>
+            {maps && <View style={{ gap: 2 }}>{closedText(maps) && <Text style={s.verdict}>{closedText(maps)}</Text>}<Text style={s.small}>{['Google Maps: ' + maps.name, maps.type].filter(Boolean).join(' · ')}</Text></View>}
             {pics?.length === 0 && <Text style={s.small}>ยังไม่มีรูปที่ใช้ได้ของที่นี่ ดูรูปใน Google Maps ได้จากปุ่มด้านล่าง</Text>}
 
             {o && (

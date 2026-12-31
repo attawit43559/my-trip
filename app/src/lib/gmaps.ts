@@ -1,0 +1,38 @@
+// A photo and the real type of a place from Google Maps, through our own server (place-photo), which holds the key and
+// the daily cap. Only for places Wikipedia has no photo of. Google does not allow keeping its content, so it lives in
+// memory until the app is closed; the photographer and "Google Maps" are always shown with a photo.
+import { supabase } from './supabase';
+
+export type GPhoto = { url: string; by: string; byUrl: string | null };
+export type GPlace = { name: string; type: string | null; food: boolean | null; closed: 'forever' | 'now' | null; url: string | null; photo: GPhoto | null };
+type Ask = { name: string; place_query?: string; lat?: number | null; lon?: number | null };
+type Answer = { off?: string; place?: Omit<GPlace, 'photo'> | null; photo?: GPhoto | null };
+
+const known = new Map<string, { at: number; job: Promise<GPlace | null> }>();
+let restUntil = 0; // nothing left today, or not set up yet: leave the server alone for a while
+/** null when Google does not know it, or there is nothing left for today. */
+export function onGoogle(p: Ask): Promise<GPlace | null> {
+  const query = (p.place_query || p.name).trim(), key = `${query}|${p.lat?.toFixed(1) ?? ''}|${p.lon?.toFixed(1) ?? ''}`, hit = known.get(key);
+  if (hit && Date.now() - hit.at < 45 * 60000) return hit.job; // the address of a photo stops working after a while
+  if (!supabase || Date.now() < restUntil) return Promise.resolve(null);
+  const job = (async () => {
+    const call = supabase!.functions.invoke<Answer>('place-photo', { body: { query, lat: p.lat, lon: p.lon } });
+    const res = await Promise.race([call, new Promise<null>(r => setTimeout(() => r(null), 12000))]);
+    if (!res || res.error || !res.data || res.data.off) {
+      known.delete(key);
+      restUntil = Date.now() + (res?.data?.off === 'today' ? 30 : 5) * 60000;
+      return null;
+    }
+    return res.data.place ? { ...res.data.place, photo: res.data.photo?.url ? res.data.photo : null } : null;
+  })().catch(() => { known.delete(key); return null; });
+  known.set(key, { at: Date.now(), job });
+  return job;
+}
+export const closedText = (g: GPlace | null | undefined) => (g?.closed === 'forever' ? 'Google Maps ระบุว่าปิดถาวรแล้ว' : g?.closed === 'now' ? 'Google Maps ระบุว่าปิดชั่วคราว' : null);
+/** Photos for the first few places of a list, one after another; stops when there is nothing left for today. */
+export function watchGoogle(places: Ask[], onGot: (name: string, g: GPlace) => void): () => void {
+  let live = true;
+  (async () => { for (const p of places.slice(0, 6)) { if (!live) return; const g = await onGoogle(p); if (live && g) onGot(p.name, g); } })();
+  return () => { live = false; };
+}
+export const credit = (g: GPhoto) => `ภาพ: ${g.by ? `${g.by} · ` : ''}Google Maps`;

@@ -61,3 +61,12 @@ Nager.Date holidays + the bundled Thai list and events, with no climate.
   yearly dates are marked "same dates every year; programme not yet published". After editing, run
   `scripts/build_seed.py` and paste `events-seed.sql`.
 - Reports: `reportFact(kind, ref, message)` in `src/lib/facts.ts` saves a "this is wrong" report (signed in only).
+
+# Place photos (Google Maps)
+
+`place-photo` gives one photo and the real type of a place Wikipedia has no photo of. Without the steps below the app simply shows no such photos.
+1. SQL Editor > New query > paste `google.sql` > Run (daily counter).
+2. Edge Functions > Secrets: add `GOOGLE_MAPS_KEY` (a key limited to Places API (New)). Never put it in the app or in git.
+3. Edge Functions > Deploy a new function > Via Editor: name it `place-photo`, paste `functions/place-photo/index.ts`, Deploy, turn **Verify JWT off**.
+- Caps: 30 photos and 150 detail lookups a day, under Google's free 1,000 and 5,000 a month. Do not use the same billing account for other Places calls.
+- Google's content is not stored; the photographer and "Google Maps" are shown with every photo, and never on our own map.

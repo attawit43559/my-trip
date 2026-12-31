@@ -69,10 +69,10 @@ const made = (page: Page, lang: 'en' | 'th', info: Info[]): WikiPlace => {
   // No photographer and licence, no photo.
   return { title: page.title, lang, thumb: lead && page.thumbnail?.source, file: lead && page.pageimage, intro: page.extract ?? '', lead: lead && photo(lead) };
 };
-/** Like thumbs(), but tries again a little later when Wikimedia is busy. onGot is called with what there is so far. */
-export function watchThumbs(places: Wanted[], onGot: (x: Record<string, WikiPlace>) => void): () => void {
+/** Like thumbs(), but tries again a little later when Wikimedia is busy. onGot is called with what there is so far; last = Wikipedia has answered about all of them. */
+export function watchThumbs(places: Wanted[], onGot: (x: Record<string, WikiPlace>, last: boolean) => void): () => void {
   let live = true, tries = 0, t: ReturnType<typeof setTimeout>;
-  const go = () => thumbs(places).then(x => { if (!live) return; onGot(x.got); if (!x.whole && tries++ < 3) t = setTimeout(go, 20000 * tries); }, () => {});
+  const go = () => thumbs(places).then(x => { if (!live) return; const more = !x.whole && tries++ < 3; onGot(x.got, x.whole); if (more) t = setTimeout(go, 20000 * tries); }, () => {});
   go();
   return () => { live = false; clearTimeout(t); };
 }
