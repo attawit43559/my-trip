@@ -5,7 +5,7 @@ import { supabase } from './supabase';
 
 export type GPhoto = { url: string; by: string; byUrl: string | null };
 export type GPlace = { name: string; type: string | null; food: boolean | null; closed: 'forever' | 'now' | null; url: string | null; photo: GPhoto | null };
-type Ask = { name: string; place_query?: string; lat?: number | null; lon?: number | null };
+type Ask = { name: string; area?: string; place_query?: string; lat?: number | null; lon?: number | null };
 type Answer = { off?: string; place?: Omit<GPlace, 'photo'> | null; photo?: GPhoto | null };
 
 const COMMON = /^(the|cafe|café|coffee|restaurant|hotel|resort|park|garden|farm|museum|market|temple|shrine|tower|zoo|beach|bar|shop|house|คาเฟ่|ร้าน|ร้านอาหาร|สวน|ฟาร์ม|วัด|ตลาด)$/;
@@ -14,13 +14,33 @@ export const sameName = (asked: string, got: string) => {
   return !!own && got.toLowerCase().normalize('NFKC').includes(own);
 };
 
-const keyOf = (p: Ask) => `${(p.place_query || p.name).trim()}|${p.lat?.toFixed(1) ?? ''}|${p.lon?.toFixed(1) ?? ''}`;
+// Without the area, which the list has and the day plan has not: the same place is not to be paid for twice.
+const keyOf = (p: Ask) => `${mapQuery({ ...p, area: '' })}|${p.lat?.toFixed(1) ?? ''}|${p.lon?.toFixed(1) ?? ''}`;
+const thai = (t: string) => /[\u0e01-\u0e2e]/.test(t);
+const inThailand = (p: Ask) => typeof p.lat === 'number' && typeof p.lon === 'number' && p.lat > 5.5 && p.lat < 20.5 && p.lon > 97.3 && p.lon < 105.7;
+/** What to look a place up by. The AI spells Thai places in English its own way and sometimes writes another one's name; the Thai name is the real one. */
+export const mapQuery = (p: Ask) => (inThailand(p) && thai(p.name) ? `${p.name.replace(/\s*\(.*?\)/g, '')} ${p.area ?? ''}` : p.place_query || p.name).trim();
+// Only the consonants: vowels and tone marks are written differently from one source to the next. Common words say nothing.
+const bones = (t: string) => t.replace(/ร้านอาหาร|ร้าน|คาเฟ่|กาแฟ|ครัว|โรงแรม|ก๋วยเตี๋ยวเรือ|ก๋วยเตี๋ยว|สเต็ก|ส้มตำ|บ้าน|สวน|ฟาร์ม|วัด|ตลาด|รีสอร์ท|น้ำตก|อุทยานแห่งชาติ|พิพิธภัณฑ์|เขาใหญ่|ปากช่อง/g, '').replace(/[^\u0e01-\u0e2e]/g, '');
+/** Whether two Thai names can be the same place. true when there is nothing to compare. */
+export const alikeThai = (a: string, b: string) => {
+  if (!thai(a) || !thai(b)) return true;
+  let x = bones(a), y = bones(b);
+  if ((!x && /[a-z]{3}/i.test(a)) || (!y && /[a-z]{3}/i.test(b))) return true; // the name itself is in English
+  if (x.length < 2 || y.length < 2) { x = a.replace(/[^\u0e01-\u0e2e]/g, ''); y = b.replace(/[^\u0e01-\u0e2e]/g, ''); }
+  const pairs = (t: string) => new Set(Array.from({ length: t.length - 1 }, (_, i) => t.slice(i, i + 2))), p = pairs(x), q = pairs(y);
+  return [...p].filter(t => q.has(t)).length > Math.min(p.size, q.size) / 2;
+};
 const FRESH = 45 * 60000; // the address of a photo stops working after a while
 const known = new Map<string, { at: number; job: Promise<GPlace | null> }>();
 let restUntil = 0; // nothing left today, or not set up yet: leave the server alone for a while
 /** null when Google does not know it, or there is nothing left for today. */
-export function onGoogle(p: Ask): Promise<GPlace | null> {
-  const query = (p.place_query || p.name).trim(), key = keyOf(p), hit = known.get(key);
+export async function onGoogle(p: Ask): Promise<GPlace | null> {
+  const g = await ask(p);
+  return g && inThailand(p) && !alikeThai(p.name, g.name) ? null : g; // another place nearby: no photo is better than a wrong one
+}
+function ask(p: Ask): Promise<GPlace | null> {
+  const query = mapQuery(p), key = keyOf(p), hit = known.get(key);
   if (hit && Date.now() - hit.at < FRESH) return hit.job;
   if (!supabase || Date.now() < restUntil) return Promise.resolve(null);
   const job = (async () => {

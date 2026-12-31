@@ -26,7 +26,10 @@ export function usePics(places: Wanted[], { on = true, google = 'all' }: { on?: 
     });
     return () => { end(); stop(); };
   }, [names, google]); // eslint-disable-line react-hooks/exhaustive-deps
-  return name => ({ wiki: wiki[name]?.thumb, maps: maps[name], none: !!names && done === names && !wiki[name]?.thumb && !maps[name]?.photo });
+  // One Google place for two names: only one of them can be right, so neither shows its photo.
+  const twice = (name: string) => { const u = maps[name]?.url; return !!u && Object.entries(maps).some(([n, g]) => n !== name && g.url === u && places.some(p => p.name === n)); };
+  const mapsOf = (name: string): GPlace | undefined => (twice(name) ? { ...maps[name], photo: null } : maps[name]);
+  return name => ({ wiki: wiki[name]?.thumb, maps: mapsOf(name), none: !!names && done === names && !wiki[name]?.thumb && !mapsOf(name)?.photo });
 }
 
 export default function Thumb({ wiki, maps, none, size = 72 }: { wiki?: string; maps?: GPlace | null; none?: boolean; size?: number }) {

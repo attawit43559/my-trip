@@ -5,7 +5,7 @@ import { ActivityIndicator, Image, Linking, Modal, Platform, Pressable, ScrollVi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { mapsLink, PlaceInfo } from '../planner';
 import { Base, outing, roughHours, roughMinutes } from '../outing';
-import { closedText, GPlace, onGoogle } from '../gmaps';
+import { closedText, GPlace, mapQuery, onGoogle } from '../gmaps';
 import { article, HEADERS, morePhotos, Photo, WikiPlace, wikiLink } from '../wiki';
 import { legFar, minutes, routeLinkFrom, useLegs } from '../routes';
 import { C, F } from '../theme';
@@ -48,7 +48,7 @@ export default function PlaceSheet({ place, base, about, onAsk, onClose, pick }:
         if (lead.length || list.length) { setPics([...lead, ...list]); return; }
         const g = quiet ? null : await onGoogle(place);
         if (!live) return;
-        setMaps(g); setPics(g?.photo ? [{ url: g.photo.url, by: g.photo.by || 'Google Maps', licence: g.photo.by ? 'Google Maps' : '', page: g.photo.byUrl ?? g.url ?? mapsLink(place.place_query || place.name) }] : []);
+        setMaps(g); setPics(g?.photo ? [{ url: g.photo.url, by: g.photo.by || 'Google Maps', licence: g.photo.by ? 'Google Maps' : '', page: g.photo.byUrl ?? g.url ?? mapsLink(mapQuery(place)) }] : []);
       });
       const key = `${place.name}|${place.place_query ?? ''}|${base?.name ?? ''}|${about}`;
       try {
@@ -126,7 +126,7 @@ export default function PlaceSheet({ place, base, about, onAsk, onClose, pick }:
               <Part title="เดินทางอย่างไร">
                 {leg && <Text style={s.text}>{leg.by === 'walk' ? 'เดิน' : 'รถยนต์'} {minutes(leg.min)} ({legFar(leg)}) จาก{base!.name}{leg.by === 'car' ? ' ยังไม่รวมรถติด' : ''}</Text>}
                 {!!info?.go && <Text style={s.text}>{info.go}</Text>}
-                <Pressable style={s.pill} onPress={() => open(routeLinkFrom(base, place.place_query || place.name))} accessibilityRole="link">
+                <Pressable style={s.pill} onPress={() => open(routeLinkFrom(base, mapQuery(place)))} accessibilityRole="link">
                   <Text style={s.pillT}>ดูเส้นทางใน Google Maps</Text><Icon name="arrowUpRight" size={14} color={C.ink} />
                 </Pressable>
               </Part>
@@ -143,7 +143,7 @@ export default function PlaceSheet({ place, base, about, onAsk, onClose, pick }:
               {!!info?.like.length && <><Text style={s.sub}>จุดที่คนมักชอบ</Text><List items={info.like} /></>}
               {!!info?.watch.length && <><Text style={s.sub}>ควรรู้ก่อนไป</Text><List items={info.watch} /></>}
               {!!(info?.like.length || info?.watch.length) && <Text style={s.small}>สรุปโดย AI ไม่ใช่รีวิวจากผู้ใช้จริง ราคาและเวลาเปิดควรเช็กอีกครั้ง</Text>}
-              <Pressable style={s.pill} onPress={() => open(mapsLink(place.place_query || place.name))} accessibilityRole="link">
+              <Pressable style={s.pill} onPress={() => open(mapsLink(mapQuery(place)))} accessibilityRole="link">
                 <Text style={s.pillT}>อ่านรีวิวจริงใน Google Maps</Text><Icon name="arrowUpRight" size={14} color={C.ink} />
               </Pressable>
             </Part>
