@@ -8,6 +8,7 @@ const P = {}, V = {}, T = {}, also = { './dates': dates, './geo/home': home, './
 Object.assign(V, load('have.ts', also)); Object.assign(T, load('travel.ts', also)); Object.assign(P, load('planner.ts', also));
 Object.assign(also, { './ai': { AiError: Error } });
 const K = load('talk.ts', also);
+const G = load('gmaps.ts', { './supabase': {} });
 const D = n => `2027-04-0${n}`;
 const day = (n, name) => ({ date: D(n), theme: '', items: [{ time: '09:00', name, place_query: name, type: 'sight' }] });
 const plan = P.cleanPlan({ title: 'x', start: D(1), end: D(6), stays: [{ name: 'H', area: '', nights: [1, 2, 3, 4, 5].map(D) }], days: [1, 2, 3, 4, 5, 6].map(n => day(n, 'old' + n)) });
@@ -29,6 +30,7 @@ is('one more day', show(P.tuned(plan, ans([7]), 'อยู่ต่ออีก 
 is('a stray date is refused', P.tuned(plan, P.cleanPlan({ stays: [], days: [day(9, 'q')] }), 'ขอพักบ่าย'), null);
 is('6 days 5 nights is not day 5', show(P.tuned(plan, ans([1, 2]), 'ทริป 6 วัน 5 คืนนี้ขอเบาลง')), 'new1 new2 old3 old4 old5 old6');
 // ---- talking about places ----
+is('another cafe is not this one', [['Rootser Khaoyai', 'Rootser Khaoyai'], ['Zzqx Cafe 9981', '9981 Coffee Cafe'], ['Cafe Rootser', 'ROOTSER'], ['สวนสัตว์เปิดเขาเขียว', 'สวนสัตว์เปิดเขาเขียว']].map(([a, b]) => G.sameName(a, b)).join(), 'true,false,true,true');
 is('maps link with a pin', JSON.stringify(K.readMapsUrl('https://www.google.com/maps/place/Rootser+Khaoyai/@14.5,101.4,17z/data=!3m1!4b1!3d14.5123!4d101.4321?entry=ttu')), '{"name":"Rootser Khaoyai","lat":14.5123,"lon":101.4321}');
 is('maps link with a query', K.readMapsUrl('https://maps.google.com/?q=Rootser+Khaoyai&ftid=0x1:0x2').name, 'Rootser Khaoyai');
 is('the link an iPhone shares', K.readMapsUrl('https://maps.google.com?q=G9R8+92+Rootser+Khaoyai+Mu+Si,+Pak+Chong+District&ftid=0x1:0x2&g_st=il').name, 'Rootser Khaoyai Mu Si, Pak Chong District');

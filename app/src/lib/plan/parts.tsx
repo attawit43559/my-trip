@@ -15,6 +15,7 @@ import PlanMap, { located } from '../PlanMap';
 import { kmBetween } from '../geo/home';
 import { legFar, legLink, legText, useLegs } from '../routes';
 import { Base, outing, roughHours, roughMinutes } from '../outing';
+import { closedText, credit, GPlace, watchGoogle } from '../gmaps';
 import { HEADERS, watchThumbs, WikiPlace } from '../wiki';
 import OptionMap from './OptionMap';
 import PlaceSheet, { AskInfo, Seen } from './PlaceSheet';
@@ -194,11 +195,18 @@ const KINDS: [Place['kind'], string][] = [['sight', 'ที่เที่ยว
 export function PlacePicker({ places, on, onToggle, days, full, base, about, onAsk, disabled }: { places: Place[]; on: string[]; onToggle: (name: string) => void; days: number; full: number; /* days left after the flights */ base: Base | null; about: string; onAsk: AskInfo; disabled?: boolean }) {
   const [open, setOpen] = useState<Place | null>(null);
   const [pics, setPics] = useState<Record<string, WikiPlace>>({});
+  const [maps, setMaps] = useState<Record<string, GPlace>>({});
   // Photos are fetched once the list is complete: all of them together.
   const names = disabled ? '' : places.map(p => p.name).join('|');
   useEffect(() => {
     if (!names) return;
-    return watchThumbs(places, setPics);
+    let stop = () => {};
+    const end = watchThumbs(places, (got, last) => {
+      setPics(got);
+      // What Wikipedia has no photo of is looked up on Google Maps, which has a small daily amount.
+      if (last) stop = watchGoogle(places.filter(p => !got[p.name]?.thumb), (n, g) => setMaps(m => ({ ...m, [n]: g })));
+    });
+    return () => { end(); stop(); };
   }, [names]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <View style={{ gap: 14 }}>
@@ -211,7 +219,7 @@ export function PlacePicker({ places, on, onToggle, days, full, base, about, onA
         return list.length > 0 && (
           <View key={kind} style={{ gap: 8 }}>
             <Text style={s.kind}>{title}</Text>
-            {list.map(p => <PlaceRow key={p.name} place={p} thumb={pics[p.name]?.thumb} base={base} on={on.includes(p.name)} disabled={disabled} onToggle={() => onToggle(p.name)} onOpen={() => setOpen(p)} />)}
+            {list.map(p => <PlaceRow key={p.name} place={p} thumb={pics[p.name]?.thumb} maps={maps[p.name]} base={base} on={on.includes(p.name)} disabled={disabled} onToggle={() => onToggle(p.name)} onOpen={() => setOpen(p)} />)}
           </View>
         );
       })}
@@ -219,17 +227,20 @@ export function PlacePicker({ places, on, onToggle, days, full, base, about, onA
     </View>
   );
 }
-function PlaceRow({ place: p, thumb, base, on, disabled, onToggle, onOpen }: { place: Place; thumb?: string; base: Base | null; on: boolean; disabled?: boolean; onToggle: () => void; onOpen: () => void }) {
+function PlaceRow({ place: p, thumb, maps, base, on, disabled, onToggle, onOpen }: { place: Place; thumb?: string; maps?: GPlace; base: Base | null; on: boolean; disabled?: boolean; onToggle: () => void; onOpen: () => void }) {
   const way = base && typeof p.lat === 'number' && typeof p.lon === 'number' ? roughMinutes(base, { lat: p.lat, lon: p.lon }) : null;
   const o = p.hours ? outing(p.hours, way) : null;
   return (
     <View style={[s.place, on && s.cardOn, disabled && { opacity: 0.4 }]}>
       <Pressable style={s.placeTop} disabled={disabled} onPress={onToggle} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
+        {!thumb && maps?.photo && <Image source={{ uri: maps.photo.url }} style={s.thumb} accessibilityIgnoresInvertColors />}
         {!!thumb && <Image source={{ uri: thumb, headers: HEADERS }} style={s.thumb} accessibilityIgnoresInvertColors />}
         <View style={{ flex: 1 }}>
           <Text style={s.choiceT}>{p.name}</Text>
           {!!(p.area || p.why) && <Text style={s.small}>{[p.area, p.why].filter(Boolean).join(' · ')}</Text>}
           {o && <Text style={[s.small, { color: C.ink }]}>เที่ยว {roughHours(o.visit)}{way != null ? ` · รวมเดินทางราว ${roughHours(o.total)}` : ''}{o.heavy ? ` (${o.verdict})` : ''}</Text>}
+          {closedText(maps) && <Text style={[s.small, { fontFamily: F.bold, color: C.ink }]}>{closedText(maps)}</Text>}
+          {!thumb && maps?.photo && <Text style={s.small}>{credit(maps.photo)}</Text>}
         </View>
         <View style={[s.box, on && s.boxOn]}>{on && <Icon name="check" size={13} color={C.bg} width={2.6} />}</View>
       </Pressable>
