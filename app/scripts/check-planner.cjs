@@ -260,5 +260,26 @@ is('half hours', [20, 30, 95, 120].map(O.roughHours).join().replace(/\u00a0/g, '
   for (const [title, q, area, yes] of [['Shibuya', 'Ichiran, Shibuya, Tokyo, Japan', 'ชิบูยา', false], ['Shibuya Crossing', 'Shibuya Crossing, Shibuya, Tokyo', '', true], ['Ueno', 'Ueno Zoo Tokyo Japan', 'Ueno', false], ['Ueno Zoo', 'Ueno Zoo Tokyo Japan', 'Ueno', true], ['Tokyo', 'Ichiran Shibuya Tokyo', '', false], ['Sensō-ji', 'Senso-ji Temple, Tokyo', '', true]]) is(`article ${title} for ${q}`, W.about(title, { name: '', place_query: q, area }), yes);
   r = await go(async m => { if (m === 'a') E(404); });
   is('a model that is gone does not stop the others', `${r.v} ${r.used}`, 'b2 ab');
+  // An answer may not say more than it did.
+  for (const [t, yes] of [['กำลังปรับรายละเอียดคาเฟ่ในวันที่ 18 ให้เรียบร้อยครับ', true], ['ผมเพิ่ม Yellow Submarine Coffee Tank ให้ในวันที่ 18 เรียบร้อยแล้วครับ', true], ['ขออภัยครับ ผมใส่ร้านให้แล้วครับ', true], ['แนะนำให้เปลี่ยนไปเที่ยวในร่มแทนครับ', false], ['วันที่ 2 เดินไม่ไกล เหมาะกับเด็กเล็กครับ', false], ['ผมไม่รู้จักคาเฟ่แถวนั้นที่ยืนยันได้ ยังไม่ได้แก้แผนครับ', false], ['แผนวันที่ 2 จัดไว้ให้เดินน้อยแล้วครับ', false], ['กาแฟแก้วละ 500 เยน รวมภาษีแล้วครับ', false], ['ร้านแนะนำคือ Ichiran กินเสร็จแล้วเดินต่อ 5 นาทีครับ', false], ['นำร่มไปด้วยครับ', false], ['เอารถเข็นเด็กไปได้ครับ', false], ['นำ PB Valley ออกให้เรียบร้อยแล้วครับ', true]]) is(`claims a change: ${t}`, P.claimsChange(t), yes);
+  const said = 'ผมเพิ่ม Yellow Submarine Coffee Tank ให้แล้วครับ', with3 = { ...plan, days: plan.days.map((d, i) => (i === 2 ? { ...d, items: [...d.items, { ...d.items[0], time: '10:00', name: 'Yellow Submarine Coffee Tank' }] } : d)) };
+  is('named but not in the plan', P.notPutIn(said, plan).join(), 'Yellow Submarine Coffee Tank'); is('named and in the plan', P.notPutIn(said, with3).length, 0);
+  is('asked where it is', /วัน 3 เวลา 10:00/.test(P.whereIs(said, 'ไม่เห็นมีเลย', with3)), true); is('not there: no pointing', P.whereIs(said, 'ไม่เห็นมีเลย', plan), null);
+  is('what changed, counted', P.changeNote(plan, with3), 'วัน 3: เพิ่ม Yellow Submarine Coffee Tank');
+  is('a landmark is not a stop', P.notPutIn('เพิ่มคาเฟ่ใกล้ Tokyo Station ให้แล้วครับ', plan).length, 0); is('nor is it where the cafe is', P.whereIs('ผมเพิ่มคาเฟ่ใกล้ Yellow Submarine Coffee Tank ให้แล้วครับ', 'ไม่เห็นคาเฟ่เลย', with3), null);
+  // A whole turn: the model claims a cafe twice over; the plan and the words must agree in the end.
+  const turn = async (first, fixed, ask) => { const Q = {}, w = { ...also, './planner': Q, './ai': { AiError: Error, MODELS: ['a'], stream: async () => ({ text: first, model: 'a' }), generate: async (k, s, t) => { if (!/FIX|คำตอบก่อนหน้านี้/.test(t.at(-1).text)) throw new Error('busy'); if (!fixed) throw new Error('busy'); return { text: JSON.stringify(fixed) }; } }, './letters': { hasOdd: () => false, stripOdd: x => x, mendLetters: async (k, x) => x } };
+    Object.assign(Q, load('planner.ts', w)); const r = await Q.planTurn('k', { travelers: '', style: '' }, [{ role: 'user', text: 'x', at: 1 }, { role: 'assistant', text: '```json\n' + JSON.stringify(plan) + '\n```', at: 2 }, { role: 'user', text: ask, at: 3 }]); return `${r.itinerary?.days[2].items.map(x => x.name) ?? '-'} | ${r.text.replace(/```[\s\S]*?```/g, '').trim().slice(0, 22)}`; };
+  const cafe = { ...plan.days[2].items[0], time: '10:00', name: 'Cafe Real', place_query: 'Cafe Real' };
+  is('claimed, then really done', await turn('เพิ่มคาเฟ่ให้แล้วครับ', { days: [{ ...plan.days[2], items: [cafe] }], stays: [], say: 'ใส่คาเฟ่ในวัน 3 แล้วครับ' }, 'ใส่คาเฟ่วันที่ 3 ให้หน่อย'), 'old3,Cafe Real | ใส่คาเฟ่ในวัน 3 แล้วคร');
+  is('claimed and still not done: says so', await turn('เพิ่มคาเฟ่ให้แล้วครับ', { days: [], stays: [], say: 'ใส่ให้แล้วครับ' }, 'ใส่คาเฟ่ให้หน่อย'), '- | ขอโทษครับ รอบนี้ผมยังแ');
+  is('a question does not touch the plan', await turn('เพิ่มแผนฝนตกให้แล้วครับ', { days: [{ ...plan.days[2], items: [cafe] }], say: 'ไปในร่มแทนได้ครับ' }, 'เด็กเดินไหวไหม'), '- | ไปในร่มแทนได้ครับ');
+  const days3 = '```days\n' + JSON.stringify([{ ...plan.days[2], items: [cafe] }]) + '\n```\n';
+  is('a real change is never thrown away', await turn(days3 + 'เพิ่ม Other Place Aoyama ให้แล้วครับ', null, 'ใส่คาเฟ่วันที่ 3'), 'old3,Cafe Real | แก้แผนให้ตามนี้ครับ\nวั');
+  is('a taxi ride does not hide a missing cafe', await turn('เพิ่ม Yellow Submarine ในวัน 3 ให้แล้วครับ', null, 'เพิ่มคาเฟ่วันที่ 3 แล้วนั่งแท็กซี่ไป').then(x => x.slice(0, 20)), 'old3 | ขอโทษครับ รอบ');
+  is('put in again: says where it is', /วัน 3/.test(P.whereIs('ใส่ร้าน Yellow Submarine Coffee Tank ให้แล้วครับ', 'เอาร้านนั้นใส่เลยครับ', with3)), true);
+  is('a question keeps its answer', await turn('ใส่รองเท้าสบาย ๆ ให้น้องครับ', null, 'ฝนตกทำไงดี'), '- | ใส่รองเท้าสบาย ๆ ให้น้');
+  is('hotel without nights', await turn('```stays\n[{"name":"Pool","area":""}]\n```\nเปลี่ยนที่พักให้แล้วครับ', null, 'เปลี่ยนโรงแรมทั้งทริป').then(x => x.slice(0, 6)), 'old3 |');
+  const bed = await turn('```stays\n[{"name":"Pool Hotel","area":"","nights":["2027-04-02"]}]\n```\nเปลี่ยนที่พักให้แล้วครับ', null, 'เปลี่ยนที่พักคืนที่ 2'); is('another hotel for one night', bed, 'old3 | เปลี่ยนที่พักให้แล้วคร');
 console.log(bad ? `${bad} failed` : 'planner checks ok'); process.exit(bad ? 1 : 0);
 })();

@@ -9,7 +9,7 @@ import { ActivityIndicator, Alert, Keyboard, Platform, Pressable, ScrollView, St
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getApiKey, loadJSON } from '../lib/storage';
-import { Alt, cardsAnswer, changedDays, cleanPlan, fixKinds, holdPicks, keepsTicked, noPicks, type Picks, picksOrder, ticksFor, withTicked, type Kinds, forgetTrip, Live, MAKE_PLAN, Option, parseAsk, parseItinerary, parseOptions, parsePlaces, parseQuick, PICK_PLACES, sightDays, parseTune, parseWhen, pickTime, placeInfo, planTurn, Stage, stripBlocks, suggestStays, suggestSwap, Tap, tripBase, tripLength, When, withPlan, withStay } from '../lib/planner';
+import { Alt, cardsAnswer, changedDays, changeNote, cleanPlan, fixKinds, holdPicks, keepsTicked, noPicks, type Picks, picksOrder, ticksFor, withTicked, type Kinds, forgetTrip, Live, MAKE_PLAN, Option, parseAsk, parseItinerary, parseOptions, parsePlaces, parseQuick, PICK_PLACES, sightDays, parseTune, parseWhen, pickTime, placeInfo, planTurn, Stage, stripBlocks, suggestStays, suggestSwap, Tap, tripBase, tripLength, When, withPlan, withStay } from '../lib/planner';
 import { ChatMsg, emptyBrief, emptyProfile, Itinerary, K, usePersisted } from '../lib/state';
 import { allTrips, createFromItinerary, updateFromItinerary, useTrips } from '../lib/trips';
 import { AiError } from '../lib/ai';
@@ -424,6 +424,7 @@ export default function PlanWithAI() {
   // What the last answer changed in the plan, and the way back.
   const before = plan && !busy && last === lastMsg && chat[lastIdx - 2]?.role === 'assistant' && parseItinerary(last?.text ?? '') ? parseItinerary(chat[lastIdx - 2].text) : null;
   const changed = before ? changedDays(before, plan) : NONE;
+  const note = before && plan && changed.length ? changeNote(before, plan) : '';
   const undo = () => {
     if (!before) return;
     if (briefWas.current?.at === chat.length - 1) setBrief(briefWas.current.brief);
@@ -495,9 +496,9 @@ export default function PlanWithAI() {
           {asking && <Questions key={`q${lastIdx}`} onLayout={y => { asksY.current = y; }} onOpen={y => { askY.current = y; }} on={askTicks} onTick={tickAsk} asks={asks} answers={given} onAnswer={(i, v) => (v === TICKET || (v === null && given[i] === BY_TICKET) ? openHave({ ticket: true }) : v && v !== SKIP && input.trim() ? (answer(i, `${v}, ${input.trim()}`), setInput('')) : answer(i, v))} />}
           {shownPlaces.length > 0 && <View onLayout={e => { listY.current = e.nativeEvent.layout.y; }}><PlacePicker key={`p${cardKey}`} places={shownPlaces} base={base} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} days={nDays} full={full} on={busy ? ticksFor(shownPlaces, picks, full) : placesOn} onToggle={togglePlace} disabled={busy} /></View>}
           {changed.length > 0 && plan && (
-            <View style={s.changed}>
-              <Text style={[s.small, { flex: 1, color: C.ink }]}>{changed.length === plan.days.length ? 'ปรับทั้งแผนแล้ว' : `ปรับวัน ${changed.map(d => plan.days.findIndex(x => x.date === d) + 1).join(', ')} แล้ว`}</Text>
-              <Pressable style={s.undo} onPress={undo} accessibilityRole="button"><Text style={s.undoT}>กลับไปแผนเดิม</Text></Pressable>
+            <View style={[s.changed, !!note && s.noted]}>
+              <Text style={[s.small, !note && { flex: 1 }, { color: C.ink }]}>{note || (changed.length === plan.days.length ? 'ปรับทั้งแผนแล้ว' : `ปรับวัน ${changed.map(d => plan.days.findIndex(x => x.date === d) + 1).join(', ')} แล้ว`)}</Text>
+              <Pressable style={[s.undo, !!note && { paddingHorizontal: 0 }]} onPress={undo} accessibilityRole="button"><Text style={s.undoT}>กลับไปแผนเดิม</Text></Pressable>
             </View>
           )}
           {shownPlan && <View onLayout={e => { listY.current = e.nativeEvent.layout.y; }}><Draft plan={shownPlan} details={busy ? undefined : details} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} changed={changed} answerId={lastIdx} disabled={busy} onSwapAsk={swapAsk} onSwapPick={swapPick} onStayAsk={stayAsk} onStayPick={stayPick} tune={plan && !busy ? { tunes: tunes.length ? tunes : DEFAULT_TUNE, on: tuneOn, onToggle: l => setTunePick({ at: lastIdx, on: tuneOn.includes(l) ? tuneOn.filter(x => x !== l) : [...tuneOn, l] }) } : undefined} /></View>}
@@ -543,6 +544,7 @@ const s = StyleSheet.create({
   have: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20, backgroundColor: C.soft },
   haveT: { fontFamily: F.medium, fontSize: 15, lineHeight: 22, color: C.ink },
   changed: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 4, paddingVertical: 4, borderRadius: 20, backgroundColor: C.soft },
+  noted: { flexDirection: 'column', alignItems: 'flex-start', gap: 0, paddingTop: 12, paddingRight: 14 },
   undo: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 10 },
   undoT: { fontFamily: F.bold, fontSize: 14, color: C.ink, textDecorationLine: 'underline' },
   head: { paddingHorizontal: 20, paddingBottom: 8, gap: 8, backgroundColor: C.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line, zIndex: 2 },
