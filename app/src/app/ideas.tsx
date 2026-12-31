@@ -5,7 +5,7 @@
 // "ใส่ลงทริป" turns the draft into a trip.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ScrollViewInstance } from 'react-native';
-import { ActivityIndicator, Alert, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getApiKey, loadJSON } from '../lib/storage';
@@ -20,8 +20,8 @@ import { C, F } from '../lib/theme';
 import KeyboardPad, { useKeyboard } from '../lib/KeyboardPad';
 import Icon from '../lib/Icon';
 import Markdown from '../lib/Markdown';
-import BriefBar from '../lib/plan/BriefBar';
-import { Destinations, Dock, Draft, PlacePicker, Progress, Questions, SKIP, StepHeader, Whens } from '../lib/plan/parts';
+import BriefBar, { briefLine } from '../lib/plan/BriefBar';
+import { Destinations, Dock, Suggest, Draft, PlacePicker, Progress, Questions, SKIP, StepHeader, Whens } from '../lib/plan/parts';
 import TalkView from '../lib/plan/TalkView';
 import { isTalk, Spoken, Talk, talkKinds, talkNotes, talkTurn, toPlace } from '../lib/talk';
 import HaveSheet from '../lib/plan/HaveSheet';
@@ -59,7 +59,6 @@ let running: { at: number; done: Promise<unknown> } | null = null;
 
 export default function PlanWithAI() {
   const inset = useSafeAreaInsets();
-  const { height: screenH } = useWindowDimensions();
   const [chat, setChat, chatReady] = usePersisted<ChatMsg[]>(K.chat, []);
   const [profile, , profileReady] = usePersisted(K.profile, emptyProfile);
   const [storedPlan, setPlan, planReady] = usePersisted<Itinerary | null>(K.plan, null);
@@ -85,8 +84,8 @@ export default function PlanWithAI() {
   const [pending, setPending, pendingReady] = usePersisted<Have | null>(K.have, null); // added while choosing: goes along with the next answer
   const [talks, setTalks, talksReady] = usePersisted<Talk[]>(K.talk, []); // questions about places; they change nothing until something is tapped
   const [talking, setTalking] = useState(false);
-  const talkY = useRef(0);
-  const [slotOpen, setSlotOpen] = useState(false);
+  const talkY = useRef(0), listY = useRef(0); // the newest talk; the list to tick or the plan above it
+  const [infoOpen, setInfoOpen] = useState(false); // the trip's details, opened from the header
   const allReady = chatReady && profileReady && planReady && choiceReady && savedReady && briefReady && pendingReady && talksReady && picksReady;
   // With the keyboard up there is only room for the text box, so the rest of the dock and the trip bar step aside.
   const kb = useKeyboard();
@@ -407,7 +406,7 @@ export default function PlanWithAI() {
   const hereTalks = talks.filter(t => t.after >= chat.length), lastTalk = hereTalks[hereTalks.length - 1];
   const talkCard = (t: Talk) => (
     <View key={`t${t.at}`} onLayout={t === lastTalk ? e => { talkY.current = e.nativeEvent.layout.y; if (Date.now() < follow.current) toTalk(); } : undefined}>
-      <TalkView quiet={cardsLast && (shownOptions.length > 0 || shownWhens.length > 0)} talk={!t.say && !talking ? { ...t, failed: true } : t} base={base} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} isOn={isOn} disabled={busy || talking}
+      <TalkView newest={t === lastTalk} quiet={cardsLast && (shownOptions.length > 0 || shownWhens.length > 0)} talk={!t.say && !talking ? { ...t, failed: true } : t} base={base} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} isOn={isOn} disabled={busy || talking}
         addLabel={plan ? 'เพิ่มในแผน' : places.length ? 'เพิ่มในรายการ' : 'อยากไปที่นี่'} onLabel={plan ? 'อยู่ในแผนแล้ว' : places.length ? 'เลือกไว้แล้ว' : 'จดไว้แล้ว'} onAdd={(p, kind) => addPlace(t.at, p, kind)} onRetry={() => talk(t.q, talks.filter(x => x !== t))} />
     </View>
   );
@@ -419,6 +418,7 @@ export default function PlanWithAI() {
     return () => clearTimeout(t);
   }, [talkSize]); // eslint-disable-line react-hooks/exhaustive-deps
   const compare = /เด็ก|ลูก|หลาน|ขวบ/.test(brief.who ?? profile.travelers) ? 'อันไหนเหมาะกับเด็กที่สุด' : 'เทียบให้หน่อย อันไหนดี';
+  const backUp = (plan || places.length) && lastTalk ? { label: plan ? 'กลับไปดูแผน' : `ดูรายการที่เลือก (${placesOn.length})`, onPress: () => scroll.current?.scrollTo({ y: Math.max(0, listY.current - 8), animated: true }) } : null;
   const chips = lastTalk?.next.length ? lastTalk.next : choosing ? [compare, ...quick] : quick;
 
   // What the last answer changed in the plan, and the way back.
@@ -437,7 +437,8 @@ export default function PlanWithAI() {
   const cardsLast = !plan && !places.length;
   const cardKey = busy ? chat.length : lastIdx; // the same cards stay in place when the answer is complete
   const cardOn = cardPick.at === cardKey ? Math.min(cardPick.i, Math.max(shownOptions.length, shownWhens.length, 1) - 1) : 0;
-  const title = plan?.title || choice?.title || (hasHave(chat[0]?.text ?? '') ? (mine?.where ? `ทริป${mine.where}` : 'วางแผนทริปใหม่') : chat[0]?.text ?? 'วางแผนทริปใหม่');
+  const title = plan?.title || choice?.title || (brief.where && !hasHave(chat[0]?.text ?? '') ? brief.where : '') || (hasHave(chat[0]?.text ?? '') ? (mine?.where ? `ทริป${mine.where}` : 'วางแผนทริปใหม่') : chat[0]?.text ?? 'วางแผนทริปใหม่');
+  const shownBrief = { ...brief, who: brief.who ?? (profile.travelers || null) };
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   if (withHave && withHave !== 'trip' && !begun) return (
@@ -450,8 +451,8 @@ export default function PlanWithAI() {
     <KeyboardPad height={kb} style={{ flex: 1, backgroundColor: C.bg }}>
       {/* Header stays put with a solid background, so chat never scrolls under the status bar. */}
       <View style={[s.head, { paddingTop: inset.top + 6 }]}>
-        <StepHeader title={title} step={step} onBack={back} onReset={chat.length ? reset : undefined} />
-        {(!typing || slotOpen) && <BriefBar brief={{ ...brief, who: brief.who ?? (profile.travelers || null) }} onSend={sendSlot} onOpenChange={setSlotOpen} disabled={busy} />}
+        <StepHeader title={title} step={step} info={briefLine(shownBrief)} open={infoOpen} onInfo={() => setInfoOpen(!infoOpen)} onBack={back} onReset={chat.length ? reset : undefined} />
+        {infoOpen && <BriefBar brief={shownBrief} onSend={t => { setInfoOpen(false); sendSlot(t); }} disabled={busy} />}
       </View>
       {/* The chat and the dock share what is left above the keyboard, so the text box is always in view. */}
       <View style={{ flex: 1 }}>
@@ -492,16 +493,17 @@ export default function PlanWithAI() {
           {shownOptions.length > 0 && <Destinations key={`o${cardKey}`} options={shownOptions} on={cardOn} setOn={i => setCardPick({ at: cardKey, i })} />}
           {shownWhens.length > 0 && <Whens key={`w${cardKey}`} whens={shownWhens} on={cardOn} setOn={i => setCardPick({ at: cardKey, i })} />}
           {asking && <Questions key={`q${lastIdx}`} onLayout={y => { asksY.current = y; }} onOpen={y => { askY.current = y; }} on={askTicks} onTick={tickAsk} asks={asks} answers={given} onAnswer={(i, v) => (v === TICKET || (v === null && given[i] === BY_TICKET) ? openHave({ ticket: true }) : v && v !== SKIP && input.trim() ? (answer(i, `${v}, ${input.trim()}`), setInput('')) : answer(i, v))} />}
-          {shownPlaces.length > 0 && <PlacePicker key={`p${cardKey}`} places={shownPlaces} base={base} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} days={nDays} full={full} on={busy ? ticksFor(shownPlaces, picks, full) : placesOn} onToggle={togglePlace} disabled={busy} />}
+          {shownPlaces.length > 0 && <View onLayout={e => { listY.current = e.nativeEvent.layout.y; }}><PlacePicker key={`p${cardKey}`} places={shownPlaces} base={base} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} days={nDays} full={full} on={busy ? ticksFor(shownPlaces, picks, full) : placesOn} onToggle={togglePlace} disabled={busy} /></View>}
           {changed.length > 0 && plan && (
             <View style={s.changed}>
               <Text style={[s.small, { flex: 1, color: C.ink }]}>{changed.length === plan.days.length ? 'ปรับทั้งแผนแล้ว' : `ปรับวัน ${changed.map(d => plan.days.findIndex(x => x.date === d) + 1).join(', ')} แล้ว`}</Text>
               <Pressable style={s.undo} onPress={undo} accessibilityRole="button"><Text style={s.undoT}>กลับไปแผนเดิม</Text></Pressable>
             </View>
           )}
-          {shownPlan && <Draft plan={shownPlan} details={busy ? undefined : details} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} changed={changed} answerId={lastIdx} disabled={busy} onSwapAsk={swapAsk} onSwapPick={swapPick} onStayAsk={stayAsk} onStayPick={stayPick} tune={plan && !busy ? { tunes: tunes.length ? tunes : DEFAULT_TUNE, on: tuneOn, onToggle: l => setTunePick({ at: lastIdx, on: tuneOn.includes(l) ? tuneOn.filter(x => x !== l) : [...tuneOn, l] }) } : undefined} />}
+          {shownPlan && <View onLayout={e => { listY.current = e.nativeEvent.layout.y; }}><Draft plan={shownPlan} details={busy ? undefined : details} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} changed={changed} answerId={lastIdx} disabled={busy} onSwapAsk={swapAsk} onSwapPick={swapPick} onStayAsk={stayAsk} onStayPick={stayPick} tune={plan && !busy ? { tunes: tunes.length ? tunes : DEFAULT_TUNE, on: tuneOn, onToggle: l => setTunePick({ at: lastIdx, on: tuneOn.includes(l) ? tuneOn.filter(x => x !== l) : [...tuneOn, l] }) } : undefined} /></View>}
 
           {!cardsLast && hereTalks.map(talkCard)}
+          {!busy && !talking && !unanswered && chat.length > 0 && (chips.length > 0 || backUp) && <Suggest back={backUp} quick={chips.slice(0, 3)} disabled={busy} onQuick={t => (lastTalk?.next.includes(t) || t === compare ? talk(t) : choosing ? morePlaces(t, {}) : send(t))} />}
 
           {!busy && !unanswered && allReady && !(!mine && openAsk >= 0 && asks[openAsk].id === 'flight') && (
             <Pressable style={s.have} onPress={() => openHave()} accessibilityRole="button">
@@ -523,14 +525,13 @@ export default function PlanWithAI() {
         </ScrollView>
         {haveOpen && <HaveSheet have={haveOpen.fresh ? null : mine} first={haveOpen.first} ticket={haveOpen.ticket} onRead={haveRead} onUse={haveUse} onClose={() => setHaveOpen(null)} />}
 
-        {!slotOpen && (
+        {!infoOpen && (
           <Dock
-            label={typing || busy || !chat.length ? null : tuneOn.length ? 'พิมพ์เพิ่มได้ ส่งไปพร้อมข้อที่เลือก' : asking ? (openAsk >= 0 && !many ? 'หรือพิมพ์ตอบเอง' : 'พิมพ์เพิ่มได้ ส่งไปพร้อมกัน') : 'หรือพิมพ์คุยกับ AI'}
-            quick={typing || busy || talking ? [] : chips.slice(0, screenH < 700 ? 2 : 3)} onQuick={t => (lastTalk?.next.includes(t) || t === compare ? talk(t) : choosing ? morePlaces(t, {}) : send(t))} busy={!!stage || talking}
+            busy={!!stage || talking}
             primary={typing ? null : tuneOn.length && !busy ? { label: `ปรับแผนตามที่เลือก (${tuneOn.length})`, onPress: () => sendTunes() } : choosing ? { label: placesOn.length ? `จัดแผนจากที่เลือก (${placesOn.length})` : 'ให้ AI เลือกแล้วจัดแผนให้', onPress: planPlaces } : asking ? (openAsk < 0 ? { label: 'ดูที่เที่ยวที่เหมาะกับเรา', onPress: () => { submitAnswers(input.trim() || undefined); } } : many && ticked() ? { label: 'ต่อไป', onPress: nextAsk } : null) : !busy && !plan && options[cardOn] ? { label: `เลือก ${options[cardOn].title}`, onPress: () => choose(options[cardOn]) } : !busy && !plan && whens[cardOn] ? { label: `เลือก ${whens[cardOn].label}`, onPress: () => chooseWhen(whens[cardOn]) } : plan ? { label: saved ? 'เปิดทริปนี้' : savedAs && trips?.some(t => t.id === savedAs.id) ? 'อัปเดตทริปนี้' : 'ใส่ลงทริป', onPress: save } : null}
             input={input} setInput={setInput} onSend={sendInput}
-            placeholder={openAsk >= 0 ? (asks[openAsk].id === 'flight' ? 'มีตั๋วแล้ว เช่น ถึง 14:30 กลับ 17:00' : 'พิมพ์คำตอบ') : choosing ? 'ถามได้ เช่น ที่ไหนเหมาะกับเด็ก หรือวางลิงก์' : plan ? 'ถามหรือบอกให้ปรับ เช่น ขอพักบ่าย' : 'พิมพ์ปรับเพิ่ม เช่น ไม่อยากเดินเยอะ'}
-            bottom={typing ? 8 : Math.max(inset.bottom, 12) + 4}
+            placeholder={openAsk >= 0 ? (asks[openAsk].id === 'flight' ? 'มีตั๋วแล้ว เช่น ถึง 14:30 กลับ 17:00' : many ? 'พิมพ์เพิ่มได้ ส่งไปพร้อมข้อที่เลือก' : 'หรือพิมพ์คำตอบเอง') : tuneOn.length ? 'พิมพ์เพิ่มได้ ส่งไปพร้อมข้อที่เลือก' : choosing ? 'ถามได้ เช่น ที่ไหนเหมาะกับเด็ก หรือวางลิงก์' : plan ? 'ถามหรือบอกให้ปรับ เช่น ขอพักบ่าย' : 'พิมพ์ปรับเพิ่ม เช่น ไม่อยากเดินเยอะ'}
+            bottom={typing ? 8 : Math.max(inset.bottom - 4, 12)}
           />
         )}
       </View>
@@ -544,7 +545,7 @@ const s = StyleSheet.create({
   changed: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 4, paddingVertical: 4, borderRadius: 20, backgroundColor: C.soft },
   undo: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 10 },
   undoT: { fontFamily: F.bold, fontSize: 14, color: C.ink, textDecorationLine: 'underline' },
-  head: { paddingHorizontal: 20, paddingBottom: 12, gap: 12, backgroundColor: C.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line, zIndex: 2 },
+  head: { paddingHorizontal: 20, paddingBottom: 8, gap: 8, backgroundColor: C.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line, zIndex: 2 },
   h1: { fontFamily: F.displayBold, fontSize: 24, lineHeight: 34, color: C.ink },
   small: { fontFamily: F.body, fontSize: 14, lineHeight: 21, color: C.muted },
   notice: { backgroundColor: C.accentSoft, borderRadius: 16, padding: 14 },

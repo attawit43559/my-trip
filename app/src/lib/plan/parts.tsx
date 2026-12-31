@@ -2,7 +2,7 @@
 // the map, tap-to-answer style questions, the draft day plan with swap suggestions, and the bottom dock.
 import { useEffect, useRef, useState } from 'react';
 import type { ScrollViewInstance } from 'react-native';
-import { ActivityIndicator, Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { Alt, Ask, mapsLink, Option, Place, pricesLink, Stage, stayOn, Tune, When } from '../planner';
 import { VERSION } from '../version';
 import { Itinerary, Stay } from '../types';
@@ -15,33 +15,33 @@ import PlanMap, { located } from '../PlanMap';
 import { kmBetween } from '../geo/home';
 import { legFar, legLink, legText, useLegs } from '../routes';
 import { Base, outing, roughHours, roughMinutes } from '../outing';
-import { closedText, credit, GPlace, watchGoogle } from '../gmaps';
-import { HEADERS, watchThumbs, WikiPlace } from '../wiki';
+import { closedText, credit, GPlace } from '../gmaps';
 import { howText, stopNow, type useDetails } from '../detail';
 import { DayNotes, NotesState, StopNotes, until } from './Notes';
 import OptionMap from './OptionMap';
+import Thumb, { usePics } from './Thumb';
 import PlaceSheet, { AskInfo, Seen } from './PlaceSheet';
 
 export const STEPS = ['ที่ไหน เมื่อไร', 'สไตล์', 'เลือกที่เที่ยว', 'แผนรายวัน'];
 
-export function StepHeader({ title, step, onBack, onReset }: { title: string; step: number; onBack: () => void; onReset?: () => void }) {
+export function StepHeader({ title, step, info, open, onInfo, onBack, onReset }: { title: string; step: number; info: string; open: boolean; onInfo: () => void; onBack: () => void; onReset?: () => void }) {
   return (
-    <View style={{ gap: 14 }}>
+    <View style={{ gap: 8 }}>
       <View style={s.headRow}>
         <Pressable style={s.round} onPress={onBack} accessibilityLabel="กลับ"><Icon name="back" size={20} /></Pressable>
-        <View style={{ flex: 1 }}>
-          <View style={s.label}><Icon name="sparkle" size={13} color={C.muted} /><Text style={s.small}>AI ช่วยวางแผน · {VERSION}</Text></View>
+        <Pressable style={{ flex: 1 }} onPress={onInfo} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${title} ${info} ${open ? 'ปิดข้อมูลทริป' : 'แก้ข้อมูลทริป'}`}>
           <Text style={s.title} numberOfLines={1}>{title}</Text>
-        </View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {!!info && <Text style={[s.small, { flexShrink: 1 }]} numberOfLines={1}>{info}</Text>}
+            <Text style={[s.small, { color: C.ink, textDecorationLine: 'underline' }]}>{open ? 'ปิด' : info ? 'แก้' : 'ใส่ข้อมูลทริป'}</Text>
+          </View>
+        </Pressable>
         {onReset && <Pressable style={s.textBtn} onPress={onReset}><Text style={s.textBtnT}>เริ่มใหม่</Text></Pressable>}
       </View>
-      <View style={{ flexDirection: 'row', gap: 6 }} accessibilityLabel={`ขั้นที่ ${step + 1} จาก ${STEPS.length}: ${STEPS[step]}`}>
-        {STEPS.map((n, i) => (
-          <View key={n} style={{ flex: 1, gap: 6 }}>
-            <View style={{ height: 3, borderRadius: 2, backgroundColor: i <= step ? C.ink : '#E6E6E9' }} />
-            <Text style={[s.stepT, i === step && { color: C.ink, fontFamily: F.bold }]}>{n}</Text>
-          </View>
-        ))}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }} accessibilityLabel={`ขั้นที่ ${step + 1} จาก ${STEPS.length}: ${STEPS[step]}`}>
+        {STEPS.map((n, i) => <View key={n} style={{ width: 22, height: 3, borderRadius: 2, backgroundColor: i <= step ? C.ink : C.line }} />)}
+        <Text style={[s.stepT, { flex: 1, marginLeft: 6, color: C.ink }]} numberOfLines={1}>{STEPS[step]}</Text>
+        <Text style={s.stepT}>{VERSION}</Text>
       </View>
     </View>
   );
@@ -186,20 +186,7 @@ export function Questions({ asks, answers, onAnswer, disabled, on, onTick, onLay
 const KINDS: [Place['kind'], string][] = [['sight', 'ที่เที่ยว'], ['food', 'ของกิน']];
 export function PlacePicker({ places, on, onToggle, days, full, base, about, onAsk, disabled }: { places: Place[]; on: string[]; onToggle: (name: string) => void; days: number; full: number; /* days left after the flights */ base: Base | null; about: string; onAsk: AskInfo; disabled?: boolean }) {
   const [open, setOpen] = useState<Place | null>(null);
-  const [pics, setPics] = useState<Record<string, WikiPlace>>({});
-  const [maps, setMaps] = useState<Record<string, GPlace>>({});
-  // Photos are fetched once the list is complete: all of them together.
-  const names = disabled ? '' : places.map(p => p.name).join('|');
-  useEffect(() => {
-    if (!names) return;
-    let stop = () => {};
-    const end = watchThumbs(places, (got, last) => {
-      setPics(got);
-      // What Wikipedia has no photo of is looked up on Google Maps, which has a small daily amount.
-      if (last) stop = watchGoogle(places.filter(p => !got[p.name]?.thumb), (n, g) => setMaps(m => ({ ...m, [n]: g })));
-    });
-    return () => { end(); stop(); };
-  }, [names]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pic = usePics(places, { on: !disabled }); // once the list is complete
   return (
     <View style={{ gap: 14 }}>
       <View>
@@ -211,7 +198,7 @@ export function PlacePicker({ places, on, onToggle, days, full, base, about, onA
         return list.length > 0 && (
           <View key={kind} style={{ gap: 8 }}>
             <Text style={s.kind}>{title}</Text>
-            {list.map(p => <PlaceRow key={p.name} place={p} thumb={pics[p.name]?.thumb} maps={maps[p.name]} base={base} on={on.includes(p.name)} disabled={disabled} onToggle={() => onToggle(p.name)} onOpen={() => setOpen(p)} />)}
+            {list.map(p => <PlaceRow key={p.name} place={p} thumb={pic(p.name).wiki} maps={pic(p.name).maps} base={base} on={on.includes(p.name)} disabled={disabled} onToggle={() => onToggle(p.name)} onOpen={() => setOpen(p)} />)}
           </View>
         );
       })}
@@ -225,26 +212,26 @@ function PlaceRow({ place: p, thumb, maps, base, on, disabled, onToggle, onOpen 
   return (
     <View style={[s.place, on && s.cardOn, disabled && { opacity: 0.4 }]}>
       <Pressable style={s.placeTop} disabled={disabled} onPress={onToggle} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
-        {!thumb && maps?.photo && <Image source={{ uri: maps.photo.url }} style={s.thumb} accessibilityIgnoresInvertColors />}
-        {!!thumb && <Image source={{ uri: thumb, headers: HEADERS }} style={s.thumb} accessibilityIgnoresInvertColors />}
+        <Pressable disabled={disabled} onPress={onOpen} accessibilityElementsHidden importantForAccessibility="no"><Thumb wiki={thumb} maps={maps} /></Pressable>
         <View style={{ flex: 1 }}>
           <Text style={s.choiceT}>{p.name}</Text>
           {!!(p.area || p.why) && <Text style={s.small}>{[p.area, p.why].filter(Boolean).join(' · ')}</Text>}
           {o && <Text style={[s.small, { color: C.ink }]}>เที่ยว {roughHours(o.visit)}{way != null ? ` · รวมเดินทางราว ${roughHours(o.total)}` : ''}{o.heavy ? ` (${o.verdict})` : ''}</Text>}
           {closedText(maps) && <Text style={[s.small, { fontFamily: F.bold, color: C.ink }]}>{closedText(maps)}</Text>}
-          {!thumb && maps?.photo && <Text style={s.small}>{credit(maps.photo)}</Text>}
         </View>
         <View style={[s.box, on && s.boxOn]}>{on && <Icon name="check" size={13} color={C.bg} width={2.6} />}</View>
       </Pressable>
       <Pressable style={s.more} disabled={disabled} onPress={onOpen} accessibilityRole="button" accessibilityLabel={`ดูรูปและรายละเอียด ${p.name}`}>
         <Text style={s.moreT}>ดูรูปและรายละเอียด</Text><Icon name="next" size={14} color={C.muted} />
       </Pressable>
+      {!thumb && maps?.photo && <Text style={[s.credit, { marginHorizontal: 14, marginTop: -6, marginBottom: 10 }]}>{credit(maps.photo)}</Text>}
     </View>
   );
 }
 
 // ---------- Step 4: ideas for tuning this very plan; tick several and change them in one go ----------
 // The button is in the dock, so it is always in reach.
+const PIC = 56; // photo in a row of the day plan
 const DAY_TUNES = [['เบาลง', 'ลดจำนวนที่เที่ยว เผื่อเวลาพัก'], ['เน้นของกิน', 'เพิ่มร้านหรือย่านของกินเด่น'], ['เผื่อฝนตก', 'เปลี่ยนเป็นที่ในร่มเป็นหลัก'], ['เปลี่ยนทั้งวัน', 'จัดใหม่ทั้งวัน ไม่ซ้ำที่เดิม']];
 /** Everything there is to change, in one place and all working alike: tick, then the black button. */
 function TuneList({ day, tunes, on, onToggle }: { day: number; tunes: Tune[]; on: string[]; onToggle: (what: string) => void }) {
@@ -342,7 +329,10 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
   const d = plan.days[day];
   const pts = located(d?.items ?? []);
   const legs = useLegs(pts, disabled); // not while the plan is still being written
+  const isPlace = (it: { type: string }) => it.type === 'sight' || it.type === 'food';
+  const pic = usePics((d?.items ?? []).filter(isPlace), { on: !disabled }); // the open day only
   if (!d) return null;
+  const see = (it: typeof d.items[number], pin: number) => { const from = pts[pin - 1]; setOpen({ stop: { name: it.name, why: it.note, place_query: it.place_query, lat: it.lat, lon: it.lon }, from: pin > 0 ? { lat: from.lat, lon: from.lon, name: from.name, oneWay: true } : null }); };
   const detail = details?.of(day);
   const pinOf = (idx: number) => pts.findIndex(p => p.name === d.items[idx]?.name && p.time === d.items[idx]?.time);
 
@@ -394,7 +384,8 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
               )}
               {!!how && <Text style={[s.how, !shown && { paddingTop: 12 }]}>{how}</Text>}
               <Pressable style={s.row} onPress={() => setFocus(on ? null : i)}>
-                <View style={[s.num, on && { backgroundColor: C.accent }, pin < 0 && s.numOff]}>
+                {isPlace(it) && <Pressable disabled={disabled} onPress={() => see(it, pin)} accessibilityElementsHidden importantForAccessibility="no"><Thumb {...pic(it.name)} size={PIC} /></Pressable>}
+                <View style={[s.num, on && { backgroundColor: C.accent }, pin < 0 && s.numOff, isPlace(it) ? s.numOn : { marginHorizontal: (PIC - 26) / 2 }]}>
                   {pin >= 0 ? <Text style={s.numT}>{pin + 1}</Text> : <Icon name={it.type === 'sight' ? 'pin' : it.type} size={13} color={C.muted} />}
                 </View>
                 <View style={{ flex: 1 }}>
@@ -407,9 +398,10 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
                   </Pressable>
                 )}
               </Pressable>
+              {!pic(it.name).wiki && pic(it.name).maps?.photo && isPlace(it) && <Text style={[s.credit, { marginBottom: 6, marginTop: -4, paddingLeft: 68 }]}>{credit(pic(it.name).maps!.photo!)}</Text>}
               {!!more && <View style={s.notes}><StopNotes name={it.name} detail={more} /></View>}
-              {on && !disabled && (it.type === 'sight' || it.type === 'food') && (
-                <Pressable style={s.stopMore} onPress={() => setOpen({ stop: { name: it.name, why: it.note, place_query: it.place_query, lat: it.lat, lon: it.lon }, from: pin > 0 ? { lat: from.lat, lon: from.lon, name: from.name, oneWay: true } : null })} accessibilityRole="button" accessibilityLabel={`ดูรูปและรายละเอียด ${it.name}`}>
+              {on && !disabled && isPlace(it) && (
+                <Pressable style={s.stopMore} onPress={() => see(it, pin)} accessibilityRole="button" accessibilityLabel={`ดูรูปและรายละเอียด ${it.name}`}>
                   <Text style={s.moreT}>ดูรูปและรายละเอียด</Text><Icon name="next" size={14} color={C.muted} />
                 </Pressable>
               )}
@@ -434,25 +426,17 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
 }
 
 // ---------- Bottom dock: quick replies, main button, text box ----------
-export function Dock({ label, quick, onQuick, primary, input, setInput, onSend, busy, placeholder, bottom }: {
-  label?: string | null; // over the part for typing, so it reads as the other way to go on
-  quick: string[]; onQuick: (q: string) => void; primary?: { label: string; onPress: () => void } | null;
+/** Two rows and no more, so most of the screen is for the chat: the button that goes on, and the text box. */
+export function Dock({ primary, input, setInput, onSend, busy, placeholder, bottom }: {
+  primary?: { label: string; onPress: () => void } | null;
   input: string; setInput: (v: string) => void; onSend: () => void; busy: boolean; placeholder: string; bottom: number;
 }) {
   return (
     <View style={[s.dock, { paddingBottom: bottom }]}>
       {primary && (
-        <Pressable style={[s.primary, { marginHorizontal: 16 }, busy && { opacity: 0.4 }]} disabled={busy} onPress={primary.onPress} accessibilityRole="button">
+        <Pressable style={[s.primary, { marginHorizontal: 16, minHeight: 48 }, busy && { opacity: 0.4 }]} disabled={busy} onPress={primary.onPress} accessibilityRole="button">
           <Text style={[s.primaryT, { paddingHorizontal: 16 }]} numberOfLines={1}>{primary.label}</Text>
         </Pressable>
-      )}
-      {!!label && <Text style={[s.small, { paddingHorizontal: 20 }, !!primary && { paddingTop: 2 }]}>{label}</Text>}
-      {quick.length > 0 && (
-        <View style={[s.chips, { paddingHorizontal: 16 }]}>
-          {quick.slice(0, 3).map(q => (
-            <Pressable key={q} style={[s.quick, busy && { opacity: 0.4 }]} disabled={busy} onPress={() => onQuick(q)}><Text style={s.quickT}>{q}</Text></Pressable>
-          ))}
-        </View>
       )}
       <Glass style={s.inputBar}>
         <TextInput style={s.input} value={input} onChangeText={setInput} placeholder={placeholder} placeholderTextColor={C.muted} multiline />
@@ -463,12 +447,20 @@ export function Dock({ label, quick, onQuick, primary, input, setInput, onSend, 
     </View>
   );
 }
+/** Things to ask next, at the end of the chat; the first may lead back to the list or the plan further up. */
+export function Suggest({ back, quick, onQuick, disabled }: { back?: { label: string; onPress: () => void } | null; quick: string[]; onQuick: (q: string) => void; disabled?: boolean }) {
+  return (
+    <View style={[s.chips, disabled && { opacity: 0.4 }]}>
+      {back && <Pressable style={[s.quick, s.back]} disabled={disabled} onPress={back.onPress} accessibilityRole="button"><Icon name="arrowUp" size={14} color={C.ink} /><Text style={[s.quickT, { fontFamily: F.bold }]}>{back.label}</Text></Pressable>}
+      {quick.map(q => <Pressable key={q} style={s.quick} disabled={disabled} onPress={() => onQuick(q)} accessibilityRole="button"><Text style={s.quickT}>{q}</Text></Pressable>)}
+    </View>
+  );
+}
 
 const s = StyleSheet.create({
   place: { borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: C.bg, overflow: 'hidden' },
   placeTop: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 },
-  thumb: { width: 64, height: 64, borderRadius: 14, backgroundColor: C.soft },
-  stopMore: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, marginLeft: 38 },
+  stopMore: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, marginLeft: 68 },
   more: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, marginHorizontal: 14 },
   moreT: { fontFamily: F.medium, fontSize: 14, color: C.ink },
   stay: { gap: 12, padding: 14, borderRadius: 20, backgroundColor: C.soft },
@@ -491,14 +483,14 @@ const s = StyleSheet.create({
   title: { fontFamily: F.bold, fontSize: 18, lineHeight: 26, color: C.ink },
   textBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 6 },
   textBtnT: { fontFamily: F.medium, fontSize: 14, color: C.muted, textDecorationLine: 'underline' },
-  stepT: { fontFamily: F.body, fontSize: 11.5, color: C.muted },
+  stepT: { fontFamily: F.body, fontSize: 12, lineHeight: 18, color: C.muted },
   card: { padding: 14, borderRadius: 22, borderWidth: 1, borderColor: C.line, backgroundColor: '#fff', gap: 8 },
   mapBox: { borderRadius: 22, overflow: 'hidden', borderWidth: 1, borderColor: C.line },
   cardOn: { borderWidth: 1.5, borderColor: C.ink },
   art: { width: 48, height: 48, borderRadius: 14, backgroundColor: '#F6F5F3', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   cardT: { fontFamily: F.bold, fontSize: 16, color: C.ink },
   rec: { fontFamily: F.bold, fontSize: 11, color: C.accentInk, backgroundColor: C.accentSoft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 1, overflow: 'hidden' },
-  why: { fontFamily: F.body, fontSize: 13.5, lineHeight: 20, color: C.ink },
+  why: { fontFamily: F.body, fontSize: 14, lineHeight: 20, color: C.ink },
   tags: { flexDirection: 'row', gap: 4, flexWrap: 'wrap' },
   tag: { fontFamily: F.body, fontSize: 12, color: C.muted, backgroundColor: C.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6 },
@@ -514,24 +506,27 @@ const s = StyleSheet.create({
   dayChip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line },
   kind: { fontFamily: F.bold, fontSize: 15, lineHeight: 22, color: C.ink },
   leg: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
-  legLine: { width: 26, marginRight: 4, alignItems: 'center' },
+  legLine: { width: 56, marginRight: 4, alignItems: 'center' },
   legT: { fontFamily: F.medium, fontSize: 13, lineHeight: 19, color: C.ink },
   dayOn: { backgroundColor: C.ink, borderColor: C.ink },
   dayT: { fontFamily: F.body, fontSize: 13.5, color: C.ink },
   theme: { fontFamily: F.bold, fontSize: 17, color: C.ink },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, minHeight: 56 },
   num: { width: 26, height: 26, borderRadius: 13, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
+  numOn: { position: 'absolute', left: -6, top: 4, borderWidth: 2, borderColor: C.bg },
+  credit: { fontFamily: F.body, fontSize: 12, lineHeight: 17, color: C.muted },
   numOff: { backgroundColor: C.soft },
   numT: { fontFamily: F.bold, fontSize: 12, color: '#fff' },
   rowT: { fontFamily: F.bold, fontSize: 15, lineHeight: 22, color: C.ink },
   between: { borderTopWidth: 1, borderColor: C.line },
-  how: { fontFamily: F.body, fontSize: 13, lineHeight: 19, color: C.muted, paddingLeft: 38 },
-  notes: { paddingLeft: 38, paddingBottom: 12 },
+  how: { fontFamily: F.body, fontSize: 13, lineHeight: 19, color: C.muted, paddingLeft: 68 },
+  notes: { paddingBottom: 12 },
   swap: { minHeight: 44, borderRadius: 22, paddingHorizontal: 14, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
   swapT: { fontFamily: F.medium, fontSize: 13, color: C.ink },
   alts: { paddingVertical: 10, gap: 8 },
   dock: { paddingTop: 10, gap: 8, backgroundColor: C.bg, borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.line },
   quick: { minHeight: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line, backgroundColor: '#fff', paddingHorizontal: 11, justifyContent: 'center' },
+  back: { flexDirection: 'row', alignItems: 'center', gap: 6, borderColor: C.soft, backgroundColor: C.soft },
   quickT: { fontFamily: F.body, fontSize: 13.5, color: C.ink },
   inputBar: { marginHorizontal: 16, borderRadius: 28, flexDirection: 'row', alignItems: 'flex-end', paddingLeft: 16, paddingRight: 6, paddingVertical: 6, gap: 8 },
   input: { flex: 1, fontFamily: F.body, fontSize: 15, color: C.ink, maxHeight: 110, paddingVertical: 9 },

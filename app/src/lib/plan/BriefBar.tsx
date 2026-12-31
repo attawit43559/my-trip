@@ -1,6 +1,6 @@
-// The trip in five slots (who / when / where / budget / places), always in view on the AI screen.
-// Filled from the chat; tap a slot to set or change it with one tap or a few words.
-import { useEffect, useState } from 'react';
+// The trip in five slots (who / when / where / budget / places), opened from the header of the AI screen.
+// Filled from the chat; tap a slot to set or change it with one tap or a few words. Closed, it is one line in the header.
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Brief } from '../types';
 import { thaiRange } from '../dates';
@@ -22,31 +22,36 @@ const SLOTS: { id: Slot; name: string; icon: string; ask: string; say: string; h
   { id: 'places', name: 'ที่อยากไป', icon: 'star', ask: 'มีที่ที่ต้องไปให้ได้ไหม', say: 'ที่ที่อยากไป', hint: 'เช่น สวนสัตว์ ออนเซ็น', presets: [] },
 ];
 
-export default function BriefBar({ brief, onSend, onOpenChange, disabled }: { brief: Brief; onSend: (text: string) => void; onOpenChange?: (open: boolean) => void; disabled?: boolean }) {
+/** The line in the header: who, when and how much. Where is in the title. */
+export const briefLine = (b: Brief) => [b.who?.replace(/^(\d+ คน)\s.*$/, '$1'), b.when?.replace(/ \d{4}/g, '').replace(/ – /g, '–'), b.budget && `งบ${b.budget.replace(/^งบ\s*/, '')}`].filter(Boolean).join(' · ');
+
+export default function BriefBar({ brief, onSend, disabled }: { brief: Brief; onSend: (text: string) => void; disabled?: boolean }) {
   const [open, setOpen] = useState<Slot | null>(null);
   const [text, setText] = useState('');
+  const [writing, setWriting] = useState(false); // the keyboard is up: room for the text box only
   const wins = useLongWeekends(3);
-  useEffect(() => { onOpenChange?.(open !== null); }, [open, onOpenChange]);
   const slot = SLOTS.find(x => x.id === open);
   const presets: Preset[] = !slot ? [] : slot.id === 'when'
     ? [...slot.presets, ...wins.map(w => ({ label: `${w.name} ${thaiRange(w.start, w.end)}` }))] : slot.presets;
-  const toggle = (id: Slot) => { setText(''); setOpen(open === id ? null : id); };
+  const toggle = (id: Slot) => { setText(''); setWriting(false); setOpen(open === id ? null : id); };
   const submit = (v: string, whole = false) => {
     if (!slot || !v.trim() || disabled) return;
-    setOpen(null); setText('');
+    setOpen(null); setText(''); setWriting(false);
     onSend(whole ? v : `${slot.say}: ${v.trim()}`);
   };
 
   return (
     <View style={{ gap: 10 }}>
-      <View style={s.bar}>
-        {SLOTS.map(x => {
+      <View>
+        {(slot ? [slot] : SLOTS).map(x => {
           const v = brief[x.id];
           return (
-            <Pressable key={x.id} style={[s.slot, !v && s.empty, open === x.id && s.on]} onPress={() => toggle(x.id)}
+            <Pressable key={x.id} style={s.slot} onPress={() => toggle(x.id)}
               accessibilityRole="button" accessibilityState={{ expanded: open === x.id }} accessibilityLabel={v ? `${x.name}: ${v} แตะเพื่อเปลี่ยน` : `ยังไม่ได้บอก${x.name} แตะเพื่อเพิ่ม`}>
-              <Icon name={v ? x.icon : 'plus'} size={16} color={v ? C.ink : C.muted} />
-              <Text style={[s.slotT, !v && { color: C.muted, fontFamily: F.body }]} numberOfLines={1}>{(x.id === 'when' ? v?.replace(/ \d{4}/g, '').replace(/ – /g, '–') : x.id === 'budget' ? v?.replace(/\s*บาท.*$/, '') : x.id === 'who' ? v?.replace(/^(\d+ คน)\s.*$/, '$1') : v?.replace(/\s*\(.*$/, '')) || x.name}</Text>
+              <Icon name={x.icon} size={18} color={v ? C.ink : C.muted} />
+              <Text style={s.slotN}>{x.name}</Text>
+              <Text style={[s.slotT, !v && { color: C.muted, fontFamily: F.body }]} numberOfLines={2}>{v || 'ยังไม่ได้บอก'}</Text>
+              <Text style={s.edit}>{open === x.id ? 'ย้อนกลับ' : v ? 'เปลี่ยน' : 'เพิ่ม'}</Text>
             </Pressable>
           );
         })}
@@ -54,8 +59,7 @@ export default function BriefBar({ brief, onSend, onOpenChange, disabled }: { br
       {slot && (
         <View style={s.panel}>
           <Text style={s.q}>{slot.ask}</Text>
-          {!!brief[slot.id] && <Text style={s.now}>ตอนนี้: {brief[slot.id]}</Text>}
-          {presets.length > 0 && (
+          {presets.length > 0 && !writing && (
             <View style={s.presets}>
               {presets.map(p => (
                 <Pressable key={p.label} style={[s.preset, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => submit(p.send ?? p.label, !!p.send)} accessibilityRole="button">
@@ -65,7 +69,7 @@ export default function BriefBar({ brief, onSend, onOpenChange, disabled }: { br
             </View>
           )}
           <View style={s.inputRow}>
-            <TextInput style={s.input} value={text} onChangeText={setText} placeholder={slot.hint} placeholderTextColor={C.muted} returnKeyType="done" onSubmitEditing={() => submit(text)} />
+            <TextInput style={s.input} value={text} onChangeText={setText} onFocus={() => setWriting(true)} onBlur={() => setWriting(false)} placeholder={slot.hint} placeholderTextColor={C.muted} returnKeyType="done" onSubmitEditing={() => submit(text)} />
             <Pressable style={[s.ok, (!text.trim() || disabled) && { opacity: 0.3 }]} disabled={!text.trim() || disabled} onPress={() => submit(text)} accessibilityLabel="บันทึกช่องนี้">
               <Icon name="check" size={18} color={C.ink} />
             </Pressable>
@@ -77,13 +81,11 @@ export default function BriefBar({ brief, onSend, onOpenChange, disabled }: { br
 }
 
 const s = StyleSheet.create({
-  bar: { flexDirection: 'row', gap: 4 },
   presets: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  now: { fontFamily: F.body, fontSize: 13, lineHeight: 19, color: C.muted, marginTop: -6 },
-  slot: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 2, minHeight: 52, borderRadius: 16, borderWidth: 1, borderColor: C.soft, backgroundColor: C.soft, paddingHorizontal: 2 },
-  empty: { backgroundColor: C.bg, borderColor: C.line },
-  on: { borderColor: C.ink },
-  slotT: { maxWidth: '100%', fontFamily: F.bold, fontSize: 11, lineHeight: 17, color: C.ink },
+  slot: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingVertical: 4 },
+  slotN: { width: 62, fontFamily: F.body, fontSize: 13, lineHeight: 19, color: C.muted },
+  edit: { fontFamily: F.medium, fontSize: 13, lineHeight: 19, color: C.ink, textDecorationLine: 'underline' },
+  slotT: { flex: 1, fontFamily: F.medium, fontSize: 14, lineHeight: 20, color: C.ink },
   panel: { gap: 10, paddingBottom: 4 },
   q: { fontFamily: F.bold, fontSize: 15, color: C.ink },
   preset: { minHeight: 44, borderRadius: 999, borderWidth: 1, borderColor: C.line, paddingHorizontal: 14, justifyContent: 'center' },
