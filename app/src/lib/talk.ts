@@ -107,9 +107,10 @@ Reply JSON only: [{"name":str,"facts":["up to 3 specific facts you remember abou
 know 2 = you are certain of what it is and where; 1 = you think you have seen it but could be mixing it up; 0 = no memory of it. kind "food" only when people go there mainly to eat.`;
 const checked = new Map<string, Spoken | null>();
 /** Asked twice on its own; only a place it knows both times counts. Kept, so that the answer is the same all evening. */
-async function recall(apiKey: string, names: string[], where: string | null): Promise<void> {
+export async function recall(apiKey: string, names: string[], where: string | null): Promise<Set<string>> {
   const key = (n: string) => `${where ?? ''}|${n}`, ask = names.filter(n => !checked.has(key(n)));
-  if (!ask.length) return;
+  const sure = () => new Set(names.filter(n => checked.get(key(n))));
+  if (!ask.length) return sure();
   const once = async () => {
     const { text } = await generate(apiKey, RECALL, [{ role: 'user', text: `${where ? `ทริป${where} ` : ''}ผู้ใช้ถามถึง: ${ask.join(', ')}` }], { json: true, timeoutMs: 15000 });
     const j = looseJson<unknown>(text), list = (Array.isArray(j) ? j : j ? [j] : []) as Record<string, unknown>[];
@@ -123,6 +124,7 @@ async function recall(apiKey: string, names: string[], where: string | null): Pr
   // No answer is not the same as an unknown place: then the question can be asked again.
   if (!got.length) throw (tries[0] as PromiseRejectedResult).reason;
   ask.forEach((n, i) => checked.set(key(n), got.every(g => g[i]) ? got[0][i] : null));
+  return sure();
 }
 
 export async function talkTurn(apiKey: string, q: string, at: Setting, search: boolean): Promise<Omit<Talk, 'at' | 'after' | 'q'> | null> {

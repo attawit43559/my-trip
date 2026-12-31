@@ -51,7 +51,8 @@ export const ANSWER_SYSTEM = (profile: Profile) => `คุณคือผู้�
 {"title":str,"start":"YYYY-MM-DD","end":"YYYY-MM-DD","stays":[{"name":str,"area":str,"nights":[date],"note":"เหมาะเพราะอะไร สั้น ๆ","price":"ช่วงราคาต่อคืนโดยประมาณ เช่น 2,500–3,500 บาท"}],
  "days":[{"date":date,"theme":str,"items":[{"time":"HH:MM"|null,"name":str,"place_query":str,"type":"transport|sight|food|rest|hotel","note":str,"rain_alt":str|null,"lat":number|null,"lon":number|null}]}]}
 stays ต้องครบทุกคืนยกเว้นวันกลับ ใช้ชื่อโรงแรมจริงที่รู้จักแน่นอนและเข้ากับงบ ถ้าไม่แน่ใจชื่อ ให้ใส่ย่านและประเภทที่พักแทน เช่น "รีสอร์ตย่านหมูสี" ห้ามแต่งชื่อขึ้นเอง
-ต้องมีทุกสถานที่ที่ผู้ใช้เลือกไว้ จัดที่ที่อยู่ใกล้กันไว้วันเดียวกันและเรียงให้เดินทางสั้นที่สุด ถ้าใส่ไม่หมดให้บอกว่าตัดที่ไหนเพราะอะไร ทุกวันต้องมี 3-5 จุดรวมมื้ออาหาร (วันแรกและวันกลับ 2-3 จุด) ถ้าที่เลือกไว้ไม่พอ ให้เติมที่เที่ยวหรือร้านจริงที่อยู่ใกล้กันในวันนั้น
+ต้องมีทุกสถานที่ที่ผู้ใช้เลือกไว้ จัดที่ที่อยู่ใกล้กันไว้วันเดียวกันและเรียงให้เดินทางสั้นที่สุด ถ้าใส่ไม่หมดให้บอกว่าตัดที่ไหนเพราะอะไร ทุกวันเต็มวันต้องมีครบตั้งแต่เช้าถึงหลังมื้อเย็น 5-6 จุด: ที่เที่ยวช่วงเช้า, มื้อเที่ยง type food, ที่เที่ยวหรือกิจกรรมช่วงบ่าย, มื้อเย็น type food ราว 17:30-19:00 ใส่ time ทุกจุด (วันแรกและวันกลับใส่เท่าที่เวลามี 2-4 จุด วันที่อยู่สวนสนุกหรือสวนสัตว์ทั้งวันแบ่งเป็นช่วงเช้า มื้อเที่ยง ช่วงบ่าย) ถ้ามีเด็กเล็กหรือผู้สูงอายุ ให้วันเต็มวันมีช่วงพัก type rest อีก 1 ช่วงหลังมื้อเที่ยง เช่น "กลับไปพักที่โรงแรม"
+มื้ออาหารให้ name เป็นชื่อร้านจริงที่รู้จักแน่นอนและอยู่ใกล้จุดก่อนหน้า ถ้าไม่แน่ใจชื่อร้าน ให้เขียนเป็นมื้อกับย่านหรือห้าง เช่น "มื้อเย็นย่านซินเทียนตี้" ห้ามแต่งชื่อร้าน ถ้าที่เลือกไว้ไม่พอ ให้เติมที่เที่ยวหรือร้านจริงที่อยู่ใกล้กันในวันนั้น
 type food คือมื้ออาหารหรือที่ที่ไปเพื่อกินเท่านั้น ที่เที่ยวที่มีคาเฟ่ยังเป็น sight · type transport ใช้เฉพาะเที่ยวบิน รถไฟหรือรถข้ามเมือง การเดินทางในเมืองไม่ต้องใส่ แอปหาเส้นทางและเวลาให้เอง
 place_query ต้องค้นใน Google Maps เจอ (ชื่ออังกฤษ + เมือง + ประเทศ) ใส่ lat/lon ทุกจุดที่รู้ ถ้าสถานที่อยู่ในรายการ Real places ให้ใช้ชื่อและพิกัดจากรายการนั้น
    ต่อจาก json ให้ใส่บล็อก \`\`\`tune มี 4-5 อย่างที่ผู้ใช้กลุ่มนี้น่าจะอยากปรับในแผนนี้โดยเฉพาะ เป็น JSON array: [{"label":"คำสั่งสั้น ไม่เกิน 8 คำ","hint":"แผนจะเปลี่ยนอย่างไร 1 ประโยคสั้น"}]
@@ -62,7 +63,8 @@ place_query ต้องค้นใน Google Maps เจอ (ชื่ออ�
 // Sent when a day plan exists: changing only the days that differ is quicker and leaves the rest alone.
 const TUNE_STEP = `คำสั่งจากแอปสำหรับคำตอบนี้: มีแผนรายวันแล้ว ถ้าผู้ใช้ขอปรับแผน ให้แก้เฉพาะวันที่ต้องเปลี่ยน แล้วใส่บล็อก \`\`\`days เป็น JSON array ของเฉพาะวันที่เปลี่ยน (วันเต็มทั้งวัน schema เดียวกับ days ใน json) แทนบล็อก json และตามด้วยบล็อก tune ชุดใหม่
 แอปเก็บวันที่ไม่ได้แก้ไว้และแสดงครบทุกวันเองเสมอ ห้ามจัดวันที่ผู้ใช้ไม่ได้ขอแก้ใหม่ ถ้าผู้ใช้แค่ขอดูแผนทั้งหมดหรือวันที่เหลือ ให้ตอบว่าแผนครบทุกวันอยู่ด้านล่างแล้ว โดยไม่ใส่ days หรือ json
-ใช้บล็อก json เต็ม (ต้องมีครบทุกวัน) เฉพาะเมื่อวันเดินทาง จำนวนวัน ที่พัก หรือเมืองเปลี่ยน · บอกสั้น ๆ 1-2 ประโยคว่าเปลี่ยนอะไรไป · ถ้าผู้ใช้แค่ถามคำถาม ให้ตอบโดยไม่ต้องใส่ days หรือ json · ถ้าผู้ใช้เปลี่ยนปลายทาง ให้กลับไปทำขั้น 1 หรือ 2 โดยไม่ใส่ days หรือ json · ไม่ต้องใส่บล็อก quick`;
+ใช้บล็อก json เต็ม (ต้องมีครบทุกวัน) เฉพาะเมื่อวันเดินทาง จำนวนวัน ที่พัก หรือเมืองเปลี่ยน · บอกสั้น ๆ 1-2 ประโยคว่าเปลี่ยนอะไรไป · ถ้าผู้ใช้แค่ถามคำถาม ให้ตอบโดยไม่ต้องใส่ days หรือ json · ถ้าผู้ใช้เปลี่ยนปลายทาง ให้กลับไปทำขั้น 1 หรือ 2 โดยไม่ใส่ days หรือ json · ไม่ต้องใส่บล็อก quick
+ถ้าขอเปลี่ยนเฉพาะรายละเอียดที่ไม่กระทบจุดในแผน เช่น วิธีเดินทาง ร้านสำรอง หรือแผนวันฝนตก ไม่ต้องใส่ days ตอบสั้น ๆ ว่ากำลังปรับรายละเอียดวันไหนให้ แอปจะเขียนรายละเอียดใหม่ตามที่ขอเอง`;
 
 // Sent with the best-time fact sheet when the user named a place but no time.
 const WHEN_STEP = (w: WhenSheet, days: number | null) => `คำสั่งจากแอปสำหรับคำตอบนี้: ผู้ใช้ยังไม่ได้บอกช่วงเวลา ให้แนะนำช่วงที่น่าไปก่อน ยังไม่ต้องใส่บล็อก options, ask หรือ json
@@ -379,8 +381,26 @@ export function showPlan(history: ChatMsg[], plan: Itinerary): { plan: Itinerary
 /** Dates whose stops differ between two versions of a plan. */
 export function changedDays(a: Itinerary | null, b: Itinerary | null): string[] {
   if (!a || !b) return [];
-  const sig = (p: Itinerary, date: string) => JSON.stringify([p.days.find(x => x.date === date)?.items.map(x => [x.time, x.name]), stayOn(p, date)?.name]);
+  const sig = (p: Itinerary, date: string) => JSON.stringify([p.days.find(x => x.date === date)?.items.map(x => [x.time, x.name]), stayOn(p, date)?.name, p.days.find(x => x.date === date)?.wish]);
   return b.days.filter(d => sig(b, d.date) !== sig(a, d.date)).map(d => d.date);
+}
+
+/** Asks only for other details, not for other stops: how to get around, spare places to eat, what to do in rain. */
+const FINE_PRINT = /แท็กซี่|(นั่ง|ขึ้น|ใช้|ไม่เอา)\s*(รถไฟ|รถเมล์|รถบัส)|เรียกรถ|วิธี(ไป|เดินทาง)|ร้านสำรอง|รายละเอียด|แผนสำรอง|ถ้าฝน/;
+const ASKING = /ยังไง|อย่างไร|ไหม|มั้ย|หรือเปล่า|กี่|เท่าไ|\?/;
+/** Keeps what the user asked for with the days it is about, so the details of those days are written with it. */
+export function withWish(plan: Itinerary, next: Itinerary | null, asked: string): Itinerary | null {
+  const say = asked.replace(/^ปรับแผน:\s*/, '').replace(/```[\s\S]*?```/g, '').trim().slice(0, 160), now = next ?? plan;
+  if (!say) return next;
+  const moved = next ? changedDays(plan, next) : [];
+  const named = daysNamed(asked, plan.days.length)?.map(n => plan.days[n - 1].date) ?? now.days.filter(d => d.items.some(x => asked.includes(x.name))).map(d => d.date);
+  const on = moved.length ? moved : FINE_PRINT.test(asked) && (!ASKING.test(asked) || /ขอ|ช่วย|เปลี่ยน/.test(asked)) ? (named.length ? named : now.days.map(d => d.date)) : [];
+  if (!on.length) return next;
+  return { ...now, days: now.days.map(d => {
+    if (!on.includes(d.date)) return d;
+    const was = plan.days.find(x => x.date === d.date)?.wish?.split(' / ') ?? [];
+    return { ...d, wish: [...was.filter(x => x !== say), say].slice(-3).join(' / ') };
+  }) };
 }
 
 // An answer that announces cards or a plan must contain ones the app can read.
@@ -592,7 +612,7 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
     // Before there is a plan every answer comes with something to tap; one without has usually broken off.
     const ok = readable(res.text, plan, asked) && !(picking && !i && !parsePlaces(res.text).length) && !(tooSoon && !i && parseItinerary(res.text));
     // "I changed day 2" without the day itself: ask once more.
-    const saidOnly = plan && !i && !/```(json|days)/.test(res.text) && /^\s*(ได้)?(ปรับ|แก้|ตัด|ย้าย|เปลี่ยน|เพิ่ม|ลด|สลับ|จัด)/.test(res.text) && !/ไหม|หรือเปล่า|อะไร|ยังไง|อย่างไร|\?/.test(asked);
+    const saidOnly = plan && !i && !FINE_PRINT.test(asked) && !/```(json|days)/.test(res.text) && /^\s*(ได้)?(ปรับ|แก้|ตัด|ย้าย|เปลี่ยน|เพิ่ม|ลด|สลับ|จัด)/.test(res.text) && !/ไหม|หรือเปล่า|อะไร|ยังไง|อย่างไร|\?/.test(asked);
     if (ok && !saidOnly && (plan || i || res.text.includes('```'))) break;
     if (i) throw new AiError('unreadable answer');
     stage('กำลังเรียบเรียงใหม่อีกรอบ');
@@ -610,7 +630,8 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
   if (answer && have) answer = !plan || newHave ? fitHave(answer, have, parseHave(mine.slice(0, -1))) : keepMine(plan, answer, asked);
   // The way there and back; when tuning, only on days that changed (all of them when the flight itself changed).
   const news = plan && answer ? changedDays(plan, answer) : [];
-  const merged = answer && way ? fitTravel(answer, way, intent?.cities[0] ? intent.brief.where ?? '' : '', !plan || newHave || askedFlight([asked]) || answer.start !== plan.start || answer.end !== plan.end ? undefined : news, said.join('\n')) : answer;
+  const fitted = answer && way ? fitTravel(answer, way, intent?.cities[0] ? intent.brief.where ?? '' : '', !plan || newHave || askedFlight([asked]) || answer.start !== plan.start || answer.end !== plan.end ? undefined : news, said.join('\n')) : answer;
+  const merged = plan && !newHave && !parseOptions(text).length && !parseWhen(text).length && !parseAsk(text).length && !parsePlaces(text).length ? withWish(plan, fitted, asked) : fitted;
   if (merged) {
     const at = text.search(/```(json|days)/);
     const pre = at < 0 ? `${text}\n` : text.slice(0, at), post = at < 0 ? '' : text.slice(at);

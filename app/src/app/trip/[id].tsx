@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,6 +8,8 @@ import { allTrips, Trip, updateTrip, useTrip } from '../../lib/trips';
 import { openTripWithAI } from '../../lib/draft';
 import { getApiKey } from '../../lib/storage';
 import Timeline, { dayProgress, NextCard } from '../../lib/Timeline';
+import { asPlan, daySig, useDetails } from '../../lib/detail';
+import { DayNotes, NotesState } from '../../lib/plan/Notes';
 import Expenses from '../../lib/Expenses';
 import PlanMap, { located } from '../../lib/PlanMap';
 import { mapsLink } from '../../lib/planner';
@@ -69,7 +71,7 @@ function MapTab({ trip, day, setDay }: { trip: Trip; day: number; setDay: (i: nu
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
             <View style={s.mapN}><Text style={s.mapNT}>{p.n}</Text></View>
             <View style={{ flex: 1 }}>
-              <Text style={s.mapName} numberOfLines={1}>{p.name}</Text>
+              <Text style={s.mapName} numberOfLines={2}>{p.name}</Text>
               <Text style={s.muted} numberOfLines={1}>{[p.time, p.note].filter(Boolean).join(' · ') || ' '}</Text>
             </View>
             <Pressable style={s.roundSoft} accessibilityLabel="จุดก่อนหน้า" disabled={focus === 0} onPress={() => setFocus(focus - 1)}><Icon name="back" color={focus === 0 ? C.line : C.ink} /></Pressable>
@@ -101,6 +103,8 @@ function TripBody({ id, tab0 }: { id: string; tab0?: string }) {
   const [invite, setInvite] = useState<{ code?: string; err?: string; busy?: boolean } | null>(null);
   const [, tick] = useState(0);
   useEffect(() => { const h = setInterval(() => tick(n => n + 1), 60000); return () => clearInterval(h); }, []);
+  const tripPlan = useMemo(() => (trip ? asPlan(trip) : null), [trip]);
+  const details = useDetails(tripPlan, { who: trip?.who ?? null, where: null, budget: null }, false);
   if (!ready) return null;
   if (!trip) return <View style={s.empty}><Text style={s.muted}>ไม่พบทริปนี้</Text></View>;
   const di = Math.min(day ?? todayIdx(trip), trip.days.length - 1);
@@ -108,6 +112,10 @@ function TripBody({ id, tab0 }: { id: string; tab0?: string }) {
   const d = trip.days[di];
   const stay = d && trip.stays.find(st => Array.isArray(st.nights) && st.nights.includes(d.date));
   const prog = d ? dayProgress(d, d.date === todayISO()) : { cur: -1, next: -1, nowMin: 0 };
+
+  // Written for the day as it was: after changes by hand the user can ask for it again.
+  const fresh = !!d?.detail && !!tripPlan && d.detail.sig === daySig(tripPlan, d, trip.who), filling = details.state(di);
+  const fillDay = async () => { if (!(await getApiKey().catch(() => null))) router.push('/ai-key'); else details.ask(di); };
 
   async function invitePress() {
     if (!session) { router.push('/account'); return; }
@@ -162,7 +170,10 @@ function TripBody({ id, tab0 }: { id: string; tab0?: string }) {
               <Pressable style={[s.pill, { backgroundColor: C.soft }]} onPress={() => withAI(false)} accessibilityRole="button"><Text style={s.pillT}>ปรับกับ AI</Text></Pressable>
               <Pressable style={[s.pill, { backgroundColor: C.soft }]} onPress={() => withAI(true)} accessibilityRole="button"><Text style={s.pillT}>ใส่ตั๋วหรือที่พักที่มี</Text></Pressable>
             </View>
+            {!fresh && !filling && d.items.length > 0 && <Pressable style={s.fillDay} onPress={fillDay} accessibilityRole="button"><Icon name="sparkle" size={15} color={C.ink} /><Text style={s.pillT}>{d.detail ? 'อัปเดตรายละเอียดวันนี้' : 'ให้ AI เติมรายละเอียดวันนี้'}</Text></Pressable>}
+            {!fresh && <NotesState state={filling} onRetry={fillDay} />}
             <Timeline day={d} cur={prog.cur} onOpen={idx => router.push({ pathname: '/trip/item', params: { id, day: String(di), idx: String(idx) } })} />
+            {fresh && <DayNotes detail={d.detail} />}
           </>}
 
           {tab === 'money' && <Expenses trip={trip} />}
@@ -177,7 +188,7 @@ function TripBody({ id, tab0 }: { id: string; tab0?: string }) {
               <View style={s.invite}>
                 <Text style={s.inviteT}>{invite.busy ? 'กำลังสร้างรหัสชวน…' : invite.err ? `สร้างรหัสไม่ได้: ${invite.err}` : `รหัสชวน: ${invite.code}`}</Text>
                 {!!invite.code && <Text style={s.small}>ส่งรหัสนี้ให้เพื่อน เพื่อนกด "ทริปใหม่" แล้วเลือก "ใส่รหัสชวน" (ใช้ได้ 14 วัน)</Text>}
-                <Pressable onPress={() => setInvite(null)}><Text style={s.link}>ปิด</Text></Pressable>
+                <Pressable style={{ minHeight: 44, justifyContent: 'center' }} onPress={() => setInvite(null)}><Text style={s.link}>ปิด</Text></Pressable>
               </View>
             )}
 
@@ -235,6 +246,7 @@ const s = StyleSheet.create({
   glassRound: { width: 44, height: 44, borderRadius: 22, overflow: 'hidden' },
   roundSoft: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
   pill: { minHeight: 44, borderRadius: 22, paddingHorizontal: 18, justifyContent: 'center' },
+  fillDay: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 8, minHeight: 44, marginTop: -8 },
   pillT: { fontFamily: F.bold, fontSize: 14, color: C.ink },
   h1: { fontFamily: F.displayBold, fontSize: 22, lineHeight: 30, color: C.ink },
   small: { fontFamily: F.body, fontSize: 13, lineHeight: 19, color: C.muted },

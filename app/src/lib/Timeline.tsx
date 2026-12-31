@@ -2,9 +2,11 @@
 // Travel items sit between stops as small "legs". On the day itself, past stops turn grey with a
 // check, the current one is red, and a "next" card shows what comes next with a navigate button.
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ItineraryDay, ItineraryItem } from './types';
+import { ItineraryDay, ItineraryItem, StopDetail } from './types';
 import { mapsLink } from './planner';
 import { dayRoute, dayStops } from './DayCard';
+import { howText, stopNow } from './detail';
+import { StopNotes } from './plan/Notes';
 import { C, F } from './theme';
 import Icon from './Icon';
 
@@ -61,11 +63,11 @@ export function NextCard({ day, next, nowMin }: { day: ItineraryDay; next: numbe
   );
 }
 
-function Stop({ it, state, onPress, last }: { it: ItineraryItem; state: 'done' | 'now' | 'todo'; onPress: () => void; last: boolean }) {
+function Stop({ it, more, state, onPress, last }: { it: ItineraryItem; more?: StopDetail; state: 'done' | 'now' | 'todo'; onPress: () => void; last: boolean }) {
   const icon = it.type === 'sight' ? 'pin' : it.type;
   return (
     <Pressable style={s.row} onPress={onPress}>
-      <Text style={[s.time, state === 'done' && { color: C.muted }]}>{it.time ?? ''}</Text>
+      <Text style={[s.time, state === 'done' && { color: C.muted }]}>{it.time ?? ''}{more?.end ? <Text style={s.end}>{`\n–${more.end}`}</Text> : null}</Text>
       <View style={s.rail}>
         {state === 'now' && <View style={s.halo} />}
         <View style={[s.dot, state === 'done' && s.dotDone, state === 'now' && s.dotNow]}>
@@ -76,7 +78,9 @@ function Stop({ it, state, onPress, last }: { it: ItineraryItem; state: 'done' |
       <View style={s.body}>
         <Text style={[s.name, state === 'done' && { color: C.muted }]}>{it.name}</Text>
         {!!it.note && <Text style={s.small}>{it.note}</Text>}
+        {!!more?.how && <Text style={s.small}>ไปที่นี่: {howText(more.how, null)}</Text>}
         {!!it.rain_alt && <Text style={s.small}>ถ้าฝนตก: {it.rain_alt}</Text>}
+        <StopNotes name={it.name} detail={more} />
       </View>
     </Pressable>
   );
@@ -105,7 +109,7 @@ export default function Timeline({ day, cur, onOpen }: { day: ItineraryDay; cur:
         const isLeg = it.type === 'transport' && i > 0 && i < day.items.length - 1;
         if (isLeg) return <Leg key={i} it={it} onPress={() => onOpen(i)} />;
         const state = cur < 0 ? 'todo' : i < cur ? 'done' : i === cur ? 'now' : 'todo';
-        return <Stop key={i} it={it} state={state} onPress={() => onOpen(i)} last={i >= lastStop} />;
+        return <Stop key={i} it={it} more={stopNow(day.detail, day.items, i)} state={state} onPress={() => onOpen(i)} last={i >= lastStop} />;
       })}
       {route && (
         <Pressable style={s.route} onPress={() => Linking.openURL(route)}>
@@ -125,6 +129,7 @@ const s = StyleSheet.create({
   fill: { height: 4, backgroundColor: C.ink },
   row: { flexDirection: 'row', gap: 12, minHeight: 64 },
   time: { width: 48, fontFamily: F.medium, fontSize: 14, color: C.ink, paddingTop: 6 },
+  end: { fontFamily: F.body, fontSize: 12, color: C.muted },
   rail: { width: 32, alignItems: 'center' },
   halo: { position: 'absolute', top: -4, width: 40, height: 40, borderRadius: 20, backgroundColor: C.accentSoft },
   dot: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },

@@ -8,11 +8,12 @@ import { ChatMsg, emptyBrief, Itinerary, K } from './state';
 import { thaiRange } from './dates';
 import { cleanPlan, parseAsk, parsePlaces, parseWhen, stripBlocks, type Option } from './planner';
 import { haveNow, isEmpty } from './have';
+import { learn } from './detail';
 import { STEPS } from './plan/parts';
 import type { Trip } from './trips';
 
 type SavedAs = { sig: string; id: string; was?: string } | null; // was: the trip as it was when the chat and the trip last agreed
-const planOf = (trip: Trip) => cleanPlan({ title: trip.name, start: trip.start, end: trip.end, stays: trip.stays ?? [], days: trip.days, saved: true });
+const planOf = (trip: Trip) => cleanPlan({ title: trip.name, start: trip.start, end: trip.end, stays: trip.stays ?? [], days: trip.days.map(({ detail: _, ...d }) => d), saved: true }); // the details live next to the plan, not in it
 const about = (p: Itinerary | null) => JSON.stringify([p?.start, p?.end, p?.days, p?.stays.map(x => [x.name, x.nights])]);
 /** What a trip looks like now, to notice changes made by hand later. */
 export const tripSign = (trip?: Trip) => (trip ? about(planOf(trip)) : undefined);
@@ -85,13 +86,14 @@ export async function openTripWithAI(trip: Trip, trips: Trip[] | null, have = fa
   if (savedAs?.id === trip.id && now && (savedAs.was ?? about(cleanPlan(now))) === about(plan)) { go(); return; }
   const start = async () => {
     await clearDraft();
+    learn(plan, trip.days, trip.who);
     const spots = [...new Set(plan.days.flatMap(d => d.items.filter(x => x.type === 'sight').map(x => x.name)))].slice(0, 6), at = Date.now();
     const own = trip.have ? haveNow(trip.have, trip) : null;
     const chat: ChatMsg[] = [
       { role: 'user', text: `ปรับทริป ${trip.name} วันที่ ${thaiRange(trip.start, trip.end)}${trip.way ? `\n${trip.way}` : ''}${own && !isEmpty(own) ? `\n\`\`\`have\n${JSON.stringify(own)}\n\`\`\`` : ''}`, at },
       { role: 'assistant', text: `เปิดทริปนี้มาให้แล้วครับ${spots.length ? ` มี ${spots.join(', ')}` : ''} อยากปรับตรงไหน หรือมีตั๋วกับที่พักแล้ว ใส่ได้เลย\n\`\`\`json\n${JSON.stringify(plan)}\n\`\`\``, at: at + 1 },
     ];
-    await Promise.all([saveJSON(K.chat, chat), saveJSON(K.plan, plan), saveJSON(K.savedPlan, { sig: JSON.stringify(plan), id: trip.id, was: about(plan) }), saveJSON(K.brief, { ...emptyBrief, when: thaiRange(trip.start, trip.end) })]);
+    await Promise.all([saveJSON(K.chat, chat), saveJSON(K.plan, plan), saveJSON(K.savedPlan, { sig: JSON.stringify(plan), id: trip.id, was: about(plan) }), saveJSON(K.brief, { ...emptyBrief, who: trip.who ?? null, when: thaiRange(trip.start, trip.end) })]);
     go();
   };
   if (!open) { await start(); return; }
