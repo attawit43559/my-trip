@@ -1,7 +1,7 @@
 // The talk about places under the current step: what was asked, a short answer, and a card for each place it is about.
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { closedText, credit, GPlace, onGoogle } from '../gmaps';
+import { closedText, credit, GPlace, mapQuery, onGoogle } from '../gmaps';
 import Thumb, { type Pic, usePics } from './Thumb';
 import { mapsLink } from '../planner';
 import type { Base } from '../outing';
@@ -52,7 +52,7 @@ function PlaceCard({ quiet, p, pic, fresh, pick, on, onAdd, addLabel, onLabel, o
   }, [look, fresh, p.name]); // eslint-disable-line react-hooks/exhaustive-deps
   const maps = own ?? pic.maps, thumb = pic.wiki;
   const photo = thumb ? null : maps?.photo;
-  const link = maps?.url ?? mapsLink(p.place_query || p.name), toMaps = none || p.src === 'user';
+  const link = maps?.url ?? mapsLink(mapQuery(p)), toMaps = none || p.src === 'user';
   const see = toMaps ? () => { Linking.openURL(link).catch(() => {}); } : onOpen;
   const add = (label: string, k?: Spoken['kind']) => (
     <Pressable key={label} style={[s.pill, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => onAdd(p, k)} accessibilityRole="button" accessibilityLabel={`${label} ${p.name}`}><Text style={s.pillT}>{label}</Text></Pressable>
