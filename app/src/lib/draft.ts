@@ -6,7 +6,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { loadJSON, saveJSON } from './storage';
 import { ChatMsg, emptyBrief, Itinerary, K } from './state';
 import { thaiRange } from './dates';
-import { cleanPlan, parseAsk, parsePlaces, parseWhen, stripBlocks, type Option } from './planner';
+import { cardsAnswer, cleanPlan, noPicks, parseAsk, parsePlaces, parseWhen, stripBlocks, type Option } from './planner';
 import { haveNow, isEmpty } from './have';
 import { learn } from './detail';
 import { STEPS } from './plan/parts';
@@ -29,7 +29,7 @@ async function loadDraft(trips: Trip[] | null): Promise<Draft | null> {
   // Already put into a trip, and that trip still exists: nothing left to continue.
   if (plan && savedAs?.sig === JSON.stringify(plan) && trips?.some(t => t.id === savedAs.id)) return null;
   const first = stripBlocks(chat.find(m => m.role === 'user')?.text ?? '') || 'แผนทริป';
-  const last = [...chat].reverse().find(m => m.role === 'assistant');
+  const last = cardsAnswer(chat) ?? [...chat].reverse().find(m => m.role === 'assistant');
   // Same rule as the AI screen's step header.
   const step = plan ? 3 : last && parsePlaces(last.text).length ? 2 : last && parseWhen(last.text).length ? 0 : choice || (last && parseAsk(last.text).length) ? 1 : 0;
   return { title: plan?.title || choice?.title || first, step };
@@ -64,7 +64,7 @@ export function startRun(work: (id: number) => Promise<void>) {
 
 async function clearDraft() {
   cancelRun();
-  await Promise.all([saveJSON(K.chat, []), saveJSON(K.plan, null), saveJSON(K.choice, null), saveJSON(K.brief, emptyBrief), saveJSON(K.savedPlan, null), saveJSON(K.have, null), saveJSON(K.talk, [])]);
+  await Promise.all([saveJSON(K.chat, []), saveJSON(K.plan, null), saveJSON(K.choice, null), saveJSON(K.brief, emptyBrief), saveJSON(K.savedPlan, null), saveJSON(K.have, null), saveJSON(K.talk, []), saveJSON(K.picks, noPicks)]);
 }
 
 export function askDiscard(after: () => void) {
@@ -93,7 +93,7 @@ export async function openTripWithAI(trip: Trip, trips: Trip[] | null, have = fa
       { role: 'user', text: `ปรับทริป ${trip.name} วันที่ ${thaiRange(trip.start, trip.end)}${trip.way ? `\n${trip.way}` : ''}${own && !isEmpty(own) ? `\n\`\`\`have\n${JSON.stringify(own)}\n\`\`\`` : ''}`, at },
       { role: 'assistant', text: `เปิดทริปนี้มาให้แล้วครับ${spots.length ? ` มี ${spots.join(', ')}` : ''} อยากปรับตรงไหน หรือมีตั๋วกับที่พักแล้ว ใส่ได้เลย\n\`\`\`json\n${JSON.stringify(plan)}\n\`\`\``, at: at + 1 },
     ];
-    await Promise.all([saveJSON(K.chat, chat), saveJSON(K.plan, plan), saveJSON(K.savedPlan, { sig: JSON.stringify(plan), id: trip.id, was: about(plan) }), saveJSON(K.brief, { ...emptyBrief, who: trip.who ?? null, when: thaiRange(trip.start, trip.end) })]);
+    await Promise.all([saveJSON(K.chat, chat), saveJSON(K.picks, noPicks), saveJSON(K.plan, plan), saveJSON(K.savedPlan, { sig: JSON.stringify(plan), id: trip.id, was: about(plan) }), saveJSON(K.brief, { ...emptyBrief, who: trip.who ?? null, when: thaiRange(trip.start, trip.end) })]);
     go();
   };
   if (!open) { await start(); return; }

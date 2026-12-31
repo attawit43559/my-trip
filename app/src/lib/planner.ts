@@ -403,6 +403,15 @@ export function withWish(plan: Itinerary, next: Itinerary | null, asked: string)
   }) };
 }
 
+/** The newest answer with something to tap that was not used yet: words alone do not take the cards away, a pick does. */
+export function cardsAnswer(chat: ChatMsg[]): ChatMsg | undefined {
+  for (let i = chat.length - 1; i >= 0; i--) {
+    const { role, text: t } = chat[i];
+    if (role === 'user') { if (i < chat.length - 1 && (t.startsWith('เลือก ') || t.includes(PICK_PLACES) || t.includes(MAKE_PLAN))) return undefined; continue; }
+    if (/```(options|when|ask|places)/.test(t) && (parseOptions(t).length || parseAsk(t).length || parseWhen(t).length || parsePlaces(t).length)) return chat[i];
+  }
+}
+
 // An answer that announces cards or a plan must contain ones the app can read.
 const fromAnswer = (t: string, plan: Itinerary, asked: string): Itinerary | null => {
   const days = cleanDays(block(t, 'days')), full = cleanPlan({ ...block<Itinerary>(t, 'json')!, saved: plan.saved });
@@ -477,6 +486,31 @@ export function firstPicks(places: Place[], days: number): string[] {
   const on = places.filter(p => p.pick), rest = places.filter(p => !p.pick);
   return [...on, ...rest.slice(0, Math.max(0, want - on.length))].map(p => p.name);
 }
+/** What the user ticked, left unticked and took out by hand. It holds for every later list, so an answer never ticks a place again by itself.
+ *  `at` is the answer whose list was ticked; `asked` is what was typed last, as naming a place brings it back. */
+export type Picks = { at: number; on: string[]; off: string[]; no: string[]; asked: string };
+export const noPicks: Picks = { at: -1, on: [], off: [], no: [], asked: '' };
+const among = (list: string[], n: string) => list.some(x => same(x, n));
+export function ticksFor(places: Place[], picks: Picks, days: number): string[] {
+  if (!picks.on.length && !picks.off.length) return firstPicks(places, days);
+  const named = (n: string) => picks.asked.includes(n.replace(/\s*\(.*$/, ''));
+  return places.filter(p => (picks.on.includes(p.name) || (picks.off.includes(p.name) ? !!p.pick && named(p.name) : among(picks.on, p.name) || (!!p.pick && (!among(picks.off, p.name) || named(p.name)))))).map(p => p.name);
+}
+/** The choice as it stands on this list, together with what was left out of earlier ones. */
+export const holdPicks = (picks: Picks, at: number, places: Place[], on: string[], asked = ''): Picks => ({
+  at, on, asked, no: picks.no.filter(n => (places.some(p => p.name === n) ? !on.includes(n) : !among(on, n))),
+  off: [...picks.off.filter(n => !among(on, n) && !places.some(p => p.name === n)), ...places.map(p => p.name).filter(n => !on.includes(n))],
+});
+/** Asked for other places, not to take any out: then what is ticked stays in the list even when the model leaves it out. */
+export const keepsTicked = (t: string) => /^เลือกไว้แล้ว:/.test(t) && !/เอา.{0,40}ออก|ไม่เอา|ไม่ไป|ไม่อยาก|ไม่ชอบ|ตัด|ลบ|เปลี่ยน|แทน|ลด/.test(t.replace(/^เลือกไว้แล้ว:.*\n/, ''));
+export function withTicked(text: string, places: Place[], on: string[]): string {
+  const got = parsePlaces(text), lost = places.filter(p => on.includes(p.name) && !got.some(g => same(g.name, p.name)));
+  return got.length && lost.length ? text.replace(/```places:?[\s\S]*?(```|$)/, () => `\`\`\`places\n${JSON.stringify([...lost, ...got])}\n\`\`\``) : text;
+}
+export const picksOrder = (picks: Picks, listing: boolean): string | null => [
+  listing && picks.on.length && `ผู้ใช้เลือกอยู่: ${picks.on.join(', ')} ให้คงไว้ เว้นแต่ข้อความล่าสุดขอเอาออก · ที่อื่นในรายการใส่ pick false ยกเว้นที่ผู้ใช้เอ่ยขอเอง`,
+  picks.no.length && `ผู้ใช้กดเอาออกแล้ว ห้ามเสนอหรือใส่ในแผนอีก เว้นแต่ผู้ใช้ขอที่นั้นเอง: ${picks.no.join(', ')}`,
+].filter(Boolean).join('\n') || null;
 /** Length of the trip being planned, when it is known. */
 export const tripLength = (chat: number) => (known?.chat !== chat ? 0 : known.intent.start && known.intent.end ? daysUntil(known.intent.end, known.intent.start) + 1 : known.intent.days ?? 0);
 /** The way there and back for the trip in this chat, once its city is known. */
@@ -494,6 +528,11 @@ export const tripBase = (chat: number, o?: Option | null): Base | null => {
   return c ? { lat: c.lat, lon: c.lon, name: `ใจกลาง ${c.name}` } : null;
 };
 /** After an undo: read the trip details from the chat again. */
+/** A remark in the middle ("nearer the hotel, please") sometimes makes the model read only the country: the city that was chosen stays. */
+export function keepCity(old: Intent | null, i: Intent, text: string): Intent {
+  if (!old?.narrow || !old.cities.length || i.cities.length || i.countries.some(c => !old.countries.includes(c)) || /เมืองอื่น|ปลายทาง|เปลี่ยนเมือง|ประเทศ/.test(text)) return i;
+  return { ...i, narrow: true, cities: old.cities, countries: old.countries, brief: { ...i.brief, where: old.brief.where } };
+}
 export const forgetTrip = () => { known = null; };
 const km = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180)) * 111;
 
@@ -515,7 +554,7 @@ function intentFromTap(chat: number, tap?: Tap): Intent | null {
 /** Reads the trip details from the chat. When that is slow, what was known a message ago will do: the AI sees the chat anyway. */
 async function readTrip(apiKey: string, chat: number, history: ChatMsg[]): Promise<Intent> {
   const old = known?.chat === chat ? known.intent : null, turn = history.length;
-  const job = extractIntent(apiKey, history);
+  const job = extractIntent(apiKey, history).then(i => keepCity(old, i, history[history.length - 1].text));
   if (!old) return job;
   job.then(i => { if (known?.chat === chat && reading === turn) known = { chat, intent: i }; }, () => {});
   return Promise.race([job.catch(() => old), new Promise<Intent>(r => setTimeout(() => r(old), 7000))]);
