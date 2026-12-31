@@ -8,6 +8,12 @@ export type GPlace = { name: string; type: string | null; food: boolean | null; 
 type Ask = { name: string; place_query?: string; lat?: number | null; lon?: number | null };
 type Answer = { off?: string; place?: Omit<GPlace, 'photo'> | null; photo?: GPhoto | null };
 
+const COMMON = /^(the|cafe|café|coffee|restaurant|hotel|resort|park|garden|farm|museum|market|temple|shrine|tower|zoo|beach|bar|shop|house|คาเฟ่|ร้าน|ร้านอาหาร|สวน|ฟาร์ม|วัด|ตลาด)$/;
+export const sameName = (asked: string, got: string) => {
+  const own = asked.split(',')[0].toLowerCase().normalize('NFKC').split(/[^\p{L}\p{M}\p{N}]+/u).filter(w => w.length > 2 && !COMMON.test(w))[0];
+  return !!own && got.toLowerCase().normalize('NFKC').includes(own);
+};
+
 const known = new Map<string, { at: number; job: Promise<GPlace | null> }>();
 let restUntil = 0; // nothing left today, or not set up yet: leave the server alone for a while
 /** null when Google does not know it, or there is nothing left for today. */
@@ -23,6 +29,8 @@ export function onGoogle(p: Ask): Promise<GPlace | null> {
       restUntil = Date.now() + (res?.data?.off === 'today' ? 30 : 5) * 60000;
       return null;
     }
+    // Without a position to check, Google may answer with any other cafe: the place's own name has to be in it.
+    if (res.data.place && (p.lat == null || p.lon == null) && !sameName(query, res.data.place.name)) return null;
     return res.data.place ? { ...res.data.place, photo: res.data.photo?.url ? res.data.photo : null } : null;
   })().catch(() => { known.delete(key); return null; });
   known.set(key, { at: Date.now(), job });
