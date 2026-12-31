@@ -19,7 +19,7 @@ export class AiError extends Error {
 let preferred: string | null = null;
 let searchBlocked = false;
 
-type Opts = { json?: boolean; timeoutMs?: number; models?: string[]; quiet?: number; silent?: number; onSlow?: () => void };
+type Opts = { json?: boolean; timeoutMs?: number; models?: string[]; quiet?: number; silent?: number; read?: boolean; search?: boolean; onSlow?: () => void };
 type Attempt = { model: string; search: boolean };
 const fatal = (e: AiError) => e.status === 400 || e.status === 401 || e.status === 403; // bad key or request: another model will not help
 
@@ -88,7 +88,9 @@ function line(models: string[], search: boolean): Attempt[] {
 }
 
 export async function generate(apiKey: string, system: string, turns: Turn[], opts: Opts = {}) {
-  return race(line(opts.models ?? MODELS, false), async ({ model }, signal) => {
+  return race(line(opts.models ?? MODELS, !!opts.search), async ({ model, search }, signal) => {
+    // read: open the links in the message (free); search: Google, only for keys that pay for it. Neither goes with JSON mode.
+    const tools = [...(opts.read ? [{ url_context: {} }] : []), ...(search ? [{ google_search: {} }] : [])];
     const r = await fetch(URL_OF(model, 'generateContent'), {
       method: 'POST',
       signal,
@@ -96,14 +98,16 @@ export async function generate(apiKey: string, system: string, turns: Turn[], op
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
         contents: turns.map(t => ({ role: t.role, parts: [...(t.pics ?? []).map(p => ({ inlineData: { mimeType: p.mime, data: p.data } })), { text: t.text }] })),
-        ...(opts.json ? { generationConfig: { responseMimeType: 'application/json' } } : {}),
+        ...(tools.length ? { tools } : {}),
+        ...(opts.json && !tools.length ? { generationConfig: { responseMimeType: 'application/json' } } : {}),
       }),
     });
     const j = await r.json().catch(() => null);
     if (!r.ok) throw new AiError(j?.error?.message ?? `HTTP ${r.status}`, r.status);
     const text: string = (j?.candidates?.[0]?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? '').join('');
     if (!text) throw new AiError('empty answer');
-    return { text, model };
+    const c = j.candidates[0], pages: { urlRetrievalStatus?: string }[] = c.urlContextMetadata?.urlMetadata ?? [];
+    return { text, model, read: pages.some(p => p.urlRetrievalStatus === 'URL_RETRIEVAL_STATUS_SUCCESS'), searched: search && !!c.groundingMetadata?.groundingChunks?.length };
   // The answer comes in one piece, so silence says less here: wait a little longer before asking another model too.
   }, { quiet: opts.quiet ?? 4500, stall: 20000, silent: opts.silent ?? 22000, limit: opts.timeoutMs ?? 45000, onSlow: opts.onSlow });
 }

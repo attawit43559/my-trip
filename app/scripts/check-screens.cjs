@@ -128,6 +128,21 @@ async function fakeGemini(route) {
   const sys = body.systemInstruction?.parts?.[0]?.text || '';
   const lastUser = (body.contents || []).filter(c => c.role === 'user').pop()?.parts?.[0]?.text || '';
   let text;
+  if (sys.includes('You check how well you know')) {
+    text = JSON.stringify(lastUser.split('ผู้ใช้ถามถึง: ').pop().split(', ').map(name => ({ name, facts: ['ข้อเท็จจริงของ ' + name], know: /Rootser/.test(name) ? 0 : 2, kind: 'sight' })));
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] }) });
+  }
+  if (sys.includes('travel companion inside')) { // talking about places
+    const known = (name, x = {}) => ({ name, asked: true, facts: ['ข้อเท็จจริงของ ' + name], know: 2, kind: 'sight', area: 'อาซากุสะ', fit: 'เหมาะกับเด็ก เดินไม่ไกล มีที่ให้วิ่งเล่น', watch: 'วันหยุดคนเยอะ ไปเช้าดีกว่า', hours: 2, place_query: name + ' Tokyo', wiki: null, lat: 35.71, lon: 139.8, ...x });
+    const q = lastUser.split('ข้อความล่าสุดของผู้ใช้: ').pop();
+    const j = /ลิงก์|https?:/.test(q) ? { places: [known('Rootser', { facts: ['สนามเด็กเล่นผจญภัยกลางแจ้ง', 'เหมาะกับเด็ก 4 ขวบขึ้นไป'] })], say: 'จากลิงก์ ที่นี่เป็นสนามเด็กเล่นผจญภัยครับ', next: ['ต้องจองไหม'] }
+      : /Rootser/.test(q) ? { places: [{ name: 'Rootser', asked: true, facts: [], know: 0, kind: 'food', fit: 'ดีมาก' }], say: 'Rootser เป็นคาเฟ่ที่ดีมากครับ', next: ['มีที่คล้ายกันไหม'] }
+      : /เปลี่ยน/.test(q) ? { mode: 'act' }
+      : { places: [known('สวนอุเอโนะ', { asked: false }), known('โตเกียวสกายทรี', { asked: false }), known('KidZania', { asked: false })], pick: 'สวนอุเอโนะ', say: 'ผมเลือกสวนอุเอโนะครับ เด็กได้วิ่งเล่นและมีสวนสัตว์อยู่ข้างใน', next: ['ใช้เวลากี่ชั่วโมง', 'ฝนตกไปที่ไหนแทน'] };
+    text = JSON.stringify({ mode: 'talk', ...j });
+    const body = { candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP', ...(/https?:/.test(q) ? { urlContextMetadata: { urlMetadata: [{ urlRetrievalStatus: 'URL_RETRIEVAL_STATUS_SUCCESS' }] } } : {}) }] };
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+  }
   if (sys.startsWith('You read travel')) text = JSON.stringify(/ไม่มีอะไร/.test(lastUser) ? {} : HAVE);
   else if (sys.startsWith('Extract')) text = JSON.stringify(/ไม่รู้ไปเมื่อไร/.test(lastUser) && !/เลือก ต้นเมษายน/.test(lastUser)
     ? { when: 'none', days: null, start: null, end: null, countries: ['JP'], cities: [], brief: { who: 'มีลูกเล็ก', where: 'ญี่ปุ่น' } }
@@ -297,6 +312,29 @@ async function seed(pg, trips) {
       await pg.getByText('อัปเดตทริปนี้', { exact: true }).click(); await pg.waitForURL(/\/trip\//, { timeout: 5000 }); await pg.waitForTimeout(500);
       const saved = await pg.evaluate(() => JSON.parse(localStorage.getItem('trips')));
       if (saved.length !== 1 || !JSON.stringify(saved).includes('KidZania')) throw new Error(`อัปเดตทริปเดิมไม่ได้ (มี ${saved.length} ทริป)`);
+      await pg.unroute(/generativelanguage\.googleapis\.com/);
+    });
+    await flow('คุยเรื่องสถานที่', async () => {
+      await pg.route(/generativelanguage\.googleapis\.com/, fakeGemini);
+      const audited = async name => { const f = await pg.evaluate(audit); report.push({ dev, scr: name, found: f }); problems += f.filter(x => !['small-tap', 'tiny-text', 'truncated'].includes(x[0])).length; await pg.screenshot({ path: `${shots}/${dev}__${name}.png` }); };
+      const say = async t => { await pg.locator('textarea').last().fill(t); await pg.getByLabel('ส่ง', { exact: true }).click(); };
+      const store = k => pg.evaluate(k => JSON.parse(localStorage.getItem(k)), k);
+      await seed(pg, []); await pg.evaluate(p => { localStorage.setItem('gemini_api_key', 'test'); localStorage.setItem('ideas:brief', JSON.stringify({ who: '2 ผู้ใหญ่ 1 เด็ก', when: null, where: 'โตเกียว', budget: null, places: null })); localStorage.setItem('ideas:chat', JSON.stringify([{ role: 'user', text: 'โตเกียว 4 วัน', at: 5 }, { role: 'assistant', text: 'เลือกที่อยากไปได้เลยครับ\n```places\n' + JSON.stringify(p) + '\n```', at: 6 }])); }, PLACES);
+      await pg.goto('http://localhost:8099/ideas'); await pg.getByText('อันไหนเหมาะกับเด็กที่สุด', { exact: true }).click({ timeout: 8000 });
+      await pg.waitForSelector('text=แนะนำที่นี่ที่สุด'); await pg.waitForTimeout(700); await audited('talk-1-compare');
+      if (!(await pg.getByText('อยากไปที่ไหนบ้าง').count())) throw new Error('รายการให้เลือกหายไปตอนคุย');
+      const was = await pg.getByText(/^จัดแผนจากที่เลือก/).innerText(); await pg.getByLabel('เพิ่มในรายการ KidZania').click(); await pg.waitForTimeout(400);
+      if (await pg.getByText(/^จัดแผนจากที่เลือก/).innerText() === was || !(await store('ideas:chat'))[1].text.includes('KidZania')) throw new Error('เพิ่มจากที่คุยแล้วไม่เข้ารายการ');
+      await say('Rootser แนะนำมั้ย'); await pg.waitForSelector('text=ยังไม่รู้ว่าเป็นที่เที่ยวหรือร้านอาหาร'); await pg.waitForTimeout(700); await audited('talk-2-unknown');
+      if (await pg.getByText('คาเฟ่ที่ดีมาก').count()) throw new Error('ชมที่ที่ไม่รู้จัก');
+      await say('https://example.com/rootser'); await pg.waitForSelector('text=ข้อมูลจากลิงก์ที่ส่งมา'); await pg.waitForTimeout(700); await audited('talk-3-link');
+      await pg.getByLabel('เพิ่มในรายการ Rootser').last().click(); await pg.waitForTimeout(400);
+      await pg.getByText(/^จัดแผนจากที่เลือก/).click(); await pg.waitForSelector('text=อยากปรับตรงไหนอีกไหม', { timeout: 30000 }); await pg.waitForTimeout(500);
+      if (!(await store('ideas:chat')).at(-2).text.includes('Rootser')) throw new Error('ที่ที่เพิ่มไม่ถูกส่งไปจัดแผน');
+      await say('ที่ไหนเหมาะกับเด็ก'); await pg.waitForSelector('text=แนะนำที่นี่ที่สุด'); await pg.waitForTimeout(700); await audited('talk-4-plan');
+      const n = (await store('ideas:chat')).length; await pg.getByLabel('เพิ่มในแผน KidZania').last().click(); await pg.waitForFunction(n => JSON.parse(localStorage.getItem('ideas:chat')).length === n + 2, n, { timeout: 15000 });
+      await say('เปลี่ยนให้เบาลงได้ไหม'); await pg.waitForFunction(n => JSON.parse(localStorage.getItem('ideas:chat')).length === n + 4, n, { timeout: 15000 });
+      if ((await store('ideas:talk')).some(t => t.q.startsWith('เปลี่ยน'))) throw new Error('คำขอปรับค้างอยู่เป็นคำถาม');
       await pg.unroute(/generativelanguage\.googleapis\.com/);
     });
     await flow('ใส่ตั๋วและแผนที่มีอยู่แล้ว', async () => {

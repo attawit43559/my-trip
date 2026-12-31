@@ -4,7 +4,7 @@ import { hasOdd, mendLetters, stripOdd } from './letters';
 import { Base } from './outing';
 import { homeSpot } from './geo/home';
 import { askedFlight, fitTravel, flightAsk, fullDays, travel, travelOrder, Trip, wholeTrip } from './travel';
-import { fitHave, hasHave, hasTicket, haveDates, haveOrder, keepMine, parseHave } from './have';
+import { same, fitHave, hasHave, hasTicket, haveDates, haveOrder, keepMine, parseHave } from './have';
 import { buildFactSheet, buildWhenSheet, WhenSheet } from './facts';
 import { daysUntil, thaiRange, todayISO } from './dates';
 import { longWeekends } from './windows';
@@ -29,6 +29,7 @@ export const ANSWER_SYSTEM = (profile: Profile) => `คุณคือผู้�
 - เขียนด้วยอักษรไทย (ชื่อเฉพาะใช้อักษรอังกฤษทั้งคำได้) ห้ามปนอักษรภาษาอื่น เช่น จีน ญี่ปุ่น เกาหลี อาหรับ รัสเซีย แม้แต่ตัวเดียว ลงท้ายด้วย "ครับ" เสมอ
 - ตัวเลขวันหยุด อุณหภูมิ ช่วงดอกไม้บาน ใช้จาก fact sheet เท่านั้น ถ้าไม่มีให้บอกว่าต้องเช็ก อย่าเดา
 - วันจัดเทศกาล เวลาเปิดปิด ที่ไม่อยู่ใน fact sheet ให้เขียนว่า "ควรเช็กอีกครั้ง"
+- เสนอเฉพาะสถานที่ที่รู้จักจริง ถ้าผู้ใช้พูดถึงที่ที่คุณไม่รู้จัก ให้บอกตรง ๆ ว่าไม่มีข้อมูล ห้ามเดาจากชื่อว่าเป็นอะไรหรือดีไหม
 - มีแผนสำรองวันฝนตก และเวลาพักสำหรับเด็ก ถ้ามีเด็ก
 - ถ้าผู้ใช้บอกงบ ให้จัดให้เข้ากับงบ และบอกว่าราคาเป็นการประมาณ
 - ถ้าผู้ใช้เปลี่ยนปลายทางเป็นประเทศหรือโซนกว้าง ๆ ให้กลับไปทำขั้น 1 ใหม่
@@ -45,13 +46,13 @@ export const ANSWER_SYSTEM = (profile: Profile) => `คุณคือผู้�
    ข้อ type many ให้ 5-6 ตัวเลือก (default ไม่เกิน 2) ข้อ type one ให้ 3-4 ตัวเลือก ไม่ต้องใส่ตัวเลือก "อื่น ๆ" เพราะผู้ใช้พิมพ์ตอบเองได้
 3) ผู้ใช้ตอบสไตล์แล้ว แต่ยังไม่ได้เลือกสถานที่: เสนอสถานที่ให้กดเลือกก่อนในบล็อก \`\`\`places (ยังไม่จัดแผนรายวัน) เป็น JSON array:
 [{"name":"ชื่อที่คนไทยเรียก เขียนด้วยอักษรไทย เช่น วัดเซ็นโซจิ","kind":"sight|food","area":"ย่านหรือเมือง","why":"เหตุผลสั้น ไม่เกิน 10 คำ","hours":number,"place_query":"ชื่ออังกฤษ เมือง ประเทศ","wiki":"ชื่อบทความ Wikipedia ภาษาอังกฤษของที่นี่ ที่เที่ยวที่มีชื่อเสียงมักมี ใส่ null เฉพาะเมื่อไม่มีจริง","lat":number,"lon":number,"pick":boolean}]
-   hours คือเวลาเที่ยวในที่นั้นอย่างเดียว ไม่รวมเดินทาง เลือกให้ตรงกับสไตล์ งบ และผู้เดินทางที่ตอบมา สถานที่จริงเท่านั้น อยู่ในระยะที่ไปได้จริงในทริปนี้ เรียงจากที่แนะนำที่สุด kind food คือร้านหรือย่านของกินเด่น 2-4 แห่ง pick true เฉพาะที่แนะนำที่สุดให้พอดีกับจำนวนวัน (ราววันละ 2 ที่)
+   hours คือเวลาเที่ยวในที่นั้นอย่างเดียว ไม่รวมเดินทาง เลือกให้ตรงกับสไตล์ งบ และผู้เดินทางที่ตอบมา สถานที่จริงเท่านั้น อยู่ในระยะที่ไปได้จริงในทริปนี้ เรียงจากที่แนะนำที่สุด kind food คือร้านหรือย่านของกินเด่น 2-4 แห่ง kind เป็น food เฉพาะที่ที่คนไปเพื่อกินเป็นหลัก สนามเด็กเล่น ฟาร์ม สวน จุดชมวิว หรือที่ทำกิจกรรม เป็น sight เสมอ แม้มีคาเฟ่ข้างในหรือมีคำว่าคาเฟ่ในชื่อ pick true เฉพาะที่แนะนำที่สุดให้พอดีกับจำนวนวัน (ราววันละ 2 ที่)
 4) ผู้ใช้เลือกสถานที่แล้ว หรือขอแผนรายวัน หรือขอแก้แผน: ใส่บล็อก \`\`\`json ท้ายคำตอบ ตาม schema:
 {"title":str,"start":"YYYY-MM-DD","end":"YYYY-MM-DD","stays":[{"name":str,"area":str,"nights":[date],"note":"เหมาะเพราะอะไร สั้น ๆ","price":"ช่วงราคาต่อคืนโดยประมาณ เช่น 2,500–3,500 บาท"}],
  "days":[{"date":date,"theme":str,"items":[{"time":"HH:MM"|null,"name":str,"place_query":str,"type":"transport|sight|food|rest|hotel","note":str,"rain_alt":str|null,"lat":number|null,"lon":number|null}]}]}
 stays ต้องครบทุกคืนยกเว้นวันกลับ ใช้ชื่อโรงแรมจริงที่รู้จักแน่นอนและเข้ากับงบ ถ้าไม่แน่ใจชื่อ ให้ใส่ย่านและประเภทที่พักแทน เช่น "รีสอร์ตย่านหมูสี" ห้ามแต่งชื่อขึ้นเอง
 ต้องมีทุกสถานที่ที่ผู้ใช้เลือกไว้ จัดที่ที่อยู่ใกล้กันไว้วันเดียวกันและเรียงให้เดินทางสั้นที่สุด ถ้าใส่ไม่หมดให้บอกว่าตัดที่ไหนเพราะอะไร ทุกวันต้องมี 3-5 จุดรวมมื้ออาหาร (วันแรกและวันกลับ 2-3 จุด) ถ้าที่เลือกไว้ไม่พอ ให้เติมที่เที่ยวหรือร้านจริงที่อยู่ใกล้กันในวันนั้น
-type transport ใช้เฉพาะเที่ยวบิน รถไฟหรือรถข้ามเมือง การเดินทางในเมืองไม่ต้องใส่ แอปหาเส้นทางและเวลาให้เอง
+type food คือมื้ออาหารหรือที่ที่ไปเพื่อกินเท่านั้น ที่เที่ยวที่มีคาเฟ่ยังเป็น sight · type transport ใช้เฉพาะเที่ยวบิน รถไฟหรือรถข้ามเมือง การเดินทางในเมืองไม่ต้องใส่ แอปหาเส้นทางและเวลาให้เอง
 place_query ต้องค้นใน Google Maps เจอ (ชื่ออังกฤษ + เมือง + ประเทศ) ใส่ lat/lon ทุกจุดที่รู้ ถ้าสถานที่อยู่ในรายการ Real places ให้ใช้ชื่อและพิกัดจากรายการนั้น
    ต่อจาก json ให้ใส่บล็อก \`\`\`tune มี 4-5 อย่างที่ผู้ใช้กลุ่มนี้น่าจะอยากปรับในแผนนี้โดยเฉพาะ เป็น JSON array: [{"label":"คำสั่งสั้น ไม่เกิน 8 คำ","hint":"แผนจะเปลี่ยนอย่างไร 1 ประโยคสั้น"}]
    tune ต้องอ้างถึงวัน สถานที่ หรือปัญหาจริงในแผน เช่น {"label":"วันที่ 3 ตัดเหลือ 3 ที่","hint":"ลูกได้พักบ่าย กลับโรงแรมก่อน 5 โมง"} และต่างเรื่องกัน ไม่ซ้ำกับที่ปรับไปแล้ว
@@ -142,7 +143,7 @@ export type Ask = { id: string; q: string; type: 'one' | 'many'; choices: { labe
 
 // The free model now and then slips in its JSON (seen: "lat": 43.06,141.34 without "lon"). Mend that, and if one
 // stop is still unreadable drop only that stop, not the whole plan.
-function looseJson<T>(src: string): T | null {
+export function looseJson<T>(src: string): T | null {
   const tries = [
     (s: string) => s,
     (s: string) => s.replace(/("lat"\s*:\s*-?[\d.]+)\s*,\s*(-?[\d.]+)/g, '$1,"lon":$2').replace(/,(\s*[\]}])/g, '$1'),
@@ -171,7 +172,7 @@ export function parseAsk(text: string): Ask[] {
   const j = block<Ask[]>(text, 'ask');
   return Array.isArray(j) ? j.filter(a => a && a.q && Array.isArray(a.choices)).map(a => ({ ...a, default: [a.default ?? []].flat().filter(n => typeof n === 'number'), choices: a.choices.filter(c => c && c.label) })).filter(a => a.choices.length).slice(0, 5) : [];
 }
-export type Place = { name: string; kind: 'sight' | 'food'; area?: string; why?: string; hours?: number; place_query?: string; wiki?: string | null; lat?: number | null; lon?: number | null; pick?: boolean };
+export type Place = { name: string; kind: 'sight' | 'food'; area?: string; why?: string; hours?: number; place_query?: string; wiki?: string | null; lat?: number | null; lon?: number | null; pick?: boolean; facts?: string[] };
 // Now and then the model writes minutes (90, 180) where hours were asked for.
 export const visitHours = (h: unknown) => (typeof h !== 'number' || !(h > 0) ? undefined : h > 14 ? Math.min(12, h / 60) : Math.min(12, h));
 const cleanPlaces = (j: unknown): Place[] => {
@@ -193,17 +194,18 @@ export const stripBlocks = (t: string) => t.replace(/```(json|days|options|when|
 export type Alt = { name: string; note: string; place_query: string; type: ItineraryItem['type']; lat: number | null; lon: number | null };
 export type PlaceInfo = { about: string; best: string[]; go: string; hours?: number; when?: string; cost?: string; like: string[]; watch: string[] };
 /** What to know about one place before picking it. The opening lines of its Wikipedia article keep the facts straight. */
-export async function placeInfo(apiKey: string, profile: Profile, p: { name: string; place_query?: string; area?: string }, base: Base | null, brief: Brief, intro?: string): Promise<PlaceInfo> {
+export async function placeInfo(apiKey: string, profile: Profile, p: { name: string; place_query?: string; area?: string; facts?: string[] }, base: Base | null, brief: Brief, intro?: string): Promise<PlaceInfo> {
   const prompt = `สถานที่: ${p.name}${p.place_query ? ` (${p.place_query})` : ''}${p.area ? ` · ${p.area}` : ''}
 เดินทางจาก: ${base?.name ?? 'กลางเมืองที่พัก'} · ช่วงเวลา: ${brief.when ?? 'ไม่ระบุ'} · ผู้เดินทาง: ${brief.who ?? (profile.travelers || 'ไม่ระบุ')}
-${intro ? `ข้อมูลจาก Wikipedia (ยึดข้อเท็จจริงตามนี้):\n"""${intro}"""\n` : ''}ตอบเป็น JSON object:
-{"about":"ที่นี่คืออะไร ทำไมน่าไป 2-3 ประโยคสั้น","best":["สิ่งที่ไม่ควรพลาดในที่นี้ สั้น ๆ 2-3 อย่าง"],"go":"ไปอย่างไรด้วยรถสาธารณะหรือวิธีที่สะดวกที่สุด 1-2 ประโยค บอกสายหรือสถานีถ้ารู้แน่","hours":ชั่วโมงที่ควรใช้เที่ยว (number ไม่รวมเดินทาง),"when":"ไปเวลาไหนของวันดี สั้น ๆ","cost":"ค่าเข้าโดยประมาณเป็นเงินท้องถิ่น หรือ เข้าฟรี หรือ null ถ้าไม่แน่ใจ","like":["จุดที่คนมักชอบ 2 ข้อ"],"watch":["ข้อที่ควรรู้ก่อนไปสำหรับผู้เดินทางกลุ่มนี้ 2 ข้อ"]}
+${intro ? `ข้อมูลจาก Wikipedia (ยึดข้อเท็จจริงตามนี้):\n"""${intro}"""\n` : ''}${p.facts?.length ? `ข้อมูลที่ยืนยันแล้ว (ยึดตามนี้): ${p.facts.join(' / ')}\n` : ''}ตอบเป็น JSON object:
+{"facts":["สิ่งที่จำได้จริงเกี่ยวกับที่นี่โดยเฉพาะ ที่เดาจากชื่อไม่ได้ ไม่เกิน 3 ข้อ ถ้าไม่รู้จักให้เป็น []"],"know":0|1|2 (2 รู้แน่ว่าคืออะไรอยู่ที่ไหน, 1 อาจจำสลับ, 0 ไม่รู้จัก ชื่อคุ้นไม่ได้แปลว่ารู้จัก),"about":"ที่นี่คืออะไร ทำไมน่าไป 2-3 ประโยคสั้น","best":["สิ่งที่ไม่ควรพลาดในที่นี้ สั้น ๆ 2-3 อย่าง"],"go":"ไปอย่างไรด้วยรถสาธารณะหรือวิธีที่สะดวกที่สุด 1-2 ประโยค บอกสายหรือสถานีถ้ารู้แน่","hours":ชั่วโมงที่ควรใช้เที่ยว (number ไม่รวมเดินทาง),"when":"ไปเวลาไหนของวันดี สั้น ๆ","cost":"ค่าเข้าโดยประมาณเป็นเงินท้องถิ่น หรือ เข้าฟรี หรือ null ถ้าไม่แน่ใจ","like":["จุดที่คนมักชอบ 2 ข้อ"],"watch":["ข้อที่ควรรู้ก่อนไปสำหรับผู้เดินทางกลุ่มนี้ 2 ข้อ"]}
 ภาษาไทยทั้งหมด ชื่อเฉพาะใช้อังกฤษได้ ห้ามใส่คะแนน จำนวนรีวิว หรือคำพูดที่อ้างว่าเป็นของผู้รีวิว อะไรที่ไม่แน่ใจไม่ต้องเขียน`;
   const { text } = await generate(apiKey, 'คุณช่วยแนะนำสถานที่เที่ยว ตอบเป็น JSON เท่านั้น', [{ role: 'user', text: prompt }], { json: true, timeoutMs: 30000 });
   const j = looseJson<Record<string, unknown>>((await mendLetters(apiKey, text)).replace(/^```(json)?|```$/g, ''));
   const o = (Array.isArray(j) ? j[0] : j) as Record<string, unknown> | null;
   const str = (x: unknown) => (typeof x === 'string' && x.trim() && x.trim() !== 'null' ? x.trim() : undefined);
   const list = (x: unknown) => (Array.isArray(x) ? x : [x]).map(str).filter((t): t is string => !!t).slice(0, 3);
+  if (o && !intro && !p.facts?.length && (o.know === 0 || o.know === 1)) return { about: 'AI ไม่มีข้อมูลที่ยืนยันได้ของที่นี่ เลยไม่เดาให้ ดูรูปและรีวิวจริงใน Google Maps ได้จากปุ่มด้านล่าง', best: [], go: '', like: [], watch: [] };
   const about = str(o?.about);
   if (!o || !about) throw new AiError('unreadable answer');
   return { about, best: list(o.best), go: str(o.go) ?? '', hours: visitHours(o.hours), when: str(o.when), cost: str(o.cost), like: list(o.like), watch: list(o.watch) };
@@ -432,7 +434,20 @@ export function withPlan(history: ChatMsg[], plan: Itinerary): ChatMsg[] {
 export type Stage = { done: string[]; now: string };
 /** What a tap already tells the app, so the AI does not have to read the whole chat again to work it out. */
 export type Tap = { when?: When; option?: Option; brief?: Partial<Brief> };
-type Opts = { tap?: Tap; onStage?: (s: Stage) => void; onBrief?: (b: Brief) => void; onLive?: (l: Live) => void };
+type Opts = { tap?: Tap; onStage?: (s: Stage) => void; onBrief?: (b: Brief) => void; onLive?: (l: Live) => void; notes?: string | null; kinds?: Kinds };
+/** loose: settled in a talk, so "Rootser" is also "Rootser Khaoyai". Otherwise only the very same name counts: Asakusa Imahan is no temple. */
+export type Kinds = (Pick<Place, 'name' | 'kind'> & { loose?: boolean })[];
+/** A place stays what it was in the list or the talk; the model sometimes turns a playground with a cafe into a cafe. */
+export function fixKinds(text: string, kinds: Kinds): string {
+  if (!kinds.length) return text;
+  const of = (name: string) => kinds.findLast(k => k.name === name)?.kind ?? kinds.findLast(k => k.loose && same(k.name, name))?.kind;
+  const redo = (name: string, f: (j: unknown) => unknown) => { text = text.replace(new RegExp('```' + name + ':?\\s*([\\s\\S]*?)```'), (all, src: string) => { const j = looseJson<unknown>(src); return j ? `\`\`\`${name}\n${JSON.stringify(f(j))}\n\`\`\`` : all; }); };
+  redo('places', j => (Array.isArray(j) ? j.map(p => (p?.name ? { ...p, kind: of(p.name) ?? p.kind } : p)) : j));
+  const day = (d: { items?: ItineraryItem[] }) => (Array.isArray(d?.items) ? { ...d, items: d.items.map(x => (x?.name && (x.type === 'sight' || x.type === 'food') ? { ...x, type: of(x.name) ?? x.type } : x)) } : d);
+  redo('json', j => { const p = j as Itinerary; return Array.isArray(p?.days) ? { ...p, days: p.days.map(day) } : j; });
+  redo('days', j => (Array.isArray(j) ? j.map(day) : j));
+  return text;
+}
 
 // The latest trip details for the chat being worked on (a chat is known by when it started).
 let known: { chat: number; intent: Intent } | null = null;
@@ -500,7 +515,7 @@ function withHave(i: Intent, h: NonNullable<ReturnType<typeof parseHave>>, said:
 }
 /** A saved trip already has its way there and back; no guess of ours replaces what is in it. */
 const onlySaid = (t: Trip | null): Trip | null => (t && (t.outKnown || t.backKnown) ? { ...t, skipOut: !t.outKnown, skipBack: !t.backKnown } : null);
-export async function planTurn(apiKey: string, profile: Profile, history: ChatMsg[], { tap, onStage, onBrief, onLive }: Opts = {}) {
+export async function planTurn(apiKey: string, profile: Profile, history: ChatMsg[], { tap, onStage, onBrief, onLive, notes, kinds = [] }: Opts = {}) {
   const done: string[] = [];
   const stage = (now: string) => onStage?.({ done: [...done], now });
   stage('กำลังอ่านโจทย์');
@@ -544,6 +559,7 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
     if (way && !tooSoon || way && picking) orders.push(travelOrder(way, total || intent?.days || plan?.days.length || 3, intent?.when === 'exact' ? intent.start : null, intent?.end));
     else if (way?.by === 'fly' || hasTicket(have)) orders.push('ไม่ต้องถามเรื่องเที่ยวบินหรือเวลาบิน แอปถามให้เอง');
     if (have) orders.push(haveOrder(have));
+    if (notes && (plan || picking || !tooSoon)) orders.push(notes);
     if (plan && newHave) orders.push(`ผู้ใช้เพิ่งใส่ข้อมูลที่มีอยู่แล้ว ให้ปรับแผนให้เข้ากับข้อมูลนั้น${otherDates ? ` วันเดินทางเปลี่ยนเป็น ${intent!.start} ถึง ${intent!.end} ใส่บล็อก json เต็มครบทุกวัน` : ' แก้เฉพาะวันที่เกี่ยว'}`);
     if (orders.length) facts = [facts, ...orders].filter(Boolean).join('\n\n');
   }
@@ -582,7 +598,8 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
     stage('กำลังเรียบเรียงใหม่อีกรอบ');
   }
   if (hasOdd(res.text)) stage('กำลังตรวจตัวสะกด');
-  let text = await mendLetters(apiKey, res.text);
+  const listed = history.filter(m => m.role === 'assistant').flatMap(m => parsePlaces(m.text)).map(({ name, kind }) => ({ name, kind }));
+  let text = fixKinds(await mendLetters(apiKey, res.text), [...listed, ...kinds]);
   const whens = parseWhen(text).map(noted);
   if (whenSheet && whens.length) text = text.replace(/```when[\s\S]*?```/, () => '```when\n' + JSON.stringify(whens) + '\n```');
   // Changed days are stored as the whole plan, so the chat always holds the current version.

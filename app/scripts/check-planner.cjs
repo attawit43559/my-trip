@@ -6,6 +6,8 @@ const home = load('geo/home.ts', { './zones.json': zones });
 // planner, travel and have use each other: hand each the finished others.
 const P = {}, V = {}, T = {}, also = { './dates': dates, './geo/home': home, './geo/zones.json': zones, './planner': P, './have': V, './travel': T, './letters': { hasOdd: () => false, stripOdd: x => x } };
 Object.assign(V, load('have.ts', also)); Object.assign(T, load('travel.ts', also)); Object.assign(P, load('planner.ts', also));
+Object.assign(also, { './ai': { AiError: Error } });
+const K = load('talk.ts', also);
 const D = n => `2027-04-0${n}`;
 const day = (n, name) => ({ date: D(n), theme: '', items: [{ time: '09:00', name, place_query: name, type: 'sight' }] });
 const plan = P.cleanPlan({ title: 'x', start: D(1), end: D(6), stays: [{ name: 'H', area: '', nights: [1, 2, 3, 4, 5].map(D) }], days: [1, 2, 3, 4, 5, 6].map(n => day(n, 'old' + n)) });
@@ -26,6 +28,29 @@ is('trimming day 3 keeps the rest', show(P.tuned(plan, ans([3]), 'ตัดว�
 is('one more day', show(P.tuned(plan, ans([7]), 'อยู่ต่ออีก 1 วัน')), old + ' new7');
 is('a stray date is refused', P.tuned(plan, P.cleanPlan({ stays: [], days: [day(9, 'q')] }), 'ขอพักบ่าย'), null);
 is('6 days 5 nights is not day 5', show(P.tuned(plan, ans([1, 2]), 'ทริป 6 วัน 5 คืนนี้ขอเบาลง')), 'new1 new2 old3 old4 old5 old6');
+// ---- talking about places ----
+is('maps link with a pin', JSON.stringify(K.readMapsUrl('https://www.google.com/maps/place/Rootser+Khaoyai/@14.5,101.4,17z/data=!3m1!4b1!3d14.5123!4d101.4321?entry=ttu')), '{"name":"Rootser Khaoyai","lat":14.5123,"lon":101.4321}');
+is('maps link with a query', K.readMapsUrl('https://maps.google.com/?q=Rootser+Khaoyai&ftid=0x1:0x2').name, 'Rootser Khaoyai');
+is('the link an iPhone shares', K.readMapsUrl('https://maps.google.com?q=G9R8+92+Rootser+Khaoyai+Mu+Si,+Pak+Chong+District&ftid=0x1:0x2&g_st=il').name, 'Rootser Khaoyai Mu Si, Pak Chong District');
+is('a bare position is no name', K.readMapsUrl('https://maps.google.com/?q=14.5,101.4'), null);
+is('a short link says nothing by itself', K.readMapsUrl('https://maps.app.goo.gl/abc?g_st=il'), null);
+const plain = { read: false, searched: false, pins: [], earlier: [], list: [{ name: 'Rootser', kind: 'sight' }] }, spoke = (places, say = 'ดีมากครับ', x = {}) => K.cleanTalk({ mode: 'talk', places, say, next: [], ...x }, plain);
+const guess = spoke([{ name: 'Rootser', asked: true, facts: [], know: 2, kind: 'food', fit: 'ดีมาก' }], 'Rootser เป็นคาเฟ่ที่ดีมากครับ');
+is('no facts: nothing is claimed', [guess.places[0].src, guess.places[0].fit, guess.places[0].kind, guess.say.includes('ไม่มีข้อมูล'), guess.say.includes('ดีมาก')].join(), 'none,,sight,true,false');
+is('unknown and not asked for: left out', spoke([{ name: 'A1', know: 1, facts: ['x'], asked: false }, { name: 'B1', know: 2, facts: ['x'], asked: false }]).places.map(p => p.name).join(), 'B1');
+is('an unknown place is never the pick', spoke([{ name: 'A1', know: 0, asked: true }, { name: 'B1', know: 2, facts: ['x'] }], 'x', { pick: 'A1' }).pick, undefined);
+is('the user is believed about what it is', spoke([{ name: 'A1', know: 0, asked: true, told: true, kind: 'food' }]).places[0].src, 'user');
+is('what a page said is remembered', K.cleanTalk({ places: [{ name: 'Rootser', know: 0, asked: true, kind: 'food' }], say: 'x' }, { ...plain, earlier: [{ name: 'Rootser', src: 'link', facts: ['สนามเด็กเล่น'], kind: 'sight' }] }).places.map(p => [p.src, p.kind, p.facts].join()).join(), 'link,sight,สนามเด็กเล่น');
+is('praise for a place only the user knows is dropped', spoke([{ name: 'A1', know: 2, facts: ['x'], asked: true, told: true }], 'A1 สนุกมาก').say.includes('สนุกมาก'), false);
+is('hours from memory carry a warning', spoke([{ name: 'B1', know: 2, facts: ['x'] }], 'ปิดทุกวันจันทร์ครับ').say.includes('ความจำของ AI'), true);
+is('an unknown place is not recommended without a card', (x => [x.ghosts?.join(), x.say.includes('Happy Farm')].join())(spoke([{ name: 'Happy Farm', know: 1, facts: [], asked: false }], 'ผมเลือก Happy Farm ครับ')), 'Happy Farm,false');
+is('Thai typed right after a link', K.linksIn('https://maps.app.goo.gl/abcที่นี่ดีไหม').join(), 'https://maps.app.goo.gl/abc');
+is('a request is not a talk', K.cleanTalk({ mode: 'act' }, plain), null);
+is('question or not', ['Rootser ดีมั้ย', 'https://a.b/c', 'ขอพักบ่าย', 'เพิ่มวันที่ 3'].map(K.isTalk).join(), 'true,true,false,false');
+const mixed = P.fixKinds('x\n```places\n[{"name":"Rootser","kind":"food"},{"name":"B","kind":"food"}]\n```\n```json\n{"days":[{"date":"2027-01-01","items":[{"name":"Rootser","type":"food"},{"name":"Rootser","type":"hotel"}]}]}\n```', [{ name: 'Rootser', kind: 'sight' }]);
+is('a restaurant named after a sight stays one', P.fixKinds('```places\n[{"name":"Asakusa Imahan","kind":"food"}]\n```', [{ name: 'Asakusa', kind: 'sight' }]).includes('food'), true);
+is('a talk also covers the longer name', P.fixKinds('```places\n[{"name":"Rootser Khaoyai","kind":"food"}]\n```', [{ name: 'Rootser', kind: 'sight', loose: true }]).includes('sight'), true);
+is('kinds follow the talk', [...mixed.matchAll(/"(?:kind|type)":"(\w+)"/g)].map(m => m[1]).join(), 'sight,food,sight,hotel');
 const say = (role, text) => ({ role, text, at: 1 }), fenced = p => 'ok\n```json\n' + JSON.stringify(p) + '\n```';
 const one = P.cleanPlan({ title: 'x', stays: [], days: [day(3, 'new3')] });
 const lost = [say('user', 'q'), say('assistant', fenced(plan)), say('user', 'วันที่ 3 เบาลง'), say('assistant', fenced(one)), say('user', 'โชว์วันที่เหลือมาด้วย')];
