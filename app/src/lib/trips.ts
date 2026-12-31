@@ -18,6 +18,7 @@ export type Trip = {
   notes: string;
   have?: Have | null; // tickets, rooms and stops the user put in, for the next time the AI works on this trip
   way?: string; // what they said about flying
+  who?: string; // who is going, as said to the AI
   named?: boolean; // the user chose this name: the AI does not replace it
   people?: string[];
   expenses?: Expense[];
@@ -122,7 +123,7 @@ export async function createTrip(name: string, start: string, end: string) {
   return t.id;
 }
 
-type Known = Pick<Trip, 'have' | 'way'>;
+type Known = Pick<Trip, 'have' | 'way' | 'who'>;
 export async function createFromItinerary(p: Itinerary, known: Known = {}) {
   const all = await load();
   const t = blank(p.title, p.start, p.end, 'ai');
@@ -146,9 +147,10 @@ export async function updateFromItinerary(id: string, p: Itinerary, known: Known
   }));
 }
 
-export async function updateTrip(id: string, fn: (t: Trip) => Trip) {
+/** quiet: something added on this phone only, which must not win over newer edits made elsewhere. */
+export async function updateTrip(id: string, fn: (t: Trip) => Trip, quiet = false) {
   const all = await load();
-  commit(all.map(t => (t.id === id ? { ...fn(structuredClone(t)), updatedAt: Date.now() } : t)));
+  commit(all.map(t => (t.id === id ? { ...fn(structuredClone(t)), updatedAt: quiet ? t.updatedAt : Date.now() } : t)), !quiet);
 }
 export async function deleteTrip(id: string) {
   await deletedIds.add(id);

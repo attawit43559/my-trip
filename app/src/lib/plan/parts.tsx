@@ -17,6 +17,8 @@ import { legFar, legLink, legText, useLegs } from '../routes';
 import { Base, outing, roughHours, roughMinutes } from '../outing';
 import { closedText, credit, GPlace, watchGoogle } from '../gmaps';
 import { HEADERS, watchThumbs, WikiPlace } from '../wiki';
+import { howText, stopNow, type useDetails } from '../detail';
+import { DayNotes, NotesState, StopNotes, until } from './Notes';
 import OptionMap from './OptionMap';
 import PlaceSheet, { AskInfo, Seen } from './PlaceSheet';
 
@@ -307,8 +309,9 @@ function StayRow({ stay, onAsk, onPick, disabled }: { stay?: Stay; onAsk: () => 
 }
 
 // ---------- Step 4: draft plan with day map and swaps ----------
-export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, onStayPick, onDayTune, changed, answerId, disabled }: {
+export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, onStayPick, onDayTune, changed, answerId, disabled, details }: {
   plan: Itinerary; disabled?: boolean;
+  details?: ReturnType<typeof useDetails>; // comes in day by day after the plan
   about: string; onAsk: AskInfo; // for the details of one stop
   changed: string[]; // dates the last answer changed: marked, and the first one opened
   answerId: number; // which answer this plan came from
@@ -335,6 +338,7 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
   const pts = located(d?.items ?? []);
   const legs = useLegs(pts, disabled); // not while the plan is still being written
   if (!d) return null;
+  const detail = details?.of(day);
   const pinOf = (idx: number) => pts.findIndex(p => p.name === d.items[idx]?.name && p.time === d.items[idx]?.time);
 
   async function ask(idx: number) {
@@ -359,6 +363,7 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
         ))}
       </View>
       {!!d.theme && <Text style={s.theme}>{d.theme}</Text>}
+      {!detail && d.items.length > 0 && <NotesState state={details?.state(day)} onRetry={() => details?.ask(day)} />}
       {pts.length > 0 && (
         <View style={{ marginHorizontal: -20 }}>
           <PlanMap items={d.items} focus={focus != null ? pinOf(focus) : undefined} onPick={i => setFocus(d.items.findIndex(it => it.name === pts[i].name && it.time === pts[i].time))} height={short ? 150 : 210} still={disabled} />
@@ -371,23 +376,25 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
           // How to get here from the stop before: the quicker of walking and driving.
           const leg = pin > 0 ? legs[pin - 1] : null, from = pts[pin - 1];
           const byTrain = leg && kmBetween(from, pts[pin]) > 60 && d.items.slice(0, i).reverse().find(x => x.type === 'transport' || located([x]).length)?.type === 'transport';
+          const more = stopNow(detail, d.items, i), shown = leg && !byTrain ? leg : null, how = howText(more?.how, shown);
           return (
-            <View key={i}>
+            <View key={i} style={i > 0 && s.between}>
               {leg && !byTrain && (
-                <Pressable style={s.leg} hitSlop={4} onPress={() => Linking.openURL(legLink(from.place_query || from.name, it.place_query || it.name, leg.by === 'walk')).catch(() => {})} accessibilityRole="link" accessibilityLabel={`${legText(leg)} ${legFar(leg)} เปิดใน Google Maps`}>
+                <Pressable style={s.leg} onPress={() => Linking.openURL(legLink(from.place_query || from.name, it.place_query || it.name, leg.by === 'walk')).catch(() => {})} accessibilityRole="link" accessibilityLabel={`${legText(leg)} ${legFar(leg)} เปิดใน Google Maps`}>
                   <View style={s.legLine}><Icon name={leg.by === 'walk' ? 'walk' : 'car'} size={16} color={C.muted} /></View>
                   <Text style={s.legT}>{legText(leg)}</Text>
                   <Text style={s.small}>{legFar(leg)}</Text>
                   <Icon name="arrowUpRight" size={13} color={C.muted} />
                 </Pressable>
               )}
+              {!!how && <Text style={[s.how, !shown && { paddingTop: 12 }]}>{how}</Text>}
               <Pressable style={s.row} onPress={() => setFocus(on ? null : i)}>
                 <View style={[s.num, on && { backgroundColor: C.accent }, pin < 0 && s.numOff]}>
                   {pin >= 0 ? <Text style={s.numT}>{pin + 1}</Text> : <Icon name={it.type === 'sight' ? 'pin' : it.type} size={13} color={C.muted} />}
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={s.rowT}>{it.name}</Text>
-                  <Text style={s.small} numberOfLines={2}>{[it.time, it.fixed && 'ที่คุณใส่ไว้', it.note].filter(Boolean).join(' · ')}</Text>
+                  <Text style={s.small} numberOfLines={more ? undefined : 2}>{[until(it.time, more), it.fixed && 'ที่คุณใส่ไว้', it.note].filter(Boolean).join(' · ')}</Text>
                 </View>
                 {it.type !== 'transport' && it.type !== 'hotel' && (
                   <Pressable style={[s.swap, swap?.idx === i && { backgroundColor: C.ink }, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => ask(i)} accessibilityLabel={`ให้ AI เสนอที่อื่นแทน ${it.name}`}>
@@ -395,6 +402,7 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
                   </Pressable>
                 )}
               </Pressable>
+              {!!more && <View style={s.notes}><StopNotes name={it.name} detail={more} /></View>}
               {on && !disabled && (it.type === 'sight' || it.type === 'food') && (
                 <Pressable style={s.stopMore} onPress={() => setOpen({ stop: { name: it.name, why: it.note, place_query: it.place_query, lat: it.lat, lon: it.lon }, from: pin > 0 ? { lat: from.lat, lon: from.lon, name: from.name, oneWay: true } : null })} accessibilityRole="button" accessibilityLabel={`ดูรูปและรายละเอียด ${it.name}`}>
                   <Text style={s.moreT}>ดูรูปและรายละเอียด</Text><Icon name="next" size={14} color={C.muted} />
@@ -402,7 +410,7 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
               )}
               {swap?.idx === i && (
                 <View style={s.alts}>
-                  <View style={s.label}><Icon name="sparkle" size={13} color={C.muted} /><Text style={s.small}>เปลี่ยนเป็นที่อื่นแทน {it.name}</Text></View>
+                  <View style={s.label}><Icon name="sparkle" size={13} color={C.muted} /><Text style={[s.small, { flex: 1 }]}>เปลี่ยนเป็นที่อื่นแทน {it.name}</Text></View>
                   {!swap.alts && !swap.err && <ActivityIndicator color={C.ink} style={{ alignSelf: 'flex-start', marginVertical: 8 }} />}
                   {!!swap.err && <Text style={[s.small, { color: C.danger }]}>AI ตอบไม่ได้ตอนนี้: {swap.err}</Text>}
                   {swap.alts?.map(a => <ChoiceRow key={a.name} label={a.name} hint={a.note} on={false} disabled={disabled} onPress={() => { onSwapPick(day, i, a); setSwap(null); }} />)}
@@ -412,6 +420,7 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
           );
         })}
       </View>
+      <DayNotes detail={detail} />
       {day < plan.days.length - 1 && !plan.overnight?.includes(d.date) && <StayRow key={d.date} stay={stayOn(plan, d.date)} disabled={disabled} onAsk={() => onStayAsk(d.date)} onPick={x => onStayPick(d.date, x)} />}
       <View style={{ gap: 8 }}>
         <Text style={s.small}>ปรับเฉพาะวัน {day + 1}</Text>
@@ -507,17 +516,20 @@ const s = StyleSheet.create({
   days: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   dayChip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line },
   kind: { fontFamily: F.bold, fontSize: 15, lineHeight: 22, color: C.ink },
-  leg: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
+  leg: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   legLine: { width: 26, marginRight: 4, alignItems: 'center' },
   legT: { fontFamily: F.medium, fontSize: 13, lineHeight: 19, color: C.ink },
   dayOn: { backgroundColor: C.ink, borderColor: C.ink },
   dayT: { fontFamily: F.body, fontSize: 13.5, color: C.ink },
   theme: { fontFamily: F.bold, fontSize: 17, color: C.ink },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderColor: C.line, minHeight: 56 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, minHeight: 56 },
   num: { width: 26, height: 26, borderRadius: 13, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
   numOff: { backgroundColor: C.soft },
   numT: { fontFamily: F.bold, fontSize: 12, color: '#fff' },
   rowT: { fontFamily: F.bold, fontSize: 15, lineHeight: 22, color: C.ink },
+  between: { borderTopWidth: 1, borderColor: C.line },
+  how: { fontFamily: F.body, fontSize: 13, lineHeight: 19, color: C.muted, paddingLeft: 38 },
+  notes: { paddingLeft: 38, paddingBottom: 12 },
   swap: { minHeight: 44, borderRadius: 22, paddingHorizontal: 14, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
   swapT: { fontFamily: F.medium, fontSize: 13, color: C.ink },
   alts: { paddingVertical: 10, gap: 8 },

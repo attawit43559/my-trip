@@ -25,6 +25,7 @@ import { Destinations, Dock, Draft, PlacePicker, Progress, Questions, SKIP, Step
 import TalkView from '../lib/plan/TalkView';
 import { isTalk, Spoken, Talk, talkKinds, talkNotes, talkTurn, toPlace } from '../lib/talk';
 import HaveSheet from '../lib/plan/HaveSheet';
+import { tripOf, useDetails, withDetails } from '../lib/detail';
 import { Have, same, hasHave, hasTicket, haveMessage, parseHave, readHave } from '../lib/have';
 import { flightWords, TICKET } from '../lib/travel';
 import type { Base } from '../lib/outing';
@@ -219,6 +220,9 @@ export default function PlanWithAI() {
     setChat(withPlan(chat, p));
   }
 
+  // The fine print of each day is written after the plan is up, and again only for days that change.
+  const about = tripOf(brief, profile.travelers);
+  const details = useDetails(plan, about, allReady && !stage && !!hasKey && !onPage);
   const sig = plan ? JSON.stringify(plan) : '';
   const saved = plan && savedAs?.sig === sig && trips?.some(t => t.id === savedAs.id) ? savedAs.id : null;
   async function save() {
@@ -230,9 +234,9 @@ export default function PlanWithAI() {
   }
   async function put(oldId: string | null) {
     if (!plan) return;
-    const said = chat.filter(m => m.role === 'user').map(m => m.text), known = { have: parseHave(said), way: flightWords(said) };
-    if (oldId) await updateFromItinerary(oldId, plan, known);
-    const id = oldId ?? await createFromItinerary(plan, known);
+    const said = chat.filter(m => m.role === 'user').map(m => m.text), known = { have: parseHave(said), way: flightWords(said), who: about.who ?? undefined }, full = withDetails(plan, about.who);
+    if (oldId) await updateFromItinerary(oldId, full, known);
+    const id = oldId ?? await createFromItinerary(full, known);
     setSavedAs({ sig, id, was: tripSign((await allTrips()).find(t => t.id === id)) });
     router.dismissTo(`/trip/${id}`);
   }
@@ -463,7 +467,7 @@ export default function PlanWithAI() {
               <Pressable style={s.undo} onPress={undo} accessibilityRole="button"><Text style={s.undoT}>กลับไปแผนเดิม</Text></Pressable>
             </View>
           )}
-          {shownPlan && <Draft plan={shownPlan} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} changed={changed} answerId={lastIdx} disabled={busy} onSwapAsk={swapAsk} onSwapPick={swapPick} onStayAsk={stayAsk} onStayPick={stayPick} onDayTune={t => send(t, { tap: {} })} />}
+          {shownPlan && <Draft plan={shownPlan} details={busy ? undefined : details} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} changed={changed} answerId={lastIdx} disabled={busy} onSwapAsk={swapAsk} onSwapPick={swapPick} onStayAsk={stayAsk} onStayPick={stayPick} onDayTune={t => send(t, { tap: {} })} />}
           {plan && !busy && <TuneList tunes={tunes.length ? tunes : DEFAULT_TUNE} on={tuneOn} onToggle={l => setTunePick({ at: lastIdx, on: tuneOn.includes(l) ? tuneOn.filter(x => x !== l) : [...tuneOn, l] })} />}
 
           {hereTalks.map(talkCard)}

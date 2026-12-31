@@ -9,6 +9,8 @@ Object.assign(V, load('have.ts', also)); Object.assign(T, load('travel.ts', also
 Object.assign(also, { './ai': { AiError: Error } });
 const K = load('talk.ts', also);
 const G = load('gmaps.ts', { './supabase': {} });
+Object.assign(also, { './talk': K });
+const DT = load('detail.ts', also);
 const D = n => `2027-04-0${n}`;
 const day = (n, name) => ({ date: D(n), theme: '', items: [{ time: '09:00', name, place_query: name, type: 'sight' }] });
 const plan = P.cleanPlan({ title: 'x', start: D(1), end: D(6), stays: [{ name: 'H', area: '', nights: [1, 2, 3, 4, 5].map(D) }], days: [1, 2, 3, 4, 5, 6].map(n => day(n, 'old' + n)) });
@@ -27,6 +29,32 @@ is('shorter trip', show(P.tuned(plan, ans([1, 2, 3, 4]), 'ลดเหลือ 
 is('drop a day', show(P.tuned(plan, ans([1, 2, 3, 4, 5]), 'ตัดวันที่ 6 ออก')), 'new1 new2 new3 new4 new5');
 is('trimming day 3 keeps the rest', show(P.tuned(plan, ans([3]), 'ตัดวันที่ 3 ให้เหลือ 2 ที่')), only3);
 is('one more day', show(P.tuned(plan, ans([7]), 'อยู่ต่ออีก 1 วัน')), old + ' new7');
+{ // the fine print of a day
+  const it = (time, name, type = 'sight', x = {}) => ({ time, name, type, place_query: name, ...x });
+  const dd = { date: D(2), theme: '', items: [it('09:00', 'พิพิธภัณฑ์'), it('12:00', 'ร้านจริง', 'food'), it('13:30', 'พักที่โรงแรม', 'rest'), it('16:00', 'สวนน้ำ')] };
+  const raw = { stops: [{ i: 1, end: '11:30', how: 'รถไฟใต้ดินสาย 2 ลงสถานีกลาง ทางออก 4 ราว 20 นาที', tip: 'ดูไดโนเสาร์ก่อน', eat: [{ name: 'ไม่ควรมี' }] }, { i: 2, end: '14:00', eat: [{ name: 'ร้านรอง', what: 'บะหมี่' }, { name: 'ร้านจริง' }] }, { i: 9, tip: 'x' }], cut: 'จุดที่ 4 สวนน้ำ เพราะไกล', tired: 'ข้ามจุดที่ 1 ไปเลย', check: ['เช็กพยากรณ์อากาศ', 'วันปิดของพิพิธภัณฑ์'] };
+  const g = DT.cleanDetail(raw, 'sig', dd);
+  is('no exit numbers, end before the next stop', `${g.stops['พิพิธภัณฑ์'].how} ${g.stops['พิพิธภัณฑ์'].end} ${g.stops['ร้านจริง'].end} ${g.stops['พิพิธภัณฑ์'].eat}`, 'รถไฟใต้ดินสาย 2 ลงสถานีกลาง ราว 20 นาที 11:30 undefined undefined');
+  is('spare places to eat', g.stops['ร้านจริง'].eat.map(e => e.name).join(), 'ร้านรอง');
+  is('names, not numbers', `${g.cut} | ${g.tired} | ${g.check}`, 'สวนน้ำ เพราะไกล | ข้ามพิพิธภัณฑ์ ไปเลย | วันปิดของพิพิธภัณฑ์');
+  is('rest is never what goes', DT.cleanDetail({ ...raw, cut: 'พักที่โรงแรม ถ้าไม่ง่วง' }, 's', dd).cut, undefined);
+  is('nothing readable', DT.cleanDetail({ stops: [] }, 's', dd), null);
+  const moved = [dd.items[3], { ...dd.items[0], time: '10:00' }];
+  is('after a change by hand', JSON.stringify(DT.stopNow(g, moved, 1)), JSON.stringify({ at: '09:00', from: null, tip: 'ดูไดโนเสาร์ก่อน' }));
+  is('measured time wins', DT.howText('นั่งแท็กซี่ราว 45 นาที สะดวกกว่า', { by: 'car' }), 'นั่งแท็กซี่ สะดวกกว่า');
+  is('a train keeps its time', DT.howText('รถไฟใต้ดินสาย 2 ราว 25 นาที', { by: 'car' }), 'รถไฟใต้ดินสาย 2 ราว 25 นาที');
+  is('walking said twice', DT.howText('เดินราว 5 นาที', { by: 'walk' }), undefined);
+  const wish = (next, asked) => P.withWish(plan, next, asked)?.days.map(x => x.wish ?? '-').join('|');
+  is('a wish for day 3 without new stops', wish(null, 'วันที่ 3 ขอนั่งแท็กซี่แทน'), '-|-|วันที่ 3 ขอนั่งแท็กซี่แทน|-|-|-');
+  is('a wish by the name of a stop', wish(null, 'ไป old2 ขอนั่งรถไฟ'), '-|ไป old2 ขอนั่งรถไฟ|-|-|-|-');
+  is('a wish goes with the day that changed', wish(P.tuned(plan, ans([3]), 'ขอพักบ่าย'), 'ขอพักบ่าย'), '-|-|ขอพักบ่าย|-|-|-');
+  is('a question is no wish', P.withWish(plan, null, 'นั่งรถไฟไปยังไง'), null);
+  is('a railway museum is another stop', P.withWish(plan, null, 'เปลี่ยนวันที่ 2 เป็นพิพิธภัณฑ์รถไฟ'), null);
+  const two = { ...plan, stays: [{ name: 'H', nights: [1, 2, 3, 4].map(D) }, { name: 'Z', nights: [D(5)] }] };
+  is('another hotel counts for the morning after', DT.daySig(plan, plan.days[5]) === DT.daySig(two, two.days[5]), false);
+  is('other words for the same people', DT.daySig(plan, plan.days[0], 'ผู้ใหญ่ 2 ลูก 4 ขวบ') === DT.daySig(plan, plan.days[0], '3 คน มีเด็กเล็ก'), true);
+  is('no wish in other words', P.withWish(plan, null, 'ขอบคุณครับ'), null);
+}
 is('a stray date is refused', P.tuned(plan, P.cleanPlan({ stays: [], days: [day(9, 'q')] }), 'ขอพักบ่าย'), null);
 is('6 days 5 nights is not day 5', show(P.tuned(plan, ans([1, 2]), 'ทริป 6 วัน 5 คืนนี้ขอเบาลง')), 'new1 new2 old3 old4 old5 old6');
 // ---- talking about places ----

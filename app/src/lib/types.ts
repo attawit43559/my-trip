@@ -11,7 +11,16 @@ export type ItineraryItem = {
   lon?: number | null;
   fixed?: boolean; // the user's own: a ticket, a booking, or a part of a plan made before
 };
-export type ItineraryDay = { date: string; theme: string; items: ItineraryItem[] };
+/** What the AI adds to a stop once the plan is there. `at` and `from` say which version of the day it was written for. */
+export type StopDetail = {
+  at: string | null; from: string | null;
+  end?: string; how?: string; tip?: string; book?: string;
+  eat?: { name: string; what: string; place_query: string }[]; // another place to eat close by
+  unsure?: boolean; // a place to eat the AI does not know for certain
+};
+export type DayDetail = { sig: string; stops: Record<string, StopDetail>; cut?: string; tired?: string; rain?: string; check?: string[] };
+/** wish: what the user asked for on this day in their own words, for the details; detail: only on saved trips. */
+export type ItineraryDay = { date: string; theme: string; items: ItineraryItem[]; wish?: string; detail?: DayDetail };
 /** note and price come from the AI as a rough guide; the app links to live prices. */
 export type Stay = { name: string; area: string; nights: string[]; note?: string; price?: string };
 export type Itinerary = {
