@@ -5,11 +5,11 @@
 // "ใส่ลงทริป" turns the draft into a trip.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ScrollViewInstance } from 'react-native';
-import { ActivityIndicator, Alert, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getApiKey, loadJSON } from '../lib/storage';
-import { Alt, changedDays, cleanPlan, firstPicks, forgetTrip, Live, MAKE_PLAN, Option, parseAsk, parseItinerary, parseOptions, parsePlaces, parseQuick, PICK_PLACES, sightDays, parseTune, parseWhen, pickTime, placeInfo, planTurn, Stage, stripBlocks, suggestStays, suggestSwap, Tap, tripBase, tripLength, When, withPlan, withStay } from '../lib/planner';
+import { Alt, changedDays, cleanPlan, firstPicks, fixKinds, type Kinds, forgetTrip, Live, MAKE_PLAN, Option, parseAsk, parseItinerary, parseOptions, parsePlaces, parseQuick, PICK_PLACES, sightDays, parseTune, parseWhen, pickTime, placeInfo, planTurn, Stage, stripBlocks, suggestStays, suggestSwap, Tap, tripBase, tripLength, When, withPlan, withStay } from '../lib/planner';
 import { ChatMsg, emptyBrief, emptyProfile, Itinerary, K, usePersisted } from '../lib/state';
 import { allTrips, createFromItinerary, updateFromItinerary, useTrips } from '../lib/trips';
 import { AiError } from '../lib/ai';
@@ -22,8 +22,10 @@ import Icon from '../lib/Icon';
 import Markdown from '../lib/Markdown';
 import BriefBar from '../lib/plan/BriefBar';
 import { Destinations, Dock, Draft, PlacePicker, Progress, Questions, SKIP, StepHeader, TuneList, Whens } from '../lib/plan/parts';
+import TalkView from '../lib/plan/TalkView';
+import { isTalk, Spoken, Talk, talkKinds, talkNotes, talkTurn, toPlace } from '../lib/talk';
 import HaveSheet from '../lib/plan/HaveSheet';
-import { Have, hasHave, hasTicket, haveMessage, parseHave, readHave } from '../lib/have';
+import { Have, same, hasHave, hasTicket, haveMessage, parseHave, readHave } from '../lib/have';
 import { flightWords, TICKET } from '../lib/travel';
 import type { Base } from '../lib/outing';
 import type { Seen } from '../lib/plan/PlaceSheet';
@@ -51,8 +53,12 @@ const keepKnown = (old: Brief, b: Brief): Brief => ({ who: b.who ?? old.who, whe
 // "เลือก ต้นเมษายน (2027-04-03 ถึง 2027-04-09)" is what the AI reads; show Thai dates.
 const showPick = (t: string) => t.replace(/(\d{4}-\d{2}-\d{2}) ถึง (\d{4}-\d{2}-\d{2})/, (_, a: string, b: string) => thaiRange(a, b));
 
+// A question about a place still being answered, also after the screen was closed and opened again.
+let running: { at: number; done: Promise<unknown> } | null = null;
+
 export default function PlanWithAI() {
   const inset = useSafeAreaInsets();
+  const { height: screenH } = useWindowDimensions();
   const [chat, setChat, chatReady] = usePersisted<ChatMsg[]>(K.chat, []);
   const [profile, , profileReady] = usePersisted(K.profile, emptyProfile);
   const [storedPlan, setPlan, planReady] = usePersisted<Itinerary | null>(K.plan, null);
@@ -74,8 +80,11 @@ export default function PlanWithAI() {
   const [queued, setQueued] = useState<Have | null>(null); // used while an answer was still coming
   const [begun, setBegun] = useState(false); // until then a new trip shows nothing of the chat about another one
   const [pending, setPending, pendingReady] = usePersisted<Have | null>(K.have, null); // added while choosing: goes along with the next answer
+  const [talks, setTalks, talksReady] = usePersisted<Talk[]>(K.talk, []); // questions about places; they change nothing until something is tapped
+  const [talking, setTalking] = useState(false);
+  const talkY = useRef(0);
   const [slotOpen, setSlotOpen] = useState(false);
-  const allReady = chatReady && profileReady && planReady && choiceReady && savedReady && briefReady && pendingReady;
+  const allReady = chatReady && profileReady && planReady && choiceReady && savedReady && briefReady && pendingReady && talksReady;
   // With the keyboard up there is only room for the text box, so the rest of the dock and the trip bar step aside.
   const kb = useKeyboard();
   const typing = kb > 0;
@@ -120,12 +129,16 @@ export default function PlanWithAI() {
     return () => { live = false; };
   }, [allReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function send(text: string, { base = chat, tap, fresh }: { base?: ChatMsg[]; tap?: Tap; fresh?: boolean } = {}) {
+  async function send(text: string, { base = chat, tap, fresh, add }: { base?: ChatMsg[]; tap?: Tap; fresh?: boolean; add?: Spoken } = {}) {
     let t = text.trim(); if (!t || (stage && !fresh)) return;
     if (pending && base.length && !hasHave(t)) t = `${t}\n${haveMessage(pending)}`;
     const key = await getApiKey();
     if (!key) { if (!hasHave(t)) setInput(t); router.push('/ai-key'); return; }
     const next: ChatMsg[] = [...base, { role: 'user', text: t, at: Date.now() }];
+    if (!base.length) setTalks([]);
+    // Places the user wants from the talk: all of them on the way to a plan, later only the one being added, so what is taken out stays out.
+    const asWanted = (p: Spoken) => (add ? p.name === add.name : !plan && !!p.want && (!places.length || placesOn.some(n => same(n, p.name))));
+    const about = base.length ? talks.map(x => ({ ...x, places: x.places.map(p => (add && p.name === add.name ? { ...add, want: true } : { ...p, want: asWanted(p) })) })) : [];
     setChat(next); setInput(''); setError(null); setStage({ done: [], now: 'กำลังอ่านโจทย์' }); setLive(null);
     Keyboard.dismiss();
     setAnswers({ at: -1, list: [] }); setTunePick({ at: -1, on: [] }); setPlacePick({ at: -1, on: [] }); setPending(null);
@@ -133,7 +146,7 @@ export default function PlanWithAI() {
     await startRun(async run => {
       try {
         const res = await planTurn(key, profile, next, {
-          tap,
+          tap, notes: talkNotes(about), kinds: talkKinds(about),
           onStage: x => { if (isCurrent(run)) setStage(x); },
           onLive: x => { if (isCurrent(run)) setLive(x); },
           onBrief: b => { if (isCurrent(run)) setBrief(base.length ? keepKnown(brief, b) : b); },
@@ -151,7 +164,7 @@ export default function PlanWithAI() {
 
   const choose = (o: Option) => { setChoice(o); send(`เลือก ${o.title} (พักที่ ${o.base})`, { tap: { option: o } }); };
   const chooseWhen = (w: When) => send(pickTime(w), { tap: { when: w } });
-  const reset = () => askDiscard(() => { cancelRun(); setStage(null); setLive(null); setChat([]); setPlan(null); setChoice(null); setSavedAs(null); setBrief(emptyBrief); setError(null); setAnswers({ at: -1, list: [] }); setTunePick({ at: -1, on: [] }); setPlacePick({ at: -1, on: [] }); setPending(null); });
+  const reset = () => askDiscard(() => { cancelRun(); setStage(null); setLive(null); setChat([]); setPlan(null); setChoice(null); setSavedAs(null); setBrief(emptyBrief); setError(null); setAnswers({ at: -1, list: [] }); setTunePick({ at: -1, on: [] }); setPlacePick({ at: -1, on: [] }); setPending(null); setTalks([]); running = null; setTalking(false); });
   const lastMsg = chat[chat.length - 1];
   const unanswered = !stage && lastMsg?.role === 'user' ? lastMsg.text : null;
   const retry = () => { if (unanswered) send(unanswered, { base: chat.slice(0, -1) }); };
@@ -285,11 +298,95 @@ export default function PlanWithAI() {
   const openAsk = asking ? given.findIndex(x => x == null) : -1;
   const sendInput = () => {
     const t = input.trim(); if (!t) return;
+    if (chat.length && isTalk(t)) talk(t); else sendText(t);
+  };
+  const sendText = (t: string) => {
     if (choosing) { morePlaces(t); return; }
     if (!asking) { send(t); return; }
     setInput(''); Keyboard.dismiss();
     if (openAsk >= 0) answer(openAsk, t); else submitAnswers(t);
   };
+
+  // ---- talking about places ----
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  useEffect(() => {
+    const r = running;
+    if (!r || !allReady) return;
+    setTalking(true);
+    r.done.finally(async () => {
+      const list = await loadJSON<Talk[]>(K.talk, []);
+      if (here.current && (!running || running === r)) { setTalks(list); setTalking(false); }
+    });
+  }, [allReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  const now = useRef({ sendText, chat, plan }); now.current = { sendText, chat, plan };
+  const seen = () => (plan ? `แผน ${plan.days.map((d, i) => `วัน ${i + 1}: ${d.items.filter(x => x.type === 'sight' || x.type === 'food').map(x => `${x.name} [${x.type}]`).join(', ')}`).join(' / ')} · ที่พัก ${plan.stays.map(x => `${x.name} ${x.area}`).join(', ')}`
+    : places.length ? `รายการให้เลือก ${places.map(p => `${p.name} [${p.kind}]${placesOn.includes(p.name) ? ' (เลือกอยู่)' : ''}`).join(', ')}`
+    : options.length ? `ปลายทางให้เลือก ${options.map(o => `${o.title}: ${o.why}${o.tradeoff ? ` ข้อเสีย ${o.tradeoff}` : ''} ${o.weather}`).join(' / ')}`
+    : whens.length ? `ช่วงเวลาให้เลือก ${whens.map(w => `${w.label} ${w.start} ถึง ${w.end}: ${w.why} ${w.weather ?? ''}`).join(' / ')}`
+    : choice ? `กำลังตอบคำถามเรื่องสไตล์ ทริป${choice.title}` : '');
+  const asksKey = useRef(false); // a second tap before the key is read
+  async function talk(q: string, before = talks) {
+    if (talking || stage || asksKey.current) return;
+    asksKey.current = true;
+    const key = await getApiKey().finally(() => { asksKey.current = false; });
+    if (!key) { setInput(q); router.push('/ai-key'); return; }
+    const mine: Talk = { at: Date.now(), after: chat.length, q, places: [], next: [] }, first = chat[0]?.at;
+    setTalks([...before, mine]); setTalking(true); setInput(''); Keyboard.dismiss();
+    let done = () => {};
+    const run = { at: mine.at, done: new Promise<void>(ok => { done = ok; }) }; running = run;
+    try {
+    const got = await talkTurn(key, q, { brief, travelers: profile.travelers, seen: seen(), places, earlier: before.filter(t => t.say) }, !!profile.webSearch).catch(() => 'failed' as const);
+    const [c, list] = await Promise.all([loadJSON<ChatMsg[]>(K.chat, []), loadJSON<Talk[]>(K.talk, [])]);
+    if (running !== run) return;
+    if (c[0]?.at !== first || !list.some(t => t.at === mine.at)) return; // started over in the meantime
+    if (got === null) { setTalks(list.filter(t => t.at !== mine.at)); if (c.length === mine.after && here.current) now.current.sendText(q); else setInput(q); return; } // it asks for a change after all
+    if (got === 'failed') { setTalks(list.map(t => (t.at === mine.at ? { ...mine, failed: true } : t))); return; }
+    setTalks(list.map(t => (t.at === mine.at ? { ...mine, ...got } : t)));
+    if (c.length === mine.after && here.current) settle(got.places.filter(p => p.src !== 'none').map(({ name, kind, src }) => ({ name, kind, loose: src !== 'ai' })));
+    } finally { if (running === run) { running = null; setTalking(false); } done(); }
+  }
+  // What a place turned out to be is put right in the list or plan on screen.
+  function settle(known: Kinds) {
+    const { chat: c, plan: p } = now.current, i = c.findLastIndex(m => m.role === 'assistant');
+    if (i < 0 || !known.length) return;
+    if (p) {
+      const next = parseItinerary(fixKinds(`\`\`\`json\n${JSON.stringify(p)}\n\`\`\``, known)), kinds = (x: Itinerary) => JSON.stringify(x.days.map(d => d.items.map(y => y.type)));
+      if (next && kinds(next) !== kinds(p)) { setPlan(next); setChat(withPlan(c, next)); }
+      return;
+    }
+    const text = fixKinds(c[i].text, known);
+    if (JSON.stringify(parsePlaces(text)) === JSON.stringify(parsePlaces(c[i].text))) return;
+    setChat(c.map((m, k) => (k === i ? { ...m, text } : m)));
+  }
+  const isOn = (p: Spoken) => (plan ? plan.days.some(d => d.items.some(x => same(x.name, p.name))) : places.length ? placesOn.some(n => same(n, p.name)) : !!p.want);
+  function addPlace(at: number, p: Spoken, kind = p.kind) {
+    const mine: Spoken = { ...p, kind, want: true, ...(p.src === 'none' ? { src: 'user' as const } : {}) };
+    setTalks(talks.map(t => (t.at === at ? { ...t, places: t.places.map(x => (x.name === p.name ? mine : x)) } : t)));
+    if (plan) { send(`เพิ่ม ${p.name} ลงในแผน ในวันที่เหมาะที่สุด`, { tap: {}, add: mine }); return; }
+    if (!places.length || !last) return;
+    const has = places.find(x => same(x.name, p.name));
+    if (!has) setChat(chat.map((m, i) => (i === lastIdx ? { ...m, text: m.text.replace(/```places:?[\s\S]*?(```|$)/, () => `\`\`\`places\n${JSON.stringify([...places, toPlace(mine)])}\n\`\`\``) } : m)));
+    setPlacePick({ at: lastIdx, on: [...placesOn, has?.name ?? p.name] });
+  }
+  const follow = useRef(0); // cards above still growing push the answer down, so for a moment it is followed
+  const toTalk = () => scroll.current?.scrollTo({ y: Math.max(0, talkY.current - 8), animated: true });
+  const hereTalks = talks.filter(t => t.after >= chat.length), lastTalk = hereTalks[hereTalks.length - 1];
+  const talkCard = (t: Talk) => (
+    <View key={`t${t.at}`} onLayout={t === lastTalk ? e => { talkY.current = e.nativeEvent.layout.y; if (Date.now() < follow.current) toTalk(); } : undefined}>
+      <TalkView talk={!t.say && !talking ? { ...t, failed: true } : t} base={base} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} isOn={isOn} disabled={busy || talking}
+        addLabel={plan ? 'เพิ่มในแผน' : places.length ? 'เพิ่มในรายการ' : 'อยากไปที่นี่'} onLabel={plan ? 'อยู่ในแผนแล้ว' : places.length ? 'เลือกไว้แล้ว' : 'จดไว้แล้ว'} onAdd={(p, kind) => addPlace(t.at, p, kind)} onRetry={() => talk(t.q, talks.filter(x => x !== t))} />
+    </View>
+  );
+  const talkSize = lastTalk ? `${lastTalk.at}${!!lastTalk.say}` : '';
+  useEffect(() => {
+    if (!talkSize || !allReady) return;
+    follow.current = Date.now() + 2500;
+    const t = setTimeout(toTalk, 150);
+    return () => clearTimeout(t);
+  }, [talkSize]); // eslint-disable-line react-hooks/exhaustive-deps
+  const compare = /เด็ก|ลูก|หลาน|ขวบ/.test(brief.who ?? profile.travelers) ? 'อันไหนเหมาะกับเด็กที่สุด' : 'เทียบให้หน่อย อันไหนดี';
+  const chips = lastTalk?.next.length ? lastTalk.next : choosing ? [compare, ...quick] : quick;
 
   // What the last answer changed in the plan, and the way back.
   const before = plan && !busy && last === lastMsg && chat[lastIdx - 2]?.role === 'assistant' && parseItinerary(last?.text ?? '') ? parseItinerary(chat[lastIdx - 2].text) : null;
@@ -324,7 +421,7 @@ export default function PlanWithAI() {
       </View>
       {/* The chat and the dock share what is left above the keyboard, so the text box is always in view. */}
       <View style={{ flex: 1 }}>
-        <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 16, paddingHorizontal: 20, paddingBottom: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
+        <ScrollView ref={scroll} onScrollBeginDrag={() => { follow.current = 0; }} style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 16, paddingHorizontal: 20, paddingBottom: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
 
           {hasKey === false && (
             <Pressable style={s.notice} onPress={() => router.push('/ai-key')}>
@@ -348,7 +445,7 @@ export default function PlanWithAI() {
             <View key={i} style={i === lastIdx ? null : { opacity: 0.75 }} onLayout={i === lastIdx ? e => { replyY.current = e.nativeEvent.layout.y; } : undefined}>
               <Markdown text={stripBlocks(m.text)} />
             </View>
-          ))}
+          )).flatMap((el, i) => [el, ...talks.filter(t => t.after === i + 1 && i + 1 < chat.length).map(talkCard)])}
 
           {stage && (
             <View style={{ gap: 12 }} onLayout={e => { replyY.current = e.nativeEvent.layout.y; }}>
@@ -368,6 +465,8 @@ export default function PlanWithAI() {
           )}
           {shownPlan && <Draft plan={shownPlan} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} changed={changed} answerId={lastIdx} disabled={busy} onSwapAsk={swapAsk} onSwapPick={swapPick} onStayAsk={stayAsk} onStayPick={stayPick} onDayTune={t => send(t, { tap: {} })} />}
           {plan && !busy && <TuneList tunes={tunes.length ? tunes : DEFAULT_TUNE} on={tuneOn} onToggle={l => setTunePick({ at: lastIdx, on: tuneOn.includes(l) ? tuneOn.filter(x => x !== l) : [...tuneOn, l] })} />}
+
+          {hereTalks.map(talkCard)}
 
           {!busy && !unanswered && allReady && !(!mine && openAsk >= 0 && asks[openAsk].id === 'flight') && (
             <Pressable style={s.have} onPress={() => openHave()} accessibilityRole="button">
@@ -391,10 +490,10 @@ export default function PlanWithAI() {
 
         {!slotOpen && (
           <Dock
-            quick={typing || busy ? [] : quick} onQuick={t => (choosing ? morePlaces(t, {}) : send(t))} busy={!!stage}
+            quick={typing || busy || talking ? [] : chips.slice(0, screenH < 700 ? 2 : 3)} onQuick={t => (lastTalk?.next.includes(t) || t === compare ? talk(t) : choosing ? morePlaces(t, {}) : send(t))} busy={!!stage || talking}
             primary={typing ? null : tuneOn.length && !busy ? { label: `ปรับแผนตามที่เลือก (${tuneOn.length})`, onPress: () => send(`ปรับแผน: ${tuneOn.join(' / ')}`, { tap: {} }) } : choosing ? { label: placesOn.length ? `จัดแผนจากที่เลือก (${placesOn.length})` : 'ให้ AI เลือกแล้วจัดแผนให้', onPress: planPlaces } : plan ? { label: saved ? 'เปิดทริปนี้' : savedAs && trips?.some(t => t.id === savedAs.id) ? 'อัปเดตทริปนี้' : 'ใส่ลงทริป', onPress: save } : null}
             input={input} setInput={setInput} onSend={sendInput}
-            placeholder={openAsk >= 0 ? (asks[openAsk].id === 'flight' ? 'มีตั๋วแล้ว เช่น ถึง 14:30 กลับ 17:00' : 'หรือพิมพ์คำตอบเอง') : choosing ? 'มีที่อยากไปอีก พิมพ์บอกได้' : plan ? 'บอกสิ่งที่อยากปรับ เช่น ขอพักบ่าย' : 'พิมพ์ปรับเพิ่ม เช่น ไม่อยากเดินเยอะ'}
+            placeholder={openAsk >= 0 ? (asks[openAsk].id === 'flight' ? 'มีตั๋วแล้ว เช่น ถึง 14:30 กลับ 17:00' : 'หรือพิมพ์คำตอบเอง') : choosing ? 'ถามได้ เช่น ที่ไหนเหมาะกับเด็ก หรือวางลิงก์' : plan ? 'ถามหรือบอกให้ปรับ เช่น ขอพักบ่าย' : 'พิมพ์ปรับเพิ่ม เช่น ไม่อยากเดินเยอะ'}
             bottom={typing ? 8 : Math.max(inset.bottom, 12) + 4}
           />
         )}

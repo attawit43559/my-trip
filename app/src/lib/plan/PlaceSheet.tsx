@@ -10,7 +10,7 @@ import { legFar, minutes, routeLinkFrom, useLegs } from '../routes';
 import { C, F } from '../theme';
 import Icon from '../Icon';
 
-export type Seen = { name: string; area?: string; why?: string; hours?: number; wiki?: string | null; place_query?: string; lat?: number | null; lon?: number | null };
+export type Seen = { name: string; area?: string; why?: string; hours?: number; wiki?: string | null; place_query?: string; lat?: number | null; lon?: number | null; facts?: string[] };
 export type AskInfo = (p: Seen, from: Base | null, intro?: string) => Promise<PlaceInfo>;
 const open = (url: string) => { Linking.openURL(url).catch(() => {}); };
 const recent = new Map<string, PlaceInfo>(); // opened again: no need to ask twice

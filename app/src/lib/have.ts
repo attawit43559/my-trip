@@ -60,7 +60,7 @@ export async function readHave(apiKey: string, today: string, text: string, pics
   return cleanHave(j);
 }
 
-const same = (a: string, b: string) => { const f = (t: string) => t.toLowerCase().replace(/[\s()\-–·.,]/g, ''); const x = f(a), y = f(b); return !!x && !!y && (x === y || (Math.min(x.length, y.length) > 5 && (x.includes(y) || y.includes(x)))); };
+export const same = (a: string, b: string) => { const f = (t: string) => t.toLowerCase().replace(/[\s()\-–·.,]/g, ''); const x = f(a), y = f(b); return !!x && !!y && (x === y || (Math.min(x.length, y.length) > 5 && (x.includes(y) || y.includes(x)))); };
 /** Adds what was read later; the same flight, room or stop is replaced by the newer version. */
 export function addHave(a: Have, b: Have): Have {
   const flights = [...a.flights.filter(x => !b.flights.some(y => (y.dir !== 'other' && y.dir === x.dir) || (y.code && y.code === x.code && y.dep?.slice(0, 10) === x.dep?.slice(0, 10)))), ...b.flights];
