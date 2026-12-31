@@ -2,13 +2,12 @@
 // POST { query: 'Rootser Khaoyai, Pak Chong', lat?, lon?, photo?: boolean }
 // -> { place: { name, type, food, closed, url }, photo: { url, by, byUrl } | null } or { place: null } or { off: reason }
 //
-// The Google key lives only here (secret GOOGLE_MAPS_KEY). Every paid kind of call has a daily cap counted in
-// google_usage, below Google's free monthly amount (photos 1,000, details 5,000), so it cannot cost anything.
+// The Google key lives only here (secret GOOGLE_MAPS_KEY). Every paid kind of call is counted by use_google
+// (google.sql), with a daily and a monthly limit below Google's free monthly amount (photos 1,000, details 5,000), so it cannot cost anything.
 // Without the key, the table or anything left for today the answer is { off }, and the app shows what it had before.
 // Google's terms: nothing but place ids may be stored, so nothing is; the app shows the photographer and "Google Maps".
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
-const CAPS = { photo: 30, details: 150 };
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
@@ -23,8 +22,8 @@ function secretKey(): string {
 const db = createClient(Deno.env.get('SUPABASE_URL')!, secretKey(), { auth: { persistSession: false } });
 
 /** Counts one call before it is made. Anything unclear means no. */
-async function allowed(kind: keyof typeof CAPS): Promise<boolean> {
-  const { data, error } = await db.rpc('use_google', { p_kind: kind, p_cap: CAPS[kind] });
+async function allowed(kind: 'photo' | 'details'): Promise<boolean> {
+  const { data, error } = await db.rpc('use_google', { p_kind: kind });
   if (error) console.error('use_google', error.message);
   return !error && data === true;
 }
