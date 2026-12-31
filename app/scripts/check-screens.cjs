@@ -278,9 +278,9 @@ async function seed(pg, trips) {
       await shotAudit('ai-2-style');
       // one question at a time: tap, type an answer, tick several, then change an earlier one
       await pg.getByText('2 ที่', { exact: true }).click(); await pg.waitForSelector('text=จังหวะเที่ยว');
-      await pg.getByPlaceholder('พิมพ์คำตอบ').fill('ตื่นสาย กลับเร็ว'); await pg.getByLabel('ส่ง', { exact: true }).click(); await pg.waitForSelector('text=ต้องมีในทริป'); await pg.waitForTimeout(400);
+      await pg.getByPlaceholder('หรือพิมพ์คำตอบเอง').fill('ตื่นสาย กลับเร็ว'); await pg.getByLabel('ส่ง', { exact: true }).click(); await pg.waitForSelector('text=ต้องมีในทริป'); await pg.waitForTimeout(400);
       await shotAudit('ai-2-many');
-      await pg.getByText('ออนเซ็น', { exact: true }).click(); await pg.getByPlaceholder('พิมพ์คำตอบ').fill('ร้านของเล่น'); await pg.getByText('ต่อไป', { exact: true }).click(); await pg.waitForTimeout(500);
+      await pg.getByText('ออนเซ็น', { exact: true }).click(); await pg.getByPlaceholder(/^พิมพ์เพิ่มได้/).fill('ร้านของเล่น'); await pg.getByText('ต่อไป', { exact: true }).click(); await pg.waitForTimeout(500);
       await pg.getByLabel(/^ที่พักกี่ที่: 2 ที่/).click(); await pg.getByText('1 ที่', { exact: true }).click(); await pg.waitForTimeout(500);
       await shotAudit('ai-2-done');
       await pg.evaluate(() => localStorage.setItem('dripMs', '60'));
@@ -333,7 +333,7 @@ async function seed(pg, trips) {
       await pg.getByText('วัน 2', { exact: true }).click(); await pg.waitForTimeout(400);
       await shotAudit('ai-3-days');
       // a stop of the plan opens the same page, with the way from the stop before
-      await pg.getByText('โตเกียวสกายทรี', { exact: true }).last().click(); await pg.getByLabel('ดูรูปและรายละเอียด โตเกียวสกายทรี').click(); await pg.waitForSelector('text=จุดที่คนมักชอบ'); await pg.getByText(/จากวัดเซ็นโซจิ/).first().waitFor({ timeout: 8000 }); await pg.waitForTimeout(700);
+      await pg.getByText('โตเกียวสกายทรี', { exact: true }).last().click(); await pg.getByLabel('ดูรูปและรายละเอียด โตเกียวสกายทรี').last().click(); await pg.waitForSelector('text=จุดที่คนมักชอบ'); await pg.getByText(/จากวัดเซ็นโซจิ/).first().waitFor({ timeout: 8000 }); await pg.waitForTimeout(700);
       await shotAudit('ai-3-stop'); await pg.getByText('ปิด', { exact: true }).click(); await pg.waitForTimeout(500);
       await pg.getByLabel('ให้ AI เสนอที่อื่นแทน สวนอุเอโนะ').click(); await pg.waitForSelector('text=teamLab Planets', { timeout: 15000 });
       await shotAudit('ai-3-swap');
@@ -455,9 +455,10 @@ async function seed(pg, trips) {
       failNext = false;
       await pg.getByText('ลองอีกครั้ง', { exact: true }).click(); await pg.waitForSelector('text=/^เลือก ต้นเมษายน/', { timeout: 40000 }); await pg.waitForTimeout(500);
       await audited('ai-0-when');
+      await pg.getByLabel(/แก้ข้อมูลทริป$|ใส่ข้อมูลทริป$/).click(); await pg.waitForTimeout(300); await audited('ai-0-info');
       await pg.getByLabel(/ยังไม่ได้บอกงบ/).click(); await pg.waitForTimeout(300); await audited('ai-0-brief');
-      await pg.getByLabel(/ยังไม่ได้บอกเมื่อไร/).click(); await pg.waitForTimeout(300); await audited('ai-0-brief-when');
-      await pg.getByLabel(/ยังไม่ได้บอกเมื่อไร/).click();
+      await pg.getByLabel(/ยังไม่ได้บอกงบ/).click(); await pg.getByLabel(/ยังไม่ได้บอกเมื่อไร/).click(); await pg.waitForTimeout(300); await audited('ai-0-brief-when');
+      await pg.getByLabel(/ปิดข้อมูลทริป$/).click();
       await pg.getByText('เลือก ต้นเมษายน ซากุระบาน', { exact: true }).click(); await pg.waitForSelector('text=/^เลือก โตเกียว/', { timeout: 40000 }); await pg.waitForTimeout(500);
       await audited('ai-0-then-where');
       if (await pg.getByText('2027-04-03', { exact: false }).count()) throw new Error('วันที่แบบ ISO โผล่บนจอ');
