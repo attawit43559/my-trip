@@ -40,7 +40,7 @@ export const closedText = (g: GPlace | null | undefined) => (g?.closed === 'fore
 /** Photos for the first few places of a list, one after another; stops when there is nothing left for today. */
 export function watchGoogle(places: Ask[], onGot: (name: string, g: GPlace) => void): () => void {
   let live = true;
-  (async () => { for (const p of places.slice(0, 6)) { if (!live) return; const g = await onGoogle(p); if (live && g) onGot(p.name, g); } })();
+  (async () => { for (const p of places.slice(0, 15)) { if (!live) return; const g = await onGoogle(p); if (live && g) onGot(p.name, g); } })();
   return () => { live = false; };
 }
 export const credit = (g: GPhoto) => `ภาพ: ${g.by ? `${g.by} · ` : ''}Google Maps`;
