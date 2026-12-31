@@ -14,12 +14,14 @@ export const sameName = (asked: string, got: string) => {
   return !!own && got.toLowerCase().normalize('NFKC').includes(own);
 };
 
+const keyOf = (p: Ask) => `${(p.place_query || p.name).trim()}|${p.lat?.toFixed(1) ?? ''}|${p.lon?.toFixed(1) ?? ''}`;
+const FRESH = 45 * 60000; // the address of a photo stops working after a while
 const known = new Map<string, { at: number; job: Promise<GPlace | null> }>();
 let restUntil = 0; // nothing left today, or not set up yet: leave the server alone for a while
 /** null when Google does not know it, or there is nothing left for today. */
 export function onGoogle(p: Ask): Promise<GPlace | null> {
-  const query = (p.place_query || p.name).trim(), key = `${query}|${p.lat?.toFixed(1) ?? ''}|${p.lon?.toFixed(1) ?? ''}`, hit = known.get(key);
-  if (hit && Date.now() - hit.at < 45 * 60000) return hit.job; // the address of a photo stops working after a while
+  const query = (p.place_query || p.name).trim(), key = keyOf(p), hit = known.get(key);
+  if (hit && Date.now() - hit.at < FRESH) return hit.job;
   if (!supabase || Date.now() < restUntil) return Promise.resolve(null);
   const job = (async () => {
     const call = supabase!.functions.invoke<Answer>('place-photo', { body: { query, lat: p.lat, lon: p.lon } });
@@ -37,10 +39,11 @@ export function onGoogle(p: Ask): Promise<GPlace | null> {
   return job;
 }
 export const closedText = (g: GPlace | null | undefined) => (g?.closed === 'forever' ? 'Google Maps ระบุว่าปิดถาวรแล้ว' : g?.closed === 'now' ? 'Google Maps ระบุว่าปิดชั่วคราว' : null);
-/** Photos for the first few places of a list, one after another; stops when there is nothing left for today. */
-export function watchGoogle(places: Ask[], onGot: (name: string, g: GPlace) => void): () => void {
+/** Photos for the first few places of a list, one after another; stops when there is nothing left for today.
+ *  seenOnly: just those already looked up since the app was opened, which costs nothing. */
+export function watchGoogle(places: Ask[], onGot: (name: string, g: GPlace) => void, { seenOnly = false, onEnd }: { seenOnly?: boolean; onEnd?: () => void } = {}): () => void {
   let live = true;
-  (async () => { for (const p of places.slice(0, 15)) { if (!live) return; const g = await onGoogle(p); if (live && g) onGot(p.name, g); } })();
+  (async () => { for (const p of places.slice(0, 15)) { if (!live) return; if (seenOnly && !(Date.now() - (known.get(keyOf(p))?.at ?? 0) < FRESH)) continue; const g = await onGoogle(p); if (live && g) onGot(p.name, g); } if (live) onEnd?.(); })();
   return () => { live = false; };
 }
 export const credit = (g: GPhoto) => `ภาพ: ${g.by ? `${g.by} · ` : ''}Google Maps`;

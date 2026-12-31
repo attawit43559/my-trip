@@ -15,11 +15,11 @@ import PlanMap, { located } from '../PlanMap';
 import { kmBetween } from '../geo/home';
 import { legFar, legLink, legText, useLegs } from '../routes';
 import { Base, outing, roughHours, roughMinutes } from '../outing';
-import { closedText, credit, GPlace } from '../gmaps';
+import { closedText, credit } from '../gmaps';
 import { howText, stopNow, type useDetails } from '../detail';
 import { DayNotes, NotesState, StopNotes, until } from './Notes';
 import OptionMap from './OptionMap';
-import Thumb, { usePics } from './Thumb';
+import Thumb, { type Pic, usePics } from './Thumb';
 import PlaceSheet, { AskInfo, Seen } from './PlaceSheet';
 
 export const STEPS = ['ที่ไหน เมื่อไร', 'สไตล์', 'เลือกที่เที่ยว', 'แผนรายวัน'];
@@ -198,7 +198,7 @@ export function PlacePicker({ places, on, onToggle, days, full, base, about, onA
         return list.length > 0 && (
           <View key={kind} style={{ gap: 8 }}>
             <Text style={s.kind}>{title}</Text>
-            {list.map(p => <PlaceRow key={p.name} place={p} thumb={pic(p.name).wiki} maps={pic(p.name).maps} base={base} on={on.includes(p.name)} disabled={disabled} onToggle={() => onToggle(p.name)} onOpen={() => setOpen(p)} />)}
+            {list.map(p => <PlaceRow key={p.name} place={p} pic={pic(p.name)} base={base} on={on.includes(p.name)} disabled={disabled} onToggle={() => onToggle(p.name)} onOpen={() => setOpen(p)} />)}
           </View>
         );
       })}
@@ -206,13 +206,14 @@ export function PlacePicker({ places, on, onToggle, days, full, base, about, onA
     </View>
   );
 }
-function PlaceRow({ place: p, thumb, maps, base, on, disabled, onToggle, onOpen }: { place: Place; thumb?: string; maps?: GPlace; base: Base | null; on: boolean; disabled?: boolean; onToggle: () => void; onOpen: () => void }) {
+function PlaceRow({ place: p, pic, base, on, disabled, onToggle, onOpen }: { place: Place; pic: Pic; base: Base | null; on: boolean; disabled?: boolean; onToggle: () => void; onOpen: () => void }) {
+  const { wiki: thumb, maps } = pic;
   const way = base && typeof p.lat === 'number' && typeof p.lon === 'number' ? roughMinutes(base, { lat: p.lat, lon: p.lon }) : null;
   const o = p.hours ? outing(p.hours, way) : null;
   return (
     <View style={[s.place, on && s.cardOn, disabled && { opacity: 0.4 }]}>
       <Pressable style={s.placeTop} disabled={disabled} onPress={onToggle} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
-        <Pressable disabled={disabled} onPress={onOpen} accessibilityElementsHidden importantForAccessibility="no"><Thumb wiki={thumb} maps={maps} /></Pressable>
+        <Pressable disabled={disabled} onPress={onOpen} accessibilityElementsHidden importantForAccessibility="no"><Thumb {...pic} /></Pressable>
         <View style={{ flex: 1 }}>
           <Text style={s.choiceT}>{p.name}</Text>
           {!!(p.area || p.why) && <Text style={s.small}>{[p.area, p.why].filter(Boolean).join(' · ')}</Text>}
@@ -330,7 +331,7 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
   const pts = located(d?.items ?? []);
   const legs = useLegs(pts, disabled); // not while the plan is still being written
   const isPlace = (it: { type: string }) => it.type === 'sight' || it.type === 'food';
-  const pic = usePics((d?.items ?? []).filter(isPlace), { on: !disabled }); // the open day only
+  const pic = usePics((d?.items ?? []).filter(isPlace), { on: !disabled, google: 'seen' }); // the open day only
   if (!d) return null;
   const see = (it: typeof d.items[number], pin: number) => { const from = pts[pin - 1]; setOpen({ stop: { name: it.name, why: it.note, place_query: it.place_query, lat: it.lat, lon: it.lon }, from: pin > 0 ? { lat: from.lat, lon: from.lon, name: from.name, oneWay: true } : null }); };
   const detail = details?.of(day);
@@ -384,8 +385,8 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
               )}
               {!!how && <Text style={[s.how, !shown && { paddingTop: 12 }]}>{how}</Text>}
               <Pressable style={s.row} onPress={() => setFocus(on ? null : i)}>
-                {isPlace(it) && <Pressable disabled={disabled} onPress={() => see(it, pin)} accessibilityElementsHidden importantForAccessibility="no"><Thumb {...pic(it.name)} size={PIC} /></Pressable>}
-                <View style={[s.num, on && { backgroundColor: C.accent }, pin < 0 && s.numOff, isPlace(it) ? s.numOn : { marginHorizontal: (PIC - 26) / 2 }]}>
+                {isPlace(it) && !pic(it.name).none && <Pressable disabled={disabled} onPress={() => see(it, pin)} accessibilityElementsHidden importantForAccessibility="no"><Thumb {...pic(it.name)} size={PIC} /></Pressable>}
+                <View style={[s.num, on && { backgroundColor: C.accent }, pin < 0 && s.numOff, isPlace(it) && !pic(it.name).none ? s.numOn : { marginHorizontal: (PIC - 26) / 2 }]}>
                   {pin >= 0 ? <Text style={s.numT}>{pin + 1}</Text> : <Icon name={it.type === 'sight' ? 'pin' : it.type} size={13} color={C.muted} />}
                 </View>
                 <View style={{ flex: 1 }}>
