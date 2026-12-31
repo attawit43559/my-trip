@@ -11,16 +11,19 @@ export type WikiPlace = { title: string; lang: 'en' | 'th'; thumb?: string; file
 type Page = { title: string; missing?: boolean; index?: number; thumbnail?: { source: string }; pageimage?: string; extract?: string; coordinates?: { lat: number; lon: number }[] };
 export type Wanted = { name: string; area?: string; wiki?: string | null; place_query?: string; lat?: number | null; lon?: number | null };
 
-/** For Image: Wikimedia asks apps to say who they are. */
-export const HEADERS = Platform.OS === 'web' ? undefined : { 'User-Agent': 'TripPlannerApp/1.0' };
+/** Wikimedia asks apps to say who they are and how to reach them; without an address it allows few requests. Mew agreed to this link (2026-12-31). */
+export const HEADERS = Platform.OS === 'web' ? undefined : { 'User-Agent': 'MyTripApp/1.0 (https://attawit43559.github.io/my-trip/app-privacy.html)' };
 
+let busyUntil = 0; // Wikimedia says how long to wait when there were too many requests
 let turn: Promise<unknown> = Promise.resolve(); // one request after another
 async function ask<T>(host: string, params: Record<string, string>): Promise<T> {
   const q = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', origin: '*', maxlag: '5', ...params }).toString();
   const job = turn.catch(() => {}).then(async () => {
+    if (Date.now() < busyUntil) throw new Error('wiki busy'); // asking anyway only makes the wait longer
     const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 10000);
     try {
       const r = await fetch(`https://${host}/w/api.php?${q}`, { signal: ctrl.signal, headers: HEADERS });
+      if (r.status === 429) busyUntil = Date.now() + Math.min(120, Math.max(5, Number(r.headers.get('retry-after')) || 30)) * 1000;
       if (!r.ok) throw new Error(`wiki ${r.status}`);
       const j = await r.json();
       if (j.error) throw new Error(j.error.code ?? 'wiki error');
@@ -36,6 +39,15 @@ const spot = (p: { lat?: number | null; lon?: number | null }): Spot | null => (
 const near = (page: Page, p: Wanted, km: number) => { const a = page.coordinates?.[0], b = spot(p); return !!a && !!b && kmBetween(a, b) <= km; };
 const FIELDS = { prop: 'pageimages|coordinates', piprop: 'thumbnail|name', pithumbsize: '330', pilimit: '50', colimit: '50' };
 const INTRO = { ...FIELDS, prop: `${FIELDS.prop}|extracts`, exintro: '1', explaintext: '1', exchars: '900', exlimit: '20' };
+// The same place in the list, the talk and the plan is written a little differently each time: its name finds it again.
+type Seen = { lat: number; lon: number; w: WikiPlace };
+async function stored(p: Wanted): Promise<WikiPlace | null> {
+  const hit = await loadJSON<WikiPlace | null>(keyOf(p), null);
+  if (hit) return hit;
+  const by = await loadJSON<Seen | null>(`wikiname1:${p.name}`, null), here = spot(p);
+  return by && here && kmBetween(here, by) < 3 ? by.w : null;
+}
+const store = async (p: Wanted, w: WikiPlace) => { await saveJSON(keyOf(p), w); const at = spot(p); if (at) await saveJSON(`wikiname1:${p.name}`, { ...at, w } satisfies Seen); };
 const keyOf = (p: Wanted) => `wiki3:${p.wiki ?? ''}|${p.name}|${spot(p) ? `${p.lat!.toFixed(2)},${p.lon!.toFixed(2)}` : ''}`;
 
 // The article the AI named, or else the place's English name: right often enough, and its position is checked anyway.
@@ -45,7 +57,7 @@ export async function thumbs(places: Wanted[]): Promise<{ got: Record<string, Wi
   const out: Record<string, WikiPlace> = {};
   const ask1: Wanted[] = [];
   for (const p of places) {
-    const hit = await loadJSON<WikiPlace | null>(keyOf(p), null);
+    const hit = await stored(p);
     if (hit) out[p.name] = hit; else if (titleOf(p) && spot(p)) ask1.push(p);
   }
   if (!ask1.length) return { got: out, whole: true };
@@ -57,7 +69,7 @@ export async function thumbs(places: Wanted[]): Promise<{ got: Record<string, Wi
   const info = files.length ? await images({ titles: files.map(f => `File:${f}`).join('|') }).catch(() => null) : [];
   for (const { p, page } of got) {
     out[p.name] = made(page, 'en', info ?? []);
-    if (info) saveJSON(keyOf(p), out[p.name]).catch(() => {});
+    if (info) store(p, out[p.name]).catch(() => {});
   }
   return { got: out, whole: !!info };
 }
@@ -69,10 +81,11 @@ const made = (page: Page, lang: 'en' | 'th', info: Info[]): WikiPlace => {
   // No photographer and licence, no photo.
   return { title: page.title, lang, thumb: lead && page.thumbnail?.source, file: lead && page.pageimage, intro: page.extract ?? '', lead: lead && photo(lead) };
 };
-/** Like thumbs(), but tries again a little later when Wikimedia is busy. onGot is called with what there is so far; last = Wikipedia has answered about all of them. */
-export function watchThumbs(places: Wanted[], onGot: (x: Record<string, WikiPlace>, last: boolean) => void): () => void {
+/** Like thumbs(), but tries again a little later when Wikimedia is busy. onGot is called with what there is after each try;
+ *  settled = Wikipedia has answered about all of them, or was too busy twice. */
+export function watchThumbs(places: Wanted[], onGot: (x: Record<string, WikiPlace>, settled: boolean) => void): () => void {
   let live = true, tries = 0, t: ReturnType<typeof setTimeout>;
-  const go = () => thumbs(places).then(x => { if (!live) return; const more = !x.whole && tries++ < 3; onGot(x.got, x.whole); if (more) t = setTimeout(go, 20000 * tries); }, () => {});
+  const go = () => thumbs(places).then(x => { if (!live) return; const more = !x.whole && tries++ < 6; onGot(x.got, x.whole || tries >= 2); if (more) t = setTimeout(go, Math.max(12000, busyUntil - Date.now() + 1000)); }, () => {});
   go();
   return () => { live = false; clearTimeout(t); };
 }
@@ -100,7 +113,7 @@ export async function article(p: Wanted): Promise<WikiPlace | null> {
     const page = (j.query?.pages ?? []).sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).find(x => near(x, p, 5) && (lang === 'en' ? about(x.title, p) : alikeThai(x.title, p.name)));
     if (!page) continue;
     const w = made(page, lang, page.pageimage ? await images({ titles: `File:${page.pageimage}` }) : []);
-    await saveJSON(keyOf(p), w).catch(() => {});
+    await store(p, w).catch(() => {});
     return w;
   }
   await saveJSON(none, true).catch(() => {});

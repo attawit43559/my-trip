@@ -19,7 +19,7 @@ export default function TalkView({ talk, base, about, onAsk, isOn, onAdd, addLab
 }) {
   const [open, setOpen] = useState<Spoken | null>(null);
   const known = talk.places.filter(p => p.src === 'ai' || p.src === 'web');
-  const pic = usePics(known, { google: !!newest || Date.now() - talk.at < 10 * 60000 }); // older talks are not looked up again: there are few photos a day
+  const pic = usePics(known, { google: newest || Date.now() - talk.at < 10 * 60000 ? 'all' : 'seen' }); // older talks are not looked up again: there are few photos a day
   const from = [...new Set(talk.places.map(p => p.src).filter(x => x === 'ai' || x === 'web'))];
   return (
     <View style={{ gap: 12 }}>
@@ -41,12 +41,13 @@ export default function TalkView({ talk, base, about, onAsk, isOn, onAdd, addLab
 function PlaceCard({ quiet, p, pic, fresh, pick, on, onAdd, addLabel, onLabel, onOpen, disabled }: { quiet?: boolean; p: Spoken; pic: Pic; fresh: boolean; pick: boolean; on: boolean; onAdd: (p: Spoken, kind?: Spoken['kind']) => void; addLabel: string; onLabel: string; onOpen: () => void; disabled?: boolean }) {
   const none = p.src === 'none';
   // Where the AI has little to say, Google Maps shows what the place really is.
-  const [own, setMaps] = useState<GPlace | null>(null);
+  const [own, setMaps] = useState<GPlace | null>(null), [asked, setAsked] = useState(false);
   const look = none || p.src === 'user' || p.src === 'link';
   useEffect(() => {
-    if (!look || !fresh) return; // older talks are not looked up again: there are few photos a day
+    if (!look) return;
+    if (!fresh) { setAsked(true); return; } // older talks are not looked up again: there are few photos a day
     let live = true;
-    onGoogle(p).then(g => { if (live) setMaps(g); });
+    onGoogle(p).then(g => { if (live) { setMaps(g); setAsked(true); } });
     return () => { live = false; };
   }, [look, fresh, p.name]); // eslint-disable-line react-hooks/exhaustive-deps
   const maps = own ?? pic.maps, thumb = pic.wiki;
@@ -59,7 +60,7 @@ function PlaceCard({ quiet, p, pic, fresh, pick, on, onAdd, addLabel, onLabel, o
   return (
     <View style={[s.card, pick && !quiet && { borderColor: C.ink, borderWidth: 1.5 }]}>
       <Pressable style={{ flexDirection: 'row', gap: 12 }} onPress={see} accessibilityRole={toMaps ? 'link' : 'button'} accessibilityLabel={`${toMaps ? 'ดูใน Google Maps' : 'ดูรูปและรายละเอียด'} ${p.name}`}>
-        <Thumb wiki={thumb} maps={maps} />
+        <Thumb wiki={thumb} maps={maps} none={look ? asked && !maps?.photo : pic.none} />
         <View style={{ flex: 1 }}>
           {pick && <Text style={s.pick}>แนะนำที่นี่ที่สุด</Text>}
           <Text style={s.name}>{p.name}</Text>

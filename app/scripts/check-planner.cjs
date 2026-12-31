@@ -251,6 +251,10 @@ is('half hours', [20, 30, 95, 120].map(O.roughHours).join().replace(/\u00a0/g, '
   const near = { lat: 35.7, lon: 139.8 }, want = [{ name: 'S', wiki: 'Skytree', ...near }, { name: 'P', wiki: 'Phoenix', ...near }, { name: 'N', wiki: 'Nowhere', ...near }, { name: 'X', wiki: 'Skytree' }];
   is('photo by redirect, none from elsewhere', JSON.stringify(Object.entries((await W.thumbs(want)).got).map(([k, v]) => k + v.thumb)), '["Ssky.jpg"]');
   const again = (await W.thumbs(want.slice(0, 1))).got; is('kept on the phone, two requests in all', `${asked.length} ${again.S.lead.by} ${again.S.lead.licence}`, '2 Ann CC0');
+  is('found again by its name, written another way', (await W.thumbs([{ name: 'S', ...near }])).got.S?.thumb, 'sky.jpg');
+  { const f = global.fetch; let n = 0; global.fetch = async () => { n++; return { ok: false, status: 429, headers: { get: () => '20' } }; };
+    const got = await new Promise(r => { const end = W.watchThumbs([{ name: 'Q', wiki: 'Q', ...near }], x => { setTimeout(() => end(), 0); r(x); }); });
+    await W.thumbs([{ name: 'Q2', wiki: 'Q2', ...near }]); is('busy: told at once, and not asked again while it says to wait', `${Object.keys(got).length} ${n}`, '0 1'); global.fetch = f; }
   for (const [title, q, area, yes] of [['Shibuya', 'Ichiran, Shibuya, Tokyo, Japan', 'ชิบูยา', false], ['Shibuya Crossing', 'Shibuya Crossing, Shibuya, Tokyo', '', true], ['Ueno', 'Ueno Zoo Tokyo Japan', 'Ueno', false], ['Ueno Zoo', 'Ueno Zoo Tokyo Japan', 'Ueno', true], ['Tokyo', 'Ichiran Shibuya Tokyo', '', false], ['Sensō-ji', 'Senso-ji Temple, Tokyo', '', true]]) is(`article ${title} for ${q}`, W.about(title, { name: '', place_query: q, area }), yes);
   r = await go(async m => { if (m === 'a') E(404); });
   is('a model that is gone does not stop the others', `${r.v} ${r.used}`, 'b2 ab');
