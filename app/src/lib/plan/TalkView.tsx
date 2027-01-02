@@ -1,7 +1,8 @@
 // The talk about places under the current step: what was asked, a short answer, and a card for each place it is about.
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { closedText, credit, GPlace, mapQuery, onGoogle } from '../gmaps';
+import { closedText, credit, GPlace, mapQuery, nearby, onGoogle, onGoogleFull } from '../gmaps';
+import { mapsLine } from './MapsFacts';
 import Thumb, { type Pic, usePics } from './Thumb';
 import { mapsLink } from '../planner';
 import type { Base } from '../outing';
@@ -30,7 +31,7 @@ export default function TalkView({ talk, base, about, onAsk, isOn, onAdd, addLab
           <Pressable style={[s.pill, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={onRetry} accessibilityRole="button"><Text style={s.pillT}>ถามอีกครั้ง</Text></Pressable>
         </View>
       ) : talk.say ? <Markdown text={talk.say} /> : <View style={s.wait}><ActivityIndicator size="small" color={C.ink} /><Text style={s.small}>กำลังคิดคำตอบ</Text></View>}
-      {talk.places.map(p => <PlaceCard key={p.name} p={p} pic={pic(p.name)} fresh={!!newest || Date.now() - talk.at < 10 * 60000} quiet={quiet} pick={talk.pick === p.name} on={isOn(p)} onAdd={onAdd} addLabel={addLabel} onLabel={onLabel} onOpen={() => setOpen(p)} disabled={disabled} />)}
+      {talk.places.map(p => <PlaceCard key={p.name} base={base} p={p} pic={pic(p.name)} fresh={!!newest || Date.now() - talk.at < 10 * 60000} quiet={quiet} pick={talk.pick === p.name} on={isOn(p)} onAdd={onAdd} addLabel={addLabel} onLabel={onLabel} onOpen={() => setOpen(p)} disabled={disabled} />)}
       {from.length > 0 && <Text style={s.small}>{from.map(x => FROM[x]).join(' · ')}</Text>}
       {open && <PlaceSheet place={{ ...open, why: open.fit }} base={base} about={about} onAsk={onAsk} onClose={() => setOpen(null)} />}
     </View>
@@ -38,21 +39,27 @@ export default function TalkView({ talk, base, about, onAsk, isOn, onAdd, addLab
 }
 
 // As short as a row of the list to tick: photo, name, why, and what can be done. The rest is on the place's own page.
-function PlaceCard({ quiet, p, pic, fresh, pick, on, onAdd, addLabel, onLabel, onOpen, disabled }: { quiet?: boolean; p: Spoken; pic: Pic; fresh: boolean; pick: boolean; on: boolean; onAdd: (p: Spoken, kind?: Spoken['kind']) => void; addLabel: string; onLabel: string; onOpen: () => void; disabled?: boolean }) {
+function PlaceCard({ base, quiet, p, pic, fresh, pick, on, onAdd, addLabel, onLabel, onOpen, disabled }: { base: Base | null; quiet?: boolean; p: Spoken; pic: Pic; fresh: boolean; pick: boolean; on: boolean; onAdd: (p: Spoken, kind?: Spoken['kind']) => void; addLabel: string; onLabel: string; onOpen: () => void; disabled?: boolean }) {
   const none = p.src === 'none';
   // Where the AI has little to say, Google Maps shows what the place really is.
-  const [own, setMaps] = useState<GPlace | null>(null), [asked, setAsked] = useState(false);
+  const [own, setMaps] = useState<GPlace | null>(null), [full, setFull] = useState<GPlace | null>(null), [asked, setAsked] = useState(false);
   const look = none || p.src === 'user' || p.src === 'link';
   useEffect(() => {
     if (!look) return;
     if (!fresh) { setAsked(true); return; } // older talks are not looked up again: there are few photos a day
     let live = true;
-    onGoogle(p).then(g => { if (live) { setMaps(g); setAsked(true); } });
+    onGoogle(nearby(p, base)).then(g => { if (live) { setMaps(g); setAsked(true); } });
     return () => { live = false; };
   }, [look, fresh, p.name]); // eslint-disable-line react-hooks/exhaustive-deps
-  const maps = own ?? pic.maps, thumb = pic.wiki;
+  useEffect(() => {
+    if (!p.asked || !fresh) return;
+    let live = true;
+    onGoogleFull(nearby(p, base)).then(g => { if (live) setFull(g); }); // the same look-up the answer was made with
+    return () => { live = false; };
+  }, [p.asked, fresh, p.name]); // eslint-disable-line react-hooks/exhaustive-deps
+  const maps = own ?? pic.maps ?? full, thumb = pic.wiki;
   const photo = thumb ? null : maps?.photo;
-  const link = maps?.url ?? mapsLink(mapQuery(p)), toMaps = none || p.src === 'user';
+  const link = maps?.url ?? mapsLink(mapQuery(p)), toMaps = (none || p.src === 'user') && !p.real && !full?.more;
   const see = toMaps ? () => { Linking.openURL(link).catch(() => {}); } : onOpen;
   const add = (label: string, k?: Spoken['kind']) => (
     <Pressable key={label} style={[s.pill, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={() => onAdd(p, k)} accessibilityRole="button" accessibilityLabel={`${label} ${p.name}`}><Text style={s.pillT}>{label}</Text></Pressable>
@@ -66,12 +73,13 @@ function PlaceCard({ quiet, p, pic, fresh, pick, on, onAdd, addLabel, onLabel, o
           <Text style={s.name}>{p.name}</Text>
           {!(none && maps?.type) && <Text style={s.small}>{none ? 'ยังไม่รู้ว่าเป็นที่เที่ยวหรือร้านอาหาร' : [p.kind === 'food' ? 'ของกิน' : 'ที่เที่ยว', p.area].filter(Boolean).join(' · ')}</Text>}
           {maps?.type && (none || p.src === 'user' || p.src === 'link') && <Text style={s.small}>{maps.name === p.name ? `จาก Google Maps: ${maps.type}` : `Google Maps: ${maps.name} · ${maps.type}`}</Text>}
+          {mapsLine(full) && <Text style={s.small}>{mapsLine(full)}</Text>}
           {closedText(maps) && <Text style={s.pick}>{closedText(maps)}</Text>}
           {!!p.fit && <Text style={s.text}>{p.fit}</Text>}
         </View>
       </Pressable>
       {!!p.watch && <Text style={s.small}>ควรรู้: {p.watch}</Text>}
-      {p.src === 'link' && <View style={{ gap: 2 }}><Text style={s.small}>{FROM.link}</Text>{p.facts.map(f => <Text key={f} style={s.small}>• {f}</Text>)}</View>}
+      {p.src === 'link' && <View style={{ gap: 2 }}><Text style={s.small}>{p.site ? 'ข้อมูลจากเว็บของที่นี่' : FROM.link}</Text>{p.facts.map(f => <Text key={f} style={s.small}>• {f}</Text>)}</View>}
       {p.src === 'user' && !maps && <Text style={s.small}>{FROM.user}</Text>}
       <View style={s.row}>
         {on ? <View style={s.done}><Icon name="check" size={16} color={C.ink} /><Text style={s.pillT}>{onLabel}</Text></View>

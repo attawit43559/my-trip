@@ -5,14 +5,15 @@ import { ActivityIndicator, Image, Linking, Modal, Platform, Pressable, ScrollVi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { mapsLink, PlaceInfo } from '../planner';
 import { Base, outing, roughHours, roughMinutes } from '../outing';
-import { closedText, GPlace, mapQuery, onGoogle } from '../gmaps';
+import { GPlace, mapQuery, nearby, onGoogle, onGoogleFull, readable } from '../gmaps';
+import MapsFacts from './MapsFacts';
 import { article, HEADERS, morePhotos, Photo, WikiPlace, wikiLink } from '../wiki';
 import { legFar, minutes, routeLinkFrom, useLegs } from '../routes';
 import { C, F } from '../theme';
 import Icon from '../Icon';
 
 export type Seen = { name: string; area?: string; why?: string; hours?: number; wiki?: string | null; place_query?: string; lat?: number | null; lon?: number | null; facts?: string[] };
-export type AskInfo = (p: Seen, from: Base | null, intro?: string) => Promise<PlaceInfo>;
+export type AskInfo = (p: Seen, from: Base | null, intro?: string, site?: string) => Promise<PlaceInfo>;
 const open = (url: string) => { Linking.openURL(url).catch(() => {}); };
 const recent = new Map<string, PlaceInfo>(); // opened again: no need to ask twice
 
@@ -25,7 +26,8 @@ export default function PlaceSheet({ place, base, about, onAsk, onClose, pick }:
   const [pics, setPics] = useState<Photo[] | null>(null); // null while looking
   const [at, setAt] = useState(0);
   const [wiki, setWiki] = useState<WikiPlace | null>(null);
-  const [maps, setMaps] = useState<GPlace | null>(null);
+  const [maps, setMaps] = useState<GPlace | null>(null); // with a photo
+  const [full, setFull] = useState<GPlace | null>(null); // with opening hours and reviews
   const [info, setInfo] = useState<PlaceInfo | null>(null);
   const [err, setErr] = useState(false);
   const [round, setRound] = useState(0);
@@ -37,6 +39,7 @@ export default function PlaceSheet({ place, base, about, onAsk, onClose, pick }:
     let live = true;
     (async () => {
       let quiet = false; // Wikipedia did not answer, which is not the same as having no photo
+      const real = onGoogleFull(nearby(place, base)).then(g => { if (live) setFull(g); return g; }, () => null);
       const look = article(place).catch(() => { quiet = true; return null; });
       look.then(async w => {
         if (!live) return;
@@ -46,15 +49,16 @@ export default function PlaceSheet({ place, base, about, onAsk, onClose, pick }:
         const list = w ? await morePhotos(w).catch(() => { quiet = true; return []; }) : [];
         if (!live) return;
         if (lead.length || list.length) { setPics([...lead, ...list]); return; }
-        const g = quiet ? null : await onGoogle(place);
+        const g = quiet ? null : await onGoogle(nearby(place, base));
         if (!live) return;
         setMaps(g); setPics(g?.photo ? [{ url: g.photo.url, by: g.photo.by || 'Google Maps', licence: g.photo.by ? 'Google Maps' : '', page: g.photo.byUrl ?? g.url ?? mapsLink(mapQuery(place)) }] : []);
       });
       const key = `${place.name}|${place.place_query ?? ''}|${base?.name ?? ''}|${about}`;
       try {
         // The article keeps the facts right, but a slow one does not hold up the answer.
-        const w = recent.has(key) ? null : await Promise.race([look, new Promise<null>(r => setTimeout(() => r(null), 3000))]);
-        const x = recent.get(key) ?? await onAsk(place, base, w?.intro || undefined);
+        const soon = <T,>(job: Promise<T>, ms: number) => Promise.race([job, new Promise<null>(r => setTimeout(() => r(null), ms))]);
+        const [w, g] = recent.has(key) ? [null, null] : await Promise.all([soon(look, 3000), soon(real, 4000)]);
+        const x = recent.get(key) ?? await onAsk(place, base, w?.intro || undefined, readable(g?.more?.site) ?? undefined);
         recent.set(key, x);
         if (live) setInfo(x);
       } catch { if (live) setErr(true); }
@@ -94,7 +98,6 @@ export default function PlaceSheet({ place, base, about, onAsk, onClose, pick }:
             </View>
           )}
           <View style={s.body}>
-            {maps && <View style={{ gap: 2 }}>{closedText(maps) && <Text style={s.verdict}>{closedText(maps)}</Text>}<Text style={s.small}>{['Google Maps: ' + maps.name, maps.type].filter(Boolean).join(' · ')}</Text></View>}
             {pics?.length === 0 && <Text style={s.small}>ยังไม่มีรูปที่ใช้ได้ของที่นี่ ดูรูปใน Google Maps ได้จากปุ่มด้านล่าง</Text>}
 
             {o && (
@@ -105,7 +108,7 @@ export default function PlaceSheet({ place, base, about, onAsk, onClose, pick }:
             )}
 
             <Part title="ที่นี่เป็นอย่างไร">
-              {info ? <Text style={s.text}>{info.about}</Text> : (
+              {info ? <Text style={s.text}>{info.unknown && (full ?? maps) ? 'AI ยังรู้จักที่นี่ไม่ดีพอ เลยไม่เดาให้ ดูข้อมูลจาก Google Maps ด้านล่าง' : info.about}</Text> : (
                 <>
                   {!!place.why && <Text style={s.text}>{place.why}</Text>}
                   {err ? (
@@ -117,10 +120,13 @@ export default function PlaceSheet({ place, base, about, onAsk, onClose, pick }:
                 </>
               )}
               {!!info?.best.length && <List items={info.best} />}
+              {!!info?.site?.length && <><Text style={s.sub}>จากเว็บของที่นี่</Text><List items={info.site} /></>}
               {wiki && (
                 <Pressable style={s.link} onPress={() => open(wikiLink(wiki))} accessibilityRole="link"><Text style={s.linkT}>อ่านต่อใน Wikipedia</Text><Icon name="arrowUpRight" size={14} color={C.ink} /></Pressable>
               )}
             </Part>
+
+            {(full ?? maps) && <MapsFacts g={(full ?? maps)!} />}
 
             {(leg || !!info?.go || !!here) && (
               <Part title="เดินทางอย่างไร">
@@ -139,12 +145,12 @@ export default function PlaceSheet({ place, base, about, onAsk, onClose, pick }:
               </Part>
             )}
 
-            <Part title="รีวิว">
+            <Part title={info?.like.length || info?.watch.length ? 'AI สรุปให้' : 'รีวิว'}>
               {!!info?.like.length && <><Text style={s.sub}>จุดที่คนมักชอบ</Text><List items={info.like} /></>}
               {!!info?.watch.length && <><Text style={s.sub}>ควรรู้ก่อนไป</Text><List items={info.watch} /></>}
               {!!(info?.like.length || info?.watch.length) && <Text style={s.small}>สรุปโดย AI ไม่ใช่รีวิวจากผู้ใช้จริง ราคาและเวลาเปิดควรเช็กอีกครั้ง</Text>}
-              <Pressable style={s.pill} onPress={() => open(mapsLink(mapQuery(place)))} accessibilityRole="link">
-                <Text style={s.pillT}>อ่านรีวิวจริงใน Google Maps</Text><Icon name="arrowUpRight" size={14} color={C.ink} />
+              <Pressable style={s.pill} onPress={() => open((full ?? maps)?.url ?? mapsLink(mapQuery(place)))} accessibilityRole="link">
+                <Text style={s.pillT}>อ่านรีวิวทั้งหมดใน Google Maps</Text><Icon name="arrowUpRight" size={14} color={C.ink} />
               </Pressable>
             </Part>
           </View>

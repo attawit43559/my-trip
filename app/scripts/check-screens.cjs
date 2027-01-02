@@ -195,6 +195,8 @@ function fakeWiki(route) {
 }
 const INFO = { about: 'วัดเก่าแก่ที่สุดในโตเกียว มีโคมแดงยักษ์ที่ประตูคามินาริมง และถนนขนมนากามิเสะยาวราว 250 เมตร', best: ['โคมแดงประตูคามินาริมง', 'ขนมนิงเงียวยากิร้อน ๆ'], go: 'นั่งรถไฟใต้ดินสาย Ginza ลงสถานี Asakusa ทางออก 1 เดินต่อ 5 นาที', hours: 2, when: 'ก่อน 9 โมงเช้า คนยังน้อย', cost: 'เข้าฟรี', like: ['บรรยากาศเมืองเก่า', 'ของกินเดินไปชิมไป'], watch: ['คนแน่นช่วงบ่ายวันหยุด', 'พื้นหินบางช่วง เข็นรถเด็กลำบาก'] };
 
+const MORE = { rating: 4.4, count: 12873, hours: ['วันจันทร์', 'วันอังคาร', 'วันพุธ', 'วันพฤหัสบดี', 'วันศุกร์', 'วันเสาร์', 'วันอาทิตย์'].map(d => d + ': 8:30–16:30'), site: 'https://www.facebook.com/farm', phone: '036 909 648', about: 'ฟาร์มโคนมที่เปิดให้นั่งรถรางชม ป้อนนมลูกวัว และดูการรีดนม',
+  reviews: [1, 2, 3, 4].map(i => ({ text: i === 1 ? 'พาลูกมาป้อนนมลูกวัว สนุกมาก '.repeat(12) : 'รอบรถรางเต็มเร็ว ควรมาก่อนเวลา', stars: 5, when: '2 เดือนที่แล้ว', by: 'ผู้รีวิวตัวอย่างชื่อยาว ' + i, url: 'https://maps.google.com/?r=' + i })) };
 const photoAsks = []; // places without an article: Google Maps has them
 async function seed(pg, trips) {
   await pg.goto('http://localhost:8099/'); await pg.evaluate(t => { localStorage.clear(); localStorage.setItem('trips', JSON.stringify(t)); }, trips);
@@ -210,7 +212,7 @@ async function seed(pg, trips) {
       const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
       if (r.request().method() === 'OPTIONS') return r.fulfill({ headers: cors, body: 'ok' });
       const q = r.request().postDataJSON().query; photoAsks.push(q);
-      return r.fulfill({ contentType: 'application/json', headers: cors, body: JSON.stringify({ place: { name: q, type: /Rootser/.test(q) ? 'สนามเด็กเล่น' : 'แหล่งท่องเที่ยว', food: false, closed: /KidZania/.test(q) ? 'forever' : null, url: 'https://maps.google.com/?cid=1' }, photo: { url: PIC, by: 'ช่างภาพบน Google', byUrl: 'https://maps.google.com/maps/contrib/1' } }) });
+      return r.fulfill({ contentType: 'application/json', headers: cors, body: JSON.stringify({ place: { name: q, type: /Rootser/.test(q) ? 'สนามเด็กเล่น' : 'แหล่งท่องเที่ยว', food: false, closed: /KidZania/.test(q) ? 'forever' : null, url: 'https://maps.google.com/?cid=1', ...(r.request().postDataJSON().full ? { more: MORE } : {}) }, photo: r.request().postDataJSON().photo === false ? null : { url: PIC, by: 'ช่างภาพบน Google', byUrl: 'https://maps.google.com/maps/contrib/1' } }) });
     });
     await pg.addInitScript(drip);
     const errs = []; pg.on('pageerror', e => errs.push(e.message)); pg.on('console', m => m.type() === 'error' && !/Failed to load resource|tile|openstreetmap/i.test(m.text()) && errs.push(m.text()));
@@ -289,9 +291,9 @@ async function seed(pg, trips) {
       await pg.getByText('ดูที่เที่ยวที่เหมาะกับเรา', { exact: true }).click(); await pg.waitForSelector('text=/^จัดแผนจากที่เลือก/', { timeout: 15000 }); await pg.waitForTimeout(400);
       await pg.getByText('โตเกียวดิสนีย์แลนด์', { exact: true }).click(); await pg.waitForTimeout(100); await pg.getByText('ศาลเจ้าเมจิ', { exact: true }).click(); await pg.waitForTimeout(300);
       await shotAudit('ai-3-places');
-      await pg.getByLabel('ดูรูปและรายละเอียด วัดเซ็นโซจิ').click(); await pg.waitForSelector('text=อ่านรีวิวจริงใน Google Maps'); await pg.waitForSelector('text=จุดที่คนมักชอบ'); await pg.waitForSelector('text=/^ภาพ: ช่างภาพตัวอย่าง/'); await pg.waitForTimeout(700);
+      await pg.getByLabel('ดูรูปและรายละเอียด วัดเซ็นโซจิ').click(); await pg.waitForSelector('text=อ่านรีวิวทั้งหมดใน Google Maps'); await pg.waitForSelector('text=จุดที่คนมักชอบ'); await pg.waitForSelector('text=/^ภาพ: ช่างภาพตัวอย่าง/'); await pg.waitForTimeout(700);
       await shotAudit('ai-3-place');
-      await pg.getByText('อ่านรีวิวจริงใน Google Maps').scrollIntoViewIfNeeded(); await pg.waitForTimeout(200); await shotAudit('ai-3-place-end');
+      await pg.getByText('อ่านรีวิวทั้งหมดใน Google Maps').scrollIntoViewIfNeeded(); await pg.waitForTimeout(200); await shotAudit('ai-3-place-end');
       if (!(await pg.getByText('เอาที่นี่ออก', { exact: true }).count())) throw new Error('ปุ่มในหน้ารายละเอียดไม่ตรงกับที่เลือกไว้');
       await pg.getByText('ปิด', { exact: true }).click(); await pg.waitForTimeout(500);
       // typing in between: the new list still has the park the AI likes, and it must stay out
@@ -368,6 +370,10 @@ async function seed(pg, trips) {
       if (!(await pg.getByText('อยากไปที่ไหนบ้าง').count())) throw new Error('รายการให้เลือกหายไปตอนคุย');
       const was = await pg.getByText(/^จัดแผนจากที่เลือก/).innerText(); await pg.getByLabel('เพิ่มในรายการ KidZania').click(); await pg.waitForTimeout(400);
       if (await pg.getByText(/^จัดแผนจากที่เลือก/).innerText() === was || !(await store('ideas:chat'))[1].text.includes('KidZania')) throw new Error('เพิ่มจากที่คุยแล้วไม่เข้ารายการ');
+      // details asked for without a question mark; the page of a place nobody's memory knows shows what Google Maps says
+      await say('ขอดูรายละเอียดของ Rootser'); await pg.waitForSelector('text=/^Google Maps: 4.4 จาก 5/'); if (!(await pg.getByText(/แต่เจอใน Google Maps/).count())) throw new Error('ยังบอกว่าไม่มีข้อมูลทั้งที่ Google Maps มี');
+      await pg.getByLabel('ดูรูปและรายละเอียด Rootser').last().click(); await pg.waitForSelector('text=รีวิวจากคนที่ไปมา'); await pg.waitForTimeout(900); await audited('talk-5-maps');
+      await pg.getByText('รีวิวจากคนที่ไปมา').scrollIntoViewIfNeeded(); await pg.getByText('ดูรีวิวเพิ่ม', { exact: true }).click(); await pg.waitForTimeout(200); await audited('talk-5-reviews'); await pg.getByText('ปิด', { exact: true }).click(); await pg.waitForTimeout(500);
       await say('Rootser แนะนำมั้ย'); await pg.waitForSelector('text=/Google Maps: .*สนามเด็กเล่น/'); await pg.waitForTimeout(700); await audited('talk-2-unknown');
       if (await pg.getByText('คาเฟ่ที่ดีมาก').count()) throw new Error('ชมที่ที่ไม่รู้จัก');
       await say('https://example.com/rootser'); await pg.waitForSelector('text=ข้อมูลจากลิงก์ที่ส่งมา'); await pg.waitForTimeout(700); await audited('talk-3-link');
