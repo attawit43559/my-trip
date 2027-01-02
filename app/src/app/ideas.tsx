@@ -9,7 +9,7 @@ import { ActivityIndicator, Alert, Keyboard, Platform, Pressable, ScrollView, St
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getApiKey, loadJSON } from '../lib/storage';
-import { Alt, cardsAnswer, changedDays, changeNote, cleanPlan, fixKinds, holdPicks, keepsTicked, noPicks, type Picks, picksOrder, ticksFor, withTicked, type Kinds, forgetTrip, Live, MAKE_PLAN, FIND_PLACE, stepShown, parseAvoid, Option, parseAsk, parseItinerary, parseOptions, parsePlaces, parseQuick, PICK_PLACES, sightDays, parseTune, parseWhen, pickTime, placeInfo, planTurn, Stage, stripBlocks, suggestStays, suggestSwap, Tap, tripBase, tripLength, When, withPlan, withStay } from '../lib/planner';
+import { Alt, cardsAnswer, changedDays, changeNote, cleanPlan, fixKinds, holdPicks, keepsTicked, noPicks, type Picks, picksOrder, ticksFor, withTicked, type Kinds, forgetTrip, Live, MAKE_PLAN, FIND_PLACE, stepShown, parseAvoid, Option, parseAsk, parseItinerary, parseOptions, parsePlaces, parseQuick, asksFor, placeQuick, quickFor, PICK_PLACES, sightDays, parseTune, parseWhen, pickTime, placeInfo, planTurn, Stage, stripBlocks, suggestStays, suggestSwap, Tap, tripBase, tripLength, When, withPlan, withStay } from '../lib/planner';
 import { ChatMsg, emptyBrief, emptyProfile, Itinerary, K, usePersisted } from '../lib/state';
 import { allTrips, createFromItinerary, updateFromItinerary, useTrips } from '../lib/trips';
 import { AiError } from '../lib/ai';
@@ -36,10 +36,12 @@ const STARTERS = ['เมษายน อยากไปที่อากาศ
 const DEFAULT_QUICK = [
   ['อยากให้เย็นกว่านี้', 'บินไม่เกิน 6 ชม.', 'ขอดูที่อื่น'],
   ['ขอช่วงคนน้อย', 'ขอช่วงอากาศดีที่สุด', 'ขอวันหยุดยาว'],
-  ['ขอที่อื่นเพิ่ม', 'ขอที่ในร่มเพิ่ม', 'ขอที่ใกล้กัน'],
-  [],
 ];
 const DEFAULT_TUNE = [{ label: 'ขอวันพักผ่อนเพิ่ม' }, { label: 'ลดจำนวนที่เที่ยวต่อวัน' }, { label: 'เดินทางระหว่างวันให้น้อยลง' }];
+const DECIDING = ['เลือกปลายทาง', 'เลือกช่วงเวลาที่จะไป', 'เลือกสถานที่ที่จะไปเที่ยว', 'ปรับแผนรายวัน'];
+const roomName = (n: string) => n.replace(/โรงแรม|รีสอร์ท|\b(hotel|resort|residence)\b/gi, '');
+/** The user's own hotel, and not the sight or town it is named after: without a word for hotel the whole name has to be the same. */
+const isRoomName = (room: string, name: string) => room.replace(/\s/g, '').toLowerCase() === name.replace(/\s/g, '').toLowerCase() || (roomName(name) !== name && same(roomName(room), roomName(name)));
 const NONE: string[] = [];
 const BY_TICKET = 'ตามตั๋วที่ใส่ไว้';
 
@@ -188,6 +190,7 @@ export default function PlanWithAI() {
     return suggestSwap(key, profile, plan, day, idx);
   }
   const mine = pending ?? parseHave(chat.filter(m => m.role === 'user').map(m => m.text));
+  const rooms = [...new Set([...(mine?.stays ?? []), ...(plan?.stays ?? [])].map(x => x.name).filter(Boolean))];
   async function openHave(how: { ticket?: boolean } = {}) {
     if (!(await getApiKey())) { router.push('/ai-key'); return; }
     Keyboard.dismiss(); setHaveOpen(how);
@@ -279,11 +282,12 @@ export default function PlanWithAI() {
   const places = last ? parsePlaces(last.text) : [];
   const base = tripBase(chat[0]?.at ?? 0, choice), nDays = tripLength(chat[0]?.at ?? 0), full = sightDays(chat[0]?.at ?? 0, [...chat.filter(m => m.role === 'user').map(m => m.text), ...(pending ? [haveMessage(pending)] : [])]);
   const step = stepShown(last?.text, !!choice, !!plan);
-  const quickRaw = (last && parseQuick(last.text).length ? parseQuick(last.text) : chat.length ? DEFAULT_QUICK[step] : []) ?? [];
   const asking = !busy && !plan && asks.length > 0;
   const choosing = !busy && !plan && places.length > 0;
-  const fresh = quickRaw.filter(q => !q.startsWith('เลือก'));
-  const quick = plan || asking ? [] : options.length || whens.length ? (fresh.length ? fresh : DEFAULT_QUICK[step]) : quickRaw.filter(q => !choosing || !/จัดแผน|เลือกทั้งหมด/.test(q));
+  const kids = /เด็ก|ลูก|หลาน|ขวบ/.test(brief.who ?? profile.travelers);
+  // Only about what is being decided right now.
+  const fresh = last && !plan ? quickFor(parseQuick(last.text).filter(q => !q.startsWith('เลือก')), step) : [];
+  const quick = plan || asking || !chat.length ? [] : step === 2 ? (choosing ? placeQuick(kids) : []) : fresh.length ? fresh : DEFAULT_QUICK[step];
 
   // Style questions are answered one by one on the phone; the AI gets all answers in one message.
   const given = asks.map((a, i) => {
@@ -371,7 +375,7 @@ export default function PlanWithAI() {
     let done = () => {};
     const run = { at: mine.at, done: new Promise<void>(ok => { done = ok; }) }; running = run;
     try {
-    const got = await talkTurn(key, q, { brief, travelers: profile.travelers, seen: seen(), places, earlier: before.filter(t => t.say), look: p => onGoogleFull(nearby(p, base)) }, !!profile.webSearch).catch(() => 'failed' as const);
+    const got = await talkTurn(key, q, { brief, travelers: profile.travelers, seen: [seen(), rooms.length && `ที่พักของทริปนี้ ${rooms.join(', ')}`].filter(Boolean).join(' · '), step: DECIDING[step], places, earlier: before.filter(t => t.say), look: p => onGoogleFull(nearby(p, base)) }, !!profile.webSearch).catch(() => 'failed' as const);
     const [c, list] = await Promise.all([loadJSON<ChatMsg[]>(K.chat, []), loadJSON<Talk[]>(K.talk, [])]);
     if (running !== run) return;
     if (c[0]?.at !== first || !list.some(t => t.at === mine.at)) return; // started over in the meantime
@@ -409,7 +413,7 @@ export default function PlanWithAI() {
   const hereTalks = talks.filter(t => t.after >= chat.length), lastTalk = hereTalks[hereTalks.length - 1];
   const talkCard = (t: Talk) => (
     <View key={`t${t.at}`} onLayout={t === lastTalk ? e => { talkY.current = e.nativeEvent.layout.y; if (Date.now() < follow.current) toTalk(); } : undefined}>
-      <TalkView newest={t === lastTalk} quiet={!plan && !places.length && (shownOptions.length > 0 || shownWhens.length > 0)} talk={!t.say && !talking ? { ...t, failed: true } : t} base={base} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} isOn={isOn} disabled={busy || talking}
+      <TalkView newest={t === lastTalk} quiet={!plan && !places.length && (shownOptions.length > 0 || shownWhens.length > 0)} talk={!t.say && !talking ? { ...t, failed: true } : t} base={base} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} isOn={isOn} isRoom={p => rooms.some(n => isRoomName(n, p.name))} disabled={busy || talking}
         addLabel={plan ? 'เพิ่มในแผน' : places.length ? 'เพิ่มในรายการ' : 'อยากไปที่นี่'} onLabel={plan ? 'อยู่ในแผนแล้ว' : places.length ? 'เลือกไว้แล้ว' : 'จดไว้แล้ว'} onAdd={(p, kind) => addPlace(t.at, p, kind)} onRetry={() => talk(t.q, talks.filter(x => x !== t))} />
     </View>
   );
@@ -420,9 +424,10 @@ export default function PlanWithAI() {
     const t = setTimeout(toTalk, 150);
     return () => clearTimeout(t);
   }, [talkSize]); // eslint-disable-line react-hooks/exhaustive-deps
-  const compare = /เด็ก|ลูก|หลาน|ขวบ/.test(brief.who ?? profile.travelers) ? 'อันไหนเหมาะกับเด็กที่สุด' : 'เทียบให้หน่อย อันไหนดี';
+  const compare = kids ? 'อันไหนเหมาะกับเด็กที่สุด' : 'เทียบให้หน่อย อันไหนดี';
   const backUp = (plan || places.length) && lastTalk ? { label: plan ? 'กลับไปดูแผน' : `ดูรายการที่เลือก (${placesOn.length})`, onPress: () => scroll.current?.scrollTo({ y: Math.max(0, listY.current - 8), animated: true }) } : null;
-  const chips = lastTalk?.next.length ? lastTalk.next : choosing ? [compare, ...quick] : quick;
+  const asksNext = lastTalk ? asksFor(lastTalk.next, step) : NONE;
+  const chips = asksNext.length ? asksNext : choosing ? [compare, ...quick] : quick;
 
   const suggest = chat.length > 0 && (chips.length > 0 || backUp) ? <Suggest back={backUp} quick={chips.slice(0, 3)} disabled={busy} onQuick={t => (lastTalk?.next.includes(t) || t === compare ? talk(t) : choosing ? morePlaces(t, {}) : send(t))} /> : null;
 

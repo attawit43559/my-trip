@@ -14,9 +14,9 @@ import PlaceSheet, { AskInfo } from './PlaceSheet';
 
 const FROM = { link: 'ข้อมูลจากลิงก์ที่ส่งมา', web: 'ข้อมูลจากการค้นเว็บ', user: 'ประเภทตามที่คุณเลือก ยังไม่มีข้อมูลอื่น', ai: 'จากความรู้ของ AI เช็กเวลาเปิดอีกครั้งก่อนไป', none: '' };
 
-export default function TalkView({ talk, base, about, onAsk, isOn, onAdd, addLabel, onLabel, onRetry, disabled, quiet, newest }: {
+export default function TalkView({ talk, base, about, onAsk, isOn, onAdd, addLabel, onLabel, onRetry, disabled, quiet, newest, isRoom }: {
   newest?: boolean; talk: Talk; base: Base | null; about: string; onAsk: AskInfo; disabled?: boolean; quiet?: boolean; // quiet: no frame around the pick, as there are cards to choose below
-  isOn: (p: Spoken) => boolean; onAdd: (p: Spoken, kind?: Spoken['kind']) => void; addLabel: string; onLabel: string; onRetry: () => void;
+  isOn: (p: Spoken) => boolean; isRoom?: (p: Spoken) => boolean; onAdd: (p: Spoken, kind?: Spoken['kind']) => void; addLabel: string; onLabel: string; onRetry: () => void;
 }) {
   const [open, setOpen] = useState<Spoken | null>(null);
   const known = talk.places.filter(p => p.src === 'ai' || p.src === 'web');
@@ -30,16 +30,23 @@ export default function TalkView({ talk, base, about, onAsk, isOn, onAdd, addLab
           <Text style={s.small}>AI ยังตอบข้อนี้ไม่ได้</Text>
           <Pressable style={[s.pill, disabled && { opacity: 0.4 }]} disabled={disabled} onPress={onRetry} accessibilityRole="button"><Text style={s.pillT}>ถามอีกครั้ง</Text></Pressable>
         </View>
-      ) : talk.say ? <Markdown text={talk.say} /> : <View style={s.wait}><ActivityIndicator size="small" color={C.ink} /><Text style={s.small}>กำลังคิดคำตอบ</Text></View>}
-      {talk.places.map(p => <PlaceCard key={p.name} base={base} p={p} pic={pic(p.name)} fresh={!!newest || Date.now() - talk.at < 10 * 60000} quiet={quiet} pick={talk.pick === p.name} on={isOn(p)} onAdd={onAdd} addLabel={addLabel} onLabel={onLabel} onOpen={() => setOpen(p)} disabled={disabled} />)}
+      ) : talk.say ? <Markdown text={talk.say} /> : <Waiting />}
+      {talk.places.map(p => <PlaceCard key={p.name} base={base} p={p} pic={pic(p.name)} fresh={!!newest || Date.now() - talk.at < 10 * 60000} quiet={quiet} pick={talk.pick === p.name} on={isOn(p)} room={isRoom?.(p)} onAdd={onAdd} addLabel={addLabel} onLabel={onLabel} onOpen={() => setOpen(p)} disabled={disabled} />)}
       {from.length > 0 && <Text style={s.small}>{from.map(x => FROM[x]).join(' · ')}</Text>}
       {open && <PlaceSheet place={{ ...open, why: open.fit }} base={base} about={about} onAsk={onAsk} onClose={() => setOpen(null)} />}
     </View>
   );
 }
 
+/** Reading a place's own website takes longer than an answer from memory, so say what is going on. */
+function Waiting() {
+  const [long, setLong] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setLong(true), 7000); return () => clearTimeout(t); }, []);
+  return <View style={s.wait}><ActivityIndicator size="small" color={C.ink} /><Text style={s.small}>{long ? 'กำลังหาข้อมูลจากเว็บของสถานที่' : 'กำลังคิดคำตอบ'}</Text></View>;
+}
+
 // As short as a row of the list to tick: photo, name, why, and what can be done. The rest is on the place's own page.
-function PlaceCard({ base, quiet, p, pic, fresh, pick, on, onAdd, addLabel, onLabel, onOpen, disabled }: { base: Base | null; quiet?: boolean; p: Spoken; pic: Pic; fresh: boolean; pick: boolean; on: boolean; onAdd: (p: Spoken, kind?: Spoken['kind']) => void; addLabel: string; onLabel: string; onOpen: () => void; disabled?: boolean }) {
+function PlaceCard({ base, quiet, p, pic, fresh, pick, on, room, onAdd, addLabel, onLabel, onOpen, disabled }: { base: Base | null; quiet?: boolean; p: Spoken; pic: Pic; fresh: boolean; pick: boolean; on: boolean; room?: boolean; onAdd: (p: Spoken, kind?: Spoken['kind']) => void; addLabel: string; onLabel: string; onOpen: () => void; disabled?: boolean }) {
   const none = p.src === 'none';
   // Where the AI has little to say, Google Maps shows what the place really is.
   const [own, setMaps] = useState<GPlace | null>(null), [full, setFull] = useState<GPlace | null>(null), [asked, setAsked] = useState(false);
@@ -71,7 +78,7 @@ function PlaceCard({ base, quiet, p, pic, fresh, pick, on, onAdd, addLabel, onLa
         <View style={{ flex: 1 }}>
           {pick && <Text style={s.pick}>แนะนำที่นี่ที่สุด</Text>}
           <Text style={s.name}>{p.name}</Text>
-          {!(none && maps?.type) && <Text style={s.small}>{none ? 'ยังไม่รู้ว่าเป็นที่เที่ยวหรือร้านอาหาร' : [p.kind === 'food' ? 'ของกิน' : 'ที่เที่ยว', p.area].filter(Boolean).join(' · ')}</Text>}
+          {!(none && maps?.type) && <Text style={s.small}>{room ? ['ที่พักของคุณ', p.area].filter(Boolean).join(' · ') : none ? 'ยังไม่รู้ว่าเป็นที่เที่ยวหรือร้านอาหาร' : [p.kind === 'food' ? 'ของกิน' : 'ที่เที่ยว', p.area].filter(Boolean).join(' · ')}</Text>}
           {maps?.type && (none || p.src === 'user' || p.src === 'link') && <Text style={s.small}>{maps.name === p.name ? `จาก Google Maps: ${maps.type}` : `Google Maps: ${maps.name} · ${maps.type}`}</Text>}
           {mapsLine(full) && <Text style={s.small}>{mapsLine(full)}</Text>}
           {closedText(maps) && <Text style={s.pick}>{closedText(maps)}</Text>}
@@ -79,10 +86,10 @@ function PlaceCard({ base, quiet, p, pic, fresh, pick, on, onAdd, addLabel, onLa
         </View>
       </Pressable>
       {!!p.watch && <Text style={s.small}>ควรรู้: {p.watch}</Text>}
-      {p.src === 'link' && <View style={{ gap: 2 }}><Text style={s.small}>{p.site ? 'ข้อมูลจากเว็บของที่นี่' : FROM.link}</Text>{p.facts.map(f => <Text key={f} style={s.small}>• {f}</Text>)}</View>}
+      {p.src === 'link' && <View style={{ gap: 2 }}><Text style={s.small}>{p.site ? `ข้อมูลจากเว็บ ${(p.page ?? '').replace(/^https?:\/\/(www\.)?/i, '').split('/')[0] || 'ของที่นี่'}` : FROM.link}</Text>{p.facts.map(f => <Text key={f} style={s.small}>• {f}</Text>)}</View>}
       {p.src === 'user' && !maps && <Text style={s.small}>{FROM.user}</Text>}
       <View style={s.row}>
-        {on ? <View style={s.done}><Icon name="check" size={16} color={C.ink} /><Text style={s.pillT}>{onLabel}</Text></View>
+        {room ? null : on ? <View style={s.done}><Icon name="check" size={16} color={C.ink} /><Text style={s.pillT}>{onLabel}</Text></View>
           : none ? <>{add('เพิ่มเป็นที่เที่ยว', 'sight')}{add('เพิ่มเป็นร้านอาหาร', 'food')}</> : add(addLabel)}
         <Pressable style={s.see} onPress={see} accessibilityElementsHidden importantForAccessibility="no"><Text style={s.pillT}>{toMaps ? 'ดูใน Google Maps' : 'ดูรายละเอียด'}</Text></Pressable>
       </View>

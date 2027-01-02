@@ -11,6 +11,7 @@ import { C, F } from '../theme';
 import { MarkArt } from '../LineArt';
 import Glass from '../Glass';
 import Icon from '../Icon';
+import DayCalendar, { DayHead } from '../DayCalendar';
 import PlanMap, { located } from '../PlanMap';
 import { kmBetween } from '../geo/home';
 import { legFar, legLink, legText, useLegs } from '../routes';
@@ -323,8 +324,6 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
 }) {
   const { width, height } = useWindowDimensions();
   const short = height < 700;
-  const perRow = plan.days.length <= 5 ? Math.max(3, plan.days.length) : plan.days.length <= 6 || plan.days.length > 8 ? 6 : 4;
-  const dayW = Math.floor((width - 40 - 6 * (perRow - 1)) / perRow);
   const [picked, setDay] = useState(0);
   const day = Math.min(picked, plan.days.length - 1); // a plan being written starts with fewer days
   const [focus, setFocus] = useState<number | null>(null);
@@ -357,16 +356,8 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
       <View style={s.summary}>
         <Text style={[s.small, { flex: 1 }]}><Text style={{ color: C.ink, fontFamily: F.bold }}>ร่างทริป</Text> · {thaiRange(plan.start, plan.end)} · {plan.days.length} วัน · {plan.stays.length ? `พัก ${plan.stays.map(x => x.name).join(', ')}` : 'ยังไม่ได้เลือกที่พัก'}</Text>
       </View>
-      <View style={s.days}>
-        {plan.days.map((x, i) => (
-          <Pressable key={x.date} style={[s.dayChip, { width: dayW }, i === day && s.dayOn]} onPress={() => setDay(i)} accessibilityState={{ selected: i === day }}>
-            {changed.length < plan.days.length && changed.includes(x.date) && <View style={s.changedDot} accessibilityLabel="เพิ่งปรับ" />}
-            <Text style={[s.dayT, i === day && { color: '#fff', fontFamily: F.bold }]}>วัน {i + 1}</Text>
-          </Pressable>
-        ))}
-      </View>
-      {!!d.theme && <Text style={s.theme}>{d.theme}</Text>}
-      {!detail && d.items.length > 0 && <NotesState state={details?.state(day)} onRetry={() => details?.ask(day)} />}
+      <DayCalendar dates={plan.days.map(x => x.date)} day={day} setDay={setDay} changed={changed.length < plan.days.length ? changed : undefined} />
+      <DayHead days={plan.days} day={day} wait={disabled} />
       {pts.length > 0 && (
         <View style={{ marginHorizontal: -20 }}>
           <PlanMap items={d.items} focus={focus != null ? pinOf(focus) : undefined} onPick={i => setFocus(d.items.findIndex(it => it.name === pts[i].name && it.time === pts[i].time))} height={short ? 150 : 210} still={disabled} />
@@ -425,6 +416,7 @@ export function Draft({ plan, about, onAsk, onSwapAsk, onSwapPick, onStayAsk, on
           );
         })}
       </View>
+      {!detail && d.items.length > 0 && <NotesState state={details?.state(day)} onRetry={() => details?.ask(day)} />}
       <DayNotes detail={detail} />
       {day < plan.days.length - 1 && !plan.overnight?.includes(d.date) && <StayRow key={d.date} stay={stayOn(plan, d.date)} disabled={disabled} onAsk={() => onStayAsk(d.date)} onPick={x => onStayPick(d.date, x)} />}
       {!!tune && !disabled && <TuneList day={day} {...tune} />}
@@ -483,7 +475,6 @@ const s = StyleSheet.create({
   answered: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: C.soft },
   askT: { fontFamily: F.bold, fontSize: 18, lineHeight: 26, color: C.ink },
   skip: { minHeight: 44, alignSelf: 'center', justifyContent: 'center', paddingHorizontal: 12 },
-  changedDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.accent },
   headRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   round: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
   label: { flexDirection: 'row', alignItems: 'center', gap: 5 },
@@ -510,15 +501,10 @@ const s = StyleSheet.create({
   primary: { minHeight: 52, borderRadius: 26, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
   primaryT: { fontFamily: F.bold, fontSize: 16, color: '#fff' },
   summary: { flexDirection: 'row', padding: 12, borderRadius: 20, backgroundColor: C.soft },
-  days: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  dayChip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line },
   kind: { fontFamily: F.bold, fontSize: 15, lineHeight: 22, color: C.ink },
   leg: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   legLine: { width: 56, marginRight: 4, alignItems: 'center' },
   legT: { fontFamily: F.medium, fontSize: 13, lineHeight: 19, color: C.ink },
-  dayOn: { backgroundColor: C.ink, borderColor: C.ink },
-  dayT: { fontFamily: F.body, fontSize: 13.5, color: C.ink },
-  theme: { fontFamily: F.bold, fontSize: 17, color: C.ink },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, minHeight: 56 },
   num: { width: 26, height: 26, borderRadius: 13, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
   numOn: { position: 'absolute', left: -6, top: 4, borderWidth: 2, borderColor: C.bg },
