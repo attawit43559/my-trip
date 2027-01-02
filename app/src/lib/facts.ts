@@ -2,6 +2,7 @@
 // Main path: one call to our Supabase function trip-facts (holidays, climate normals, verified events, with sources).
 // If it can't be reached: holidays from Nager.Date (+ bundled Thai list), events from the bundled file, no climate.
 // Sakura: JMA full-bloom table (Japan only). Places: OpenStreetMap (places.ts).
+import { thaiRange } from './dates';
 import { Intent } from './types';
 import { loadJSON, saveJSON } from './storage';
 import { placesNear } from './places';
@@ -196,8 +197,9 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 const degrees = (w: { min: number; max: number }) => (w.min < 0 ? `${w.min}° ถึง ${w.max}°` : `${w.min}–${w.max}°`);
 
-export type WhenSheet = { text: string; found: string; from: string; to: string; weather: (start: string, end: string) => string | null; notes: (start: string, end: string) => string[] };
+export type WhenSheet = { text: string; found: string; from: string; to: string; avoid: string[]; weather: (start: string, end: string) => string | null; notes: (start: string, end: string) => string[] };
 
+const TH_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 // "When is a good time to go?": the next 12 months for the place the user named, so the AI picks
 // windows from real climate, Thai long weekends, local holidays, events and cheap months.
 export async function buildWhenSheet(intent: Intent, today: string): Promise<WhenSheet> {
@@ -251,8 +253,25 @@ export async function buildWhenSheet(intent: Intent, today: string): Promise<Whe
   const fares = (Array.isArray(srv?.fares) ? srv.fares : []).filter(f => f.cheap_month);
   if (fares.length) lines.push('', '## Flights from Bangkok', ...fares.map(f => `- ${f.for}: often cheapest in ${MONTHS[f.cheap_month! - 1]}`));
 
+  // The destination's own long holidays (days off in a row, weekends included) and the worst months, within what was asked for.
+  const near = intent.when === 'month' && intent.start ? [shift(intent.start, -31), shift(intent.start, 45)] : [from, to];
+  const runs = dest.flatMap(cc => {
+    const off = new Map((srv?.holidays[cc]?.list ?? []).map(h => [h.date, h.name])), out: { start: string; end: string; n: number; name: string }[] = [];
+    for (const d of off.size ? days(near[0], near[1]) : []) {
+      if (!off.has(d) && ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay())) continue;
+      const last = out[out.length - 1];
+      if (last && shift(last.end, 1) === d) { last.end = d; last.n++; last.name ||= off.get(d) ?? ''; } else out.push({ start: d, end: d, n: 1, name: off.get(d) ?? '' });
+    }
+    return out.filter(x => x.n >= 4 && x.name);
+  }).sort((a, b) => b.n - a.n).slice(0, 2).sort((a, b) => (a.start < b.start ? -1 : 1));
+  const bad = (clim[0]?.months ?? []).filter(m => intent.when !== 'month' || days(near[0], near[1]).some(d => +d.slice(5, 7) === m.month));
+  const inMonths = (f: (m: Month) => boolean) => { const l = bad.filter(f).map(m => m.month).sort((a, b) => a - b); return l.length && l.length < 7 ? l.map(m => TH_MONTHS[m - 1]).join(' ') : ''; };
+  const wet = inMonths(m => m.rainy_pct >= 55), hot = inMonths(m => m.tmax >= 35), cold = inMonths(m => m.tmax <= 0);
+  const avoid = [...runs.map(x => `${thaiRange(x.start, x.end)} วันหยุดยาวของที่นั่น คนเยอะ ราคาสูง`), wet && `${wet} ฝนตกบ่อย`, hot && `${hot} ร้อนจัด`, cold && `${cold} หนาวจัด`].filter((x): x is string => !!x);
+  if (avoid.length) lines.push('', '## Better avoided (already shown to the user by the app)', ...avoid.map(x => `- ${x}`));
+
   return {
-    text: lines.join('\n'), from, to,
+    text: lines.join('\n'), from, to, avoid,
     found: [clim.length && 'อากาศทั้ง 12 เดือน', thaiLong.length && `วันหยุดยาวไทย ${thaiLong.length} ช่วง`, ev.length && `เทศกาล ${ev.length} งาน`].filter(Boolean).join(' · '),
     weather: (start, end) => {
       const w = clim[0] && windowClimate(clim[0].months, start, end);

@@ -6,7 +6,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { loadJSON, saveJSON } from './storage';
 import { ChatMsg, emptyBrief, Itinerary, K } from './state';
 import { thaiRange } from './dates';
-import { cardsAnswer, cleanPlan, noPicks, parseAsk, parsePlaces, parseWhen, stripBlocks, type Option } from './planner';
+import { cardsAnswer, cleanPlan, noPicks, stepShown, stripBlocks, type Option } from './planner';
 import { haveNow, isEmpty } from './have';
 import { learn } from './detail';
 import { STEPS } from './plan/parts';
@@ -31,7 +31,7 @@ async function loadDraft(trips: Trip[] | null): Promise<Draft | null> {
   const first = stripBlocks(chat.find(m => m.role === 'user')?.text ?? '') || 'แผนทริป';
   const last = cardsAnswer(chat) ?? [...chat].reverse().find(m => m.role === 'assistant');
   // Same rule as the AI screen's step header.
-  const step = plan ? 3 : last && parsePlaces(last.text).length ? 2 : last && parseWhen(last.text).length ? 0 : choice || (last && parseAsk(last.text).length) ? 1 : 0;
+  const step = stepShown(last?.text, !!choice, !!plan);
   return { title: plan?.title || choice?.title || first, step };
 }
 

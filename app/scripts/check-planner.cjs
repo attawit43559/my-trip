@@ -4,7 +4,7 @@ const load = (f, stubs = {}) => { const m = { exports: {} }; new Function('requi
 const dates = load('dates.ts'), zones = require('../src/lib/geo/zones.json');
 const home = load('geo/home.ts', { './zones.json': zones });
 // planner, travel and have use each other: hand each the finished others.
-const P = {}, V = {}, T = {}, also = { './dates': dates, './geo/home': home, './geo/zones.json': zones, './planner': P, './have': V, './travel': T, './letters': { hasOdd: () => false, stripOdd: x => x } };
+const P = {}, V = {}, T = {}, also = { './dates': dates, './geo/home': home, './geo/zones.json': zones, './planner': P, './have': V, './travel': T, './letters': { hasOdd: () => false, stripOdd: x => x, mendLetters: async (k, x) => x } };
 Object.assign(V, load('have.ts', also)); Object.assign(T, load('travel.ts', also)); Object.assign(P, load('planner.ts', also));
 Object.assign(also, { './ai': { AiError: Error } });
 const K = load('talk.ts', also);
@@ -25,6 +25,19 @@ is('hotel stays when only day 3 was asked', P.tuned(plan, ans([1, 2, 3, 4, 5, 6]
 { // the chosen city survives a remark
   const old = { narrow: true, cities: [{ name: 'Tokyo' }], countries: ['JP'], brief: { where: 'โตเกียว' } }, vague = { narrow: false, cities: [], countries: ['JP'], brief: { where: 'ญี่ปุ่น' } };
   is('city kept', [P.keepCity(old, vague, 'ขอใกล้โรงแรม'), P.keepCity(old, vague, 'ขอเมืองอื่น'), P.keepCity(old, { ...vague, countries: ['KR'] }, 'ไปเกาหลีดีกว่า')].map(x => x.cities.length).join(), '1,0,0');
+}
+{ // one step at a time: where, when, what they like there, places, plan
+  const u = t => ({ role: 'user', text: t, at: 1 }), a = t => ({ role: 'assistant', text: t, at: 1 }), no = { narrow: false, when: 'none' }, ex = { narrow: false, when: 'exact' }, ci = { narrow: true, when: 'none' };
+  const go = (i, ...m) => P.stepOf(m, i), wish = [u('อยากพาลูกไปเที่ยว'), a('ถาม'), u('อยากได้ทริปแบบไหน: ทะเล เกาะ\nขอดูปลายทางที่เหมาะ')], where = [...wish, a('3 ที่'), u('เลือก ภูเก็ต (พักที่ กะตะ)')], when = [...where, a('3 ช่วง'), u('เลือก ต้นกุมภา (2027-02-06 ถึง 2027-02-12)')], ask = [...when, a('ถาม'), u('จะบินช่วงไหน: ไปเช้า กลับค่ำ\nขอเลือกสถานที่ก่อน')];
+  is('steps in order', [go(no, wish[0]), go(no, ...wish), go(no, ...where), go(no, ...when), go(ex, ...ask), go(ex, ...ask, a('x'), u('จัดแผนรายวันให้หน่อย'))].join(), 'wish,where,when,ask,places,plan');
+  is('what is known already is not asked', [go(ci, u('เชียงใหม่')), go({ narrow: true, when: 'exact' }, u('เชียงใหม่ 3-5 ก.พ.')), go({ narrow: true, when: 'month' }, u('เขาใหญ่ เดือนมกรา')), go(no, u('อยากเดินป่า'))].join(), 'when,ask,when,where');
+  is('asking for other dates goes back to dates', go({ narrow: true, when: 'none' }, ...when, a('ถาม'), u('ขอเปลี่ยนวันดีกว่า')), 'when');
+  is('another destination after a pick', [go(no, ...where, a('3 ช่วง'), u('ปลายทาง: ยุโรป')), go(no, ...where, a('3 ช่วง'), u('ปลายทาง: ยุโรป'), a('3 ที่'), u('ไม่แน่ใจ')), go(no, ...where, a('3 ช่วง'), u('ขอดูที่อื่น'), a('3 ที่'), u('เลือก ปารีส (พักที่ x)')), go(ex, ...ask, a('ที่'), u('ขอดูที่อื่นเพิ่ม'))].join(), 'where,where,when,places');
+  is('other dates, twice', [go(ex, ...when, a('ถาม'), u('ขอเปลี่ยนวัน'), a('ช่วง'), u('ขอวันหยุดยาว')), go(ex, ...when, a('ถาม'), u('ขอเปลี่ยนวัน'), a('ช่วง'), u('เลือก ปลายมีนา (2027-03-20 ถึง 2027-03-24)')), go(ex, ...when, a('ถาม'), u('ขอเปลี่ยนวัน'), a('ช่วง'), u('3-9 เมษายน'))].join(), 'when,ask,ask');
+  is('real dates while ticking places', `${go(ex, ...ask, a('ที่'), u('ช่วงเวลา: 5-9 มีนาคม'))} ${go(ex, ...ask, a('ที่'), u('ขอเปลี่ยนวัน'))}`, 'places when');
+  const b = (n, v) => '```' + n + '\n' + JSON.stringify(v) + '\n```', o = b('options', [{ title: 'A' }]), w = b('when', [{ label: 'x', start: '2027-02-06', end: '2027-02-12' }]), pl = b('places', [{ name: 'Alpha', kind: 'sight' }]), q = x => b('ask', [{ id: 'like', q: 'q', type: 'one', choices: [{ label: '1' }, { label: '2' }], ...x }]);
+  is('step shown', [P.stepShown(q({ first: true }), false, false), P.stepShown(o, false, false), P.stepShown(w, true, false), P.stepShown(q({}), true, false), P.stepShown(pl, true, false), P.stepShown(o, false, true)].join(), '0,0,1,2,2,3');
+  is('times to avoid', `${P.parseAvoid(w + '\n' + b('avoid', ['ตรุษจีน', 3]))}|${P.stripBlocks('ครับครับ' + b('avoid', ['x']) + '\nครับ')}`, 'ตรุษจีน|ครับ');
 }
 { // ticks survive later answers
   const pl = (...n) => n.map(x => ({ name: x.replace('*', ''), kind: 'sight', pick: x.endsWith('*') }));
@@ -281,5 +294,16 @@ is('half hours', [20, 30, 95, 120].map(O.roughHours).join().replace(/\u00a0/g, '
   is('a question keeps its answer', await turn('ใส่รองเท้าสบาย ๆ ให้น้องครับ', null, 'ฝนตกทำไงดี'), '- | ใส่รองเท้าสบาย ๆ ให้น้');
   is('hotel without nights', await turn('```stays\n[{"name":"Pool","area":""}]\n```\nเปลี่ยนที่พักให้แล้วครับ', null, 'เปลี่ยนโรงแรมทั้งทริป').then(x => x.slice(0, 6)), 'old3 |');
   const bed = await turn('```stays\n[{"name":"Pool Hotel","area":"","nights":["2027-04-02"]}]\n```\nเปลี่ยนที่พักให้แล้วครับ', null, 'เปลี่ยนที่พักคืนที่ 2'); is('another hotel for one night', bed, 'old3 | เปลี่ยนที่พักให้แล้วคร');
+  { // no step may end without something to tap, and places nobody knows leave the list
+    const run = async (intent, first, cards, history, unknown = []) => { const Q = {}, asked = []; const w = { ...also, './planner': Q, './talk': { recall: async (k, n) => new Set(n.filter(x => !unknown.includes(x))) }, './ai': { AiError: Error, MODELS: ['a'], stream: async () => ({ text: first, model: 'a' }), generate: async (k, s, t) => { if (s.startsWith('Extract')) return { text: JSON.stringify(intent) }; asked.push(t.at(-1).text); return { text: JSON.stringify(cards) }; } } };
+      Object.assign(Q, load('planner.ts', w)); const r = await Q.planTurn('k', { travelers: '', style: '' }, history.map((t, i) => ({ role: i % 2 ? 'assistant' : 'user', text: t, at: i }))); return [Q, r.text, asked.length]; };
+    const base = { when: 'exact', start: '2027-04-01', end: '2027-04-04', days: 4, countries: [], cities: [], narrow: true, brief: {} }, names = Array.from({ length: 12 }, (_, i) => ({ name: 'Place ' + 'abcdefghijkl'[i].repeat(5), kind: 'sight' }));
+    const at = ['ไปเชียงใหม่', 'ถาม', 'จังหวะ: สบาย\nขอเลือกสถานที่ก่อน'];
+    let [Q, t, n] = await run(base, 'เลือกได้เลยครับ', names, at, [names[0].name]);
+    is('words alone: the list is asked for', `${Q.parsePlaces(t).length} ${n} ${t.startsWith('เลือกได้เลย')}`, '11 1 true');
+    [Q, t, n] = await run(base, 'x\n```places\n' + JSON.stringify(names.slice(0, 3)) + '\n```', names, at); is('a short list is filled', `${Q.parsePlaces(t).length} ${n}`, '12 1');
+    [Q, t, n] = await run({ ...base, narrow: false }, 'x', names, ['อยากไปเที่ยวกับแฟน']); is('first questions need no AI', `${Q.parseAsk(t).length > 1} ${n} ${Q.stepShown(t, false, false)}`, 'true 0 0');
+    [Q, t] = await run({ ...base, narrow: false }, 'x\n```options\n[{"title":"A"},{"title":"B"}]\n```\n```places\n' + JSON.stringify(names) + '\n```', [], ['อยากเดินป่า']); is('no places before the destination', `${Q.parseOptions(t).length} ${Q.parsePlaces(t).length}`, '2 0');
+  }
 console.log(bad ? `${bad} failed` : 'planner checks ok'); process.exit(bad ? 1 : 0);
 })();

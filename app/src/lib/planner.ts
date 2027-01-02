@@ -5,9 +5,9 @@ import { Base } from './outing';
 import { homeSpot } from './geo/home';
 import { askedFlight, fitTravel, flightAsk, fullDays, travel, travelOrder, Trip, wholeTrip } from './travel';
 import { same, fitHave, hasHave, hasTicket, haveDates, haveOrder, keepMine, parseHave } from './have';
+import { recall } from './talk';
 import { buildFactSheet, buildWhenSheet, WhenSheet } from './facts';
 import { daysUntil, thaiRange, todayISO } from './dates';
-import { longWeekends } from './windows';
 import { Brief, ChatMsg, Intent, Itinerary, ItineraryItem, Profile, Stay } from './types';
 
 const today = todayISO;
@@ -18,7 +18,7 @@ const INTENT_SYSTEM = `Extract trip parameters from the conversation as JSON:
 brief = what the USER has said or picked so far, each in Thai, max 25 characters, null if not said (never guess): who = travellers, when = time as said, where = destination, budget, places = must-see places or activities. Later messages replace earlier ones.
 Use the latest dates the user settled on. If only a month is given, use a plausible 7-day window in it. Dates without a year are the next occurrence after today.
 when = "exact" if the user gave or picked dates, a holiday or a long weekend; "month" if only a month or season; "none" if the user gave no time at all, or their latest message asks which time is good to go. With "none", start and end are null. Dates the assistant only proposed do not count until the user picks them.
-narrow = true only if the user named or picked one city, island or region (or a city-sized country such as Singapore); false for a whole country, several places, or nothing yet.
+narrow = true only if the user named or picked one city, island or region (or a city-sized country such as Singapore); false for a whole country, several places, or nothing yet. Thai areas such as เขาใหญ่, หัวหิน, เชียงใหม่ or เกาะสมุย count as one region.
 days = trip length in days if the user said it, else null.
 cities = up to 8 candidate base cities that fit the request (include ones already discussed). countries = destination countries only.`;
 
@@ -36,23 +36,23 @@ export const ANSWER_SYSTEM = (profile: Profile) => `คุณคือผู้�
 - ถ้าผู้ใช้บอกแค่เดือนหรือฤดู ให้บอกสั้น ๆ ว่าใช้ช่วงวันไหนคิดให้ และปรับได้
 ขั้นตอน (ทำทีละขั้น ห้ามข้าม ยกเว้นเมื่อแอปสั่งให้ถามช่วงเวลาก่อน):
 1) ยังไม่ได้เลือกปลายทาง: เสนอ 3 ตัวเลือก (ตัวหลักก่อน) ในบล็อก \`\`\`options เป็น JSON array:
-[{"title":"ชื่อเมืองหรือเส้นทาง ไม่เกิน 18 ตัวอักษร เช่น โตเกียว + ฟูจิ","base":"ชื่อย่านที่ควรพัก","city":"ชื่อเมืองหลักภาษาอังกฤษ","country":alpha-2,"lat":number,"lon":number,"weather":"เช่น 10–17° · ซากุระเต็มที่","why":"เหตุผลสั้น 1 ประโยค","tradeoff":str,"tags":["คำสั้น ไม่เกิน 3 คำ"]}]
+[{"title":"ชื่อเมืองหรือเส้นทาง ไม่เกิน 18 ตัวอักษร เช่น โตเกียว + ฟูจิ","base":"ชื่อย่านที่ควรพัก","city":"ชื่อเมืองหลักภาษาอังกฤษ","country":alpha-2,"lat":number,"lon":number,"weather":"เช่น 10–17° · ซากุระเต็มที่","see":["ที่เที่ยวเด่นของที่นั่น 3 แห่ง ชื่อไทย เฉพาะที่มีชื่อเสียงและรู้จักแน่นอน"],"fit":"เหมาะกับใคร ไม่เกิน 8 คำ","why":"เหตุผลสั้น 1 ประโยค","tradeoff":str,"tags":["คำสั้น ไม่เกิน 3 คำ"]}]
    3 ตัวเลือกต้องต่างกันจริงทั้งบรรยากาศและจุดเด่น why บอกว่าเหมาะกับผู้เดินทางกลุ่มนี้ตรงไหน ถ้าผู้ใช้ขอดูที่อื่น ห้ามเสนอที่ที่เคยเสนอแล้ว
-2) ผู้ใช้เลือกปลายทางแล้ว แต่ยังไม่ได้ตอบเรื่องสไตล์: ถาม 3-5 ข้อในบล็อก \`\`\`ask (ห้ามจัดแผนรายวันในขั้นนี้ และไม่ต้องบอกว่ามีกี่ข้อ) เป็น JSON array:
+2) ได้ทั้งปลายทางและวันเดินทางแล้ว แต่ยังไม่ได้ตอบเรื่องสไตล์ที่นั่น: ถาม 2-3 ข้อในบล็อก \`\`\`ask (ห้ามจัดแผนรายวันในขั้นนี้ และไม่ต้องบอกว่ามีกี่ข้อ) เป็น JSON array:
 [{"id":str,"q":"คำถามสั้น","type":"one"|"many","choices":[{"label":"คำสั้น","hint":"ถ้าเลือกข้อนี้จะได้อะไร 1 ประโยค"}],"default":[index]}]
    แอปจะถามทีละข้อเหมือนคุยกัน default คือตัวที่แนะนำสำหรับผู้เดินทางกลุ่มนี้
-   ถามเฉพาะเรื่องที่คำตอบทำให้แผนเปลี่ยนจริง และยังไม่รู้จากบทสนทนา เช่น อยากได้อะไรจากทริปนี้ (type many), พักที่เดียวหรือย้าย, จังหวะเที่ยว
+   ถามเฉพาะเรื่องที่คำตอบทำให้แผนเปลี่ยนจริง และยังไม่รู้จากบทสนทนา เช่น อยากได้อะไรจากทริปนี้ (type many), พักที่เดียวหรือย้าย, จังหวะเที่ยว ยังไม่ต้องถามเรื่องอาหารหรือร้าน และไม่ต้องถามสิ่งที่ผู้ใช้ตอบไปแล้ว
    ตัวเลือกต้องเจาะจงกับปลายทาง ช่วงเวลา และผู้เดินทาง ใช้ชื่อสถานที่ ย่าน อาหาร หรือกิจกรรมจริงของที่นั่น เช่น "ชินคันเซ็นไปคาวากุจิโกะ 1 คืน" ห้ามใช้คำกว้าง ๆ อย่าง "ธรรมชาติ" หรือ "ช้อปปิ้ง" คำเดียว
    ข้อ type many ให้ 5-6 ตัวเลือก (default ไม่เกิน 2) ข้อ type one ให้ 3-4 ตัวเลือก ไม่ต้องใส่ตัวเลือก "อื่น ๆ" เพราะผู้ใช้พิมพ์ตอบเองได้
 3) ผู้ใช้ตอบสไตล์แล้ว แต่ยังไม่ได้เลือกสถานที่: เสนอสถานที่ให้กดเลือกก่อนในบล็อก \`\`\`places (ยังไม่จัดแผนรายวัน) เป็น JSON array:
-[{"name":"ชื่อที่คนไทยเรียก เขียนด้วยอักษรไทย เช่น วัดเซ็นโซจิ","kind":"sight|food","area":"ย่านหรือเมือง","why":"เหตุผลสั้น ไม่เกิน 10 คำ","hours":number,"place_query":"ชื่ออังกฤษ เมือง ประเทศ","wiki":"ชื่อบทความ Wikipedia ภาษาอังกฤษของที่นี่ ที่เที่ยวที่มีชื่อเสียงมักมี ใส่ null เฉพาะเมื่อไม่มีจริง","lat":number,"lon":number,"pick":boolean}]
-   hours คือเวลาเที่ยวในที่นั้นอย่างเดียว ไม่รวมเดินทาง เลือกให้ตรงกับสไตล์ งบ และผู้เดินทางที่ตอบมา สถานที่จริงเท่านั้น อยู่ในระยะที่ไปได้จริงในทริปนี้ เรียงจากที่แนะนำที่สุด kind food คือร้านหรือย่านของกินเด่น 2-4 แห่ง kind เป็น food เฉพาะที่ที่คนไปเพื่อกินเป็นหลัก สนามเด็กเล่น ฟาร์ม สวน จุดชมวิว หรือที่ทำกิจกรรม เป็น sight เสมอ แม้มีคาเฟ่ข้างในหรือมีคำว่าคาเฟ่ในชื่อ pick true เฉพาะที่แนะนำที่สุดให้พอดีกับจำนวนวัน (ราววันละ 2 ที่)
+[{"name":"ชื่อที่คนไทยเรียก เขียนด้วยอักษรไทย เช่น วัดเซ็นโซจิ","kind":"sight","area":"ย่านหรือเมือง","why":"เหตุผลสั้น ไม่เกิน 10 คำ","hours":number,"place_query":"ชื่ออังกฤษ เมือง ประเทศ","wiki":"ชื่อบทความ Wikipedia ภาษาอังกฤษของที่นี่ ที่เที่ยวที่มีชื่อเสียงมักมี ใส่ null เฉพาะเมื่อไม่มีจริง","lat":number,"lon":number,"pick":boolean}]
+   hours คือเวลาเที่ยวในที่นั้นอย่างเดียว ไม่รวมเดินทาง เลือกให้ตรงกับสไตล์ งบ และผู้เดินทางที่ตอบมา สถานที่จริงเท่านั้น อยู่ในระยะที่ไปได้จริงในทริปนี้ เรียงจากที่แนะนำที่สุด ขั้นนี้มีแต่ที่เที่ยวและกิจกรรม ยังไม่เสนอร้านอาหาร คาเฟ่ หรือย่านของกิน ยกเว้นผู้ใช้ขอของกินเอง (ใช้ kind food เฉพาะที่ที่คนไปเพื่อกินเป็นหลัก) สนามเด็กเล่น ฟาร์ม สวน จุดชมวิว หรือที่ทำกิจกรรม เป็น sight เสมอ แม้มีคาเฟ่ข้างในหรือมีคำว่าคาเฟ่ในชื่อ pick true เฉพาะที่แนะนำที่สุดให้พอดีกับจำนวนวัน (ราววันละ 2 ที่)
 4) ผู้ใช้เลือกสถานที่แล้ว หรือขอแผนรายวัน หรือขอแก้แผน: ใส่บล็อก \`\`\`json ท้ายคำตอบ ตาม schema:
 {"title":str,"start":"YYYY-MM-DD","end":"YYYY-MM-DD","stays":[{"name":str,"area":str,"nights":[date],"note":"เหมาะเพราะอะไร สั้น ๆ","price":"ช่วงราคาต่อคืนโดยประมาณ เช่น 2,500–3,500 บาท"}],
  "days":[{"date":date,"theme":str,"items":[{"time":"HH:MM"|null,"name":str,"place_query":str,"type":"transport|sight|food|rest|hotel","note":str,"rain_alt":str|null,"lat":number|null,"lon":number|null}]}]}
 stays ต้องครบทุกคืนยกเว้นวันกลับ ใช้ชื่อโรงแรมจริงที่รู้จักแน่นอนและเข้ากับงบ ถ้าไม่แน่ใจชื่อ ให้ใส่ย่านและประเภทที่พักแทน เช่น "รีสอร์ตย่านหมูสี" ห้ามแต่งชื่อขึ้นเอง
 ต้องมีทุกสถานที่ที่ผู้ใช้เลือกไว้ จัดที่ที่อยู่ใกล้กันไว้วันเดียวกันและเรียงให้เดินทางสั้นที่สุด ถ้าใส่ไม่หมดให้บอกว่าตัดที่ไหนเพราะอะไร ทุกวันเต็มวันต้องมีครบตั้งแต่เช้าถึงหลังมื้อเย็น 5-6 จุด: ที่เที่ยวช่วงเช้า, มื้อเที่ยง type food, ที่เที่ยวหรือกิจกรรมช่วงบ่าย, มื้อเย็น type food ราว 17:30-19:00 ใส่ time ทุกจุด (วันแรกและวันกลับใส่เท่าที่เวลามี 2-4 จุด วันที่อยู่สวนสนุกหรือสวนสัตว์ทั้งวันแบ่งเป็นช่วงเช้า มื้อเที่ยง ช่วงบ่าย) ถ้ามีเด็กเล็กหรือผู้สูงอายุ ให้วันเต็มวันมีช่วงพัก type rest อีก 1 ช่วงหลังมื้อเที่ยง เช่น "กลับไปพักที่โรงแรม"
-มื้ออาหารให้ name เป็นชื่อร้านจริงที่รู้จักแน่นอนและอยู่ใกล้จุดก่อนหน้า ถ้าไม่แน่ใจชื่อร้าน ให้เขียนเป็นมื้อกับย่านหรือห้าง เช่น "มื้อเย็นย่านซินเทียนตี้" ห้ามแต่งชื่อร้าน ถ้าที่เลือกไว้ไม่พอ ให้เติมที่เที่ยวหรือร้านจริงที่อยู่ใกล้กันในวันนั้น
+มื้ออาหารให้เขียน name เป็นมื้อกับย่านหรือห้างที่อยู่ใกล้จุดก่อนหน้า เช่น "มื้อเย็นย่านซินเทียนตี้" ใส่ชื่อร้านเฉพาะร้านที่ผู้ใช้เลือกหรือขอไว้ ห้ามแต่งชื่อร้าน แอปหาร้านแนะนำของแต่ละมื้อให้ทีหลัง ถ้าที่เลือกไว้ไม่พอ ให้เติมที่เที่ยวจริงที่อยู่ใกล้กันในวันนั้น
 type food คือมื้ออาหารหรือที่ที่ไปเพื่อกินเท่านั้น ที่เที่ยวที่มีคาเฟ่ยังเป็น sight · type transport ใช้เฉพาะเที่ยวบิน รถไฟหรือรถข้ามเมือง การเดินทางในเมืองไม่ต้องใส่ แอปหาเส้นทางและเวลาให้เอง
 place_query ต้องค้นใน Google Maps เจอ (ชื่ออังกฤษ + เมือง + ประเทศ) ใส่ lat/lon ทุกจุดที่รู้ ถ้าสถานที่อยู่ในรายการ Real places ให้ใช้ชื่อและพิกัดจากรายการนั้น
    ต่อจาก json ให้ใส่บล็อก \`\`\`tune มี 4-5 อย่างที่ผู้ใช้กลุ่มนี้น่าจะอยากปรับในแผนนี้โดยเฉพาะ เป็น JSON array: [{"label":"คำสั่งสั้น ไม่เกิน 8 คำ","hint":"แผนจะเปลี่ยนอย่างไร 1 ประโยคสั้น"}]
@@ -78,24 +78,24 @@ const FIX_STEP = `คำสั่งจากแอป: คำตอบก่อ
 ถ้าขอคาเฟ่ ร้าน หรือที่เที่ยว ใส่ชื่อจริงที่รู้จักแน่นอนแทนจุดกว้าง ๆ คงจุดอื่นของวันไว้ตามเดิม ถ้าแก้ไม่ได้จริง ๆ หรือผู้ใช้แค่ถามคำถาม ให้ days และ stays เป็น [] และ say ตอบตรง ๆ โดยไม่บอกว่าแก้แล้ว`;
 
 // Sent with the best-time fact sheet when the user named a place but no time.
-const WHEN_STEP = (w: WhenSheet, days: number | null) => `คำสั่งจากแอปสำหรับคำตอบนี้: ผู้ใช้ยังไม่ได้บอกช่วงเวลา ให้แนะนำช่วงที่น่าไปก่อน ยังไม่ต้องใส่บล็อก options, ask หรือ json
-เสนอ 3 ช่วงที่ต่างกันจริง (คนละเดือน ตัวที่เหมาะที่สุดก่อน) ในบล็อก \`\`\`when เป็น JSON array:
+const WHEN_STEP = (w: WhenSheet, days: number | null, within: string | null) => `คำสั่งจากแอปสำหรับคำตอบนี้: รู้ปลายทางแล้ว แต่ยังไม่ได้เลือกวันเดินทาง ให้เสนอวันที่น่าไปก่อน ห้ามใส่บล็อก options, ask, places หรือ json
+เสนอ 3 ช่วงที่ต่างกันจริง (${within ? `ทุกช่วงต้องอยู่ใน "${within}" ที่ผู้ใช้บอก ต่างกันที่ต้น กลาง ปลาย วันหยุดยาว หรือวันธรรมดา` : 'คนละเดือน'} ตัวที่เหมาะที่สุดก่อน) ในบล็อก \`\`\`when เป็น JSON array:
 [{"label":"ชื่อช่วงสั้น ๆ เช่น ต้นเมษายน ซากุระบาน","start":"YYYY-MM-DD","end":"YYYY-MM-DD","why":"เหตุผลสั้น 1 ประโยค","tradeoff":"ข้อเสียสั้น 1 ประโยค","tags":["คำสั้น ไม่เกิน 3 คำ"]}]
 - ทุกช่วงยาว ${days ?? '5-7'} วัน อยู่ระหว่าง ${w.from} ถึง ${w.to}
-- ช่วงแรกต้องมาจาก Most comfortable months ยกเว้นผู้ใช้อยากได้หิมะ เทศกาล หรือราคาถูกเป็นหลัก
+${within ? '' : `- ช่วงแรกต้องมาจาก Most comfortable months ยกเว้นผู้ใช้อยากได้หิมะ เทศกาล หรือราคาถูกเป็นหลัก
+`}- หลบวันหยุดยาวของปลายทางและเดือนที่ฝนชุกหรือร้อนจัด ถ้าหลบไม่ได้ให้บอกใน tradeoff
 - ถ้าอากาศดีใกล้เคียงกัน ให้เสนอช่วงที่ใกล้วันนี้กว่าก่อน
-- เลือกจากอากาศ เทศกาล วันหยุดยาวของไทย และความหนาแน่นใน fact sheet ให้เข้ากับผู้เดินทาง อย่างน้อย 1 ช่วงควรคร่อมวันหยุดยาวของไทยถ้าอากาศไม่แย่
+- เลือกจากอากาศ เทศกาล วันหยุดยาวของไทย และความหนาแน่นใน fact sheet ให้เข้ากับผู้เดินทาง${within ? ' ถ้ามีวันหยุดยาวของไทยในช่วงนั้น' : ''} อย่างน้อย 1 ช่วงควรคร่อมวันหยุดยาวของไทยถ้าอากาศไม่แย่
 - why และ tradeoff พูดถึงเฉพาะสิ่งที่มีใน fact sheet เทศกาลต้องจัดในเมืองที่จะไปเท่านั้น
 - quick ให้เป็นคำขอปรับ เช่น ["อยากหนีร้อน","ขอช่วงคนน้อย"] ไม่ใช่คำว่าเลือก`;
 
-// Used when the trip details could not be read (AI busy): the time must still not be skipped.
-const ASK_TIME = `ถ้าผู้ใช้ยังไม่ได้บอกวัน เดือน หรือฤดูที่จะไป ให้ถามเรื่องนี้ก่อนอย่างอื่นแทนขั้น 1 และ 2 โดยเสนอ 3 ช่วงใน 12 เดือนข้างหน้าในบล็อก \`\`\`when เป็น JSON array: [{"label":str,"start":"YYYY-MM-DD","end":"YYYY-MM-DD","why":str,"tradeoff":str,"tags":[str]}] และยังไม่ต้องใส่บล็อก options, ask หรือ json`;
+// Used when the climate and holidays could not be fetched: the time must still not be skipped.
+const ASK_TIME = `คำสั่งจากแอปสำหรับคำตอบนี้: รู้ปลายทางแล้ว แต่ยังไม่ได้เลือกวันเดินทาง ให้เสนอ 3 ช่วงใน 12 เดือนข้างหน้า (ถ้าผู้ใช้บอกเดือนหรือฤดูไว้ ต้องอยู่ในนั้น) ในบล็อก \`\`\`when เป็น JSON array: [{"label":str,"start":"YYYY-MM-DD","end":"YYYY-MM-DD","why":str,"tradeoff":str,"tags":[str]}] ไม่ใส่ตัวเลขอุณหภูมิ และห้ามใส่บล็อก options, ask, places หรือ json`;
 
 // The style step is where the AI asks for what is still missing, so nothing is asked twice.
-function missingStep(b: Brief, profile: Profile, when?: Intent['when'], start?: string | null): string | null {
-  const long = when === 'month' && start ? longWeekends(12).filter(w => w.start.slice(0, 7) === start.slice(0, 7)).map(w => `${w.start} ถึง ${w.end} ${w.name}`).join(', ') : '';
-  const miss = [when === 'month' && `จะไปวันไหนของช่วงที่บอก ต้องมี 3 ตัวเลือกพอดี เป็นช่วงวันจริงในช่วงนั้น เขียนวันเดือนปีครบ: ${long ? `ช่วงวันหยุดยาว (${long})` : 'ต้นเดือน'} เสาร์อาทิตย์ธรรมดา และกลางสัปดาห์ที่คนน้อย${long ? '' : ' และห้ามบอกว่าเป็นวันหยุดยาว'} (id "dates")`,!b.who && !profile.travelers && 'ไปกันกี่คน มีเด็กหรือผู้สูงอายุไหม (id "who")', !b.budget && 'งบต่อคนประมาณไหน รวมตั๋วเครื่องบิน ตัวเลือกเป็นช่วงเงินบาทที่เป็นไปได้จริง (id "budget")'].filter(Boolean);
-  return miss.length ? `ข้อมูลที่ยังขาด: ${miss.join(' / ')} · ถ้าคำตอบนี้มีบล็อก ask ให้ถามข้อที่ขาดเป็นข้อแรก ๆ (type one รวมทั้งหมดไม่เกิน 5 ข้อ) ถ้าเคยถามแล้วไม่ต้องถามซ้ำ` : null;
+function missingStep(b: Brief, profile: Profile): string | null {
+  const miss = [!b.who && !profile.travelers && 'ไปกันกี่คน มีเด็กหรือผู้สูงอายุไหม (id "who")', !b.budget && 'งบต่อคนประมาณไหน รวมค่าเดินทาง ตัวเลือกเป็นช่วงเงินบาทที่เป็นไปได้จริง (id "budget")'].filter(Boolean);
+  return miss.length ? `ข้อมูลที่ยังขาด: ${miss.join(' / ')} · ถ้าคำตอบนี้มีบล็อก ask ให้ถามข้อที่ขาดเป็นข้อแรก ๆ (type one รวมทั้งหมดไม่เกิน 4 ข้อ) ถ้าเคยถามแล้ว แม้ผู้ใช้ตอบว่าให้ AI เลือกให้ ก็ไม่ต้องถามซ้ำ` : null;
 }
 
 // Only the latest day plan is sent in full; older versions would just make every answer slower.
@@ -111,20 +111,69 @@ const PICKED_TIME = /^เลือก .*\((\d{4}-\d{2}-\d{2}) ถึง (\d{4}-\
 export const pickTime = (w: When) => `เลือก ${w.label} (${w.start} ถึง ${w.end})`;
 
 // The free model likes to jump straight to a day plan; hold it back until the user has chosen a place and a style.
-export const MAKE_PLAN = 'จัดแผนรายวันให้หน่อย', PICK_PLACES = 'ขอเลือกสถานที่ก่อน';
+export const MAKE_PLAN = 'จัดแผนรายวันให้หน่อย', PICK_PLACES = 'ขอเลือกสถานที่ก่อน', FIND_PLACE = 'ขอดูปลายทางที่เหมาะ';
 /** The style questions are answered and the list of places to tick comes next. */
 function wantsPlaces(history: ChatMsg[]): boolean {
   const since = (f: (t: string) => boolean, role: ChatMsg['role']) => history.findLastIndex(m => m.role === role && f(m.text));
   const asked = since(t => t.includes(PICK_PLACES), 'user');
   return asked >= 0 && asked > since(t => t.includes(MAKE_PLAN), 'user') && asked > since(t => !!parseOptions(t).length || !!parseWhen(t).length || !!parseItinerary(t), 'assistant');
 }
-function stepGuard(history: ChatMsg[], narrow: boolean, days?: number | null): string | null {
+// One thing at a time: where, then when, and only then what to see there. The app decides which step an answer belongs to.
+type Step = 'wish' | 'where' | 'when' | 'ask' | 'places' | 'plan';
+const TIME_WORDS = /ช่วง(ไหน|อื่น|เวลา|คนน้อย)|เมื่อไร|เดือน(ไหน|อื่น)|แนะนำช่วง|เปลี่ยน(ช่วง|วัน|เวลา)|เลื่อนวัน|หนีร้อน|ขอวันหยุดยาว|ขอช่วง/;
+/** Asks for other dates. Answers to the questions do not count: "จะบินช่วงไหน: เช้า" has the same words. */
+const answers = (t: string) => t.includes(PICK_PLACES) || t.includes(FIND_PLACE) || t.includes(MAKE_PLAN);
+const asksTime = (t: string) => !answers(t) && TIME_WORDS.test(t);
+/** Real dates are in the words themselves: "ช่วงเวลา: 5-9 มีนาคม". */
+const saysDates = (t: string) => PICKED_TIME.test(t) || (/\d/.test(t) && (newDates(t) || new RegExp(`\\d\\s*${MONTH}`).test(t)));
+const MOVES = /^ปลายทาง:|เปลี่ยน(ปลายทาง|ประเทศ|เมือง)|แนะนำที่เที่ยวให้เลือก/m;
+const STYLE = /ธรรมชาติ|ภูเขา|ทะเล|เกาะ|ช้อป|วัด|ประวัติศาสตร์|สวนสนุก|สวนสัตว์|หิมะ|ชิล|พักผ่อน|อากาศเย็น|คาเฟ่|เดินป่า/;
+export function stepOf(history: ChatMsg[], intent: Pick<Intent, 'narrow' | 'when'> | null): Step {
   const from = history.findLastIndex(m => m.role === 'assistant' && !!parseItinerary(m.text)) + 1; // a new destination starts over
-  const said = history.slice(from).filter(m => m.role === 'user').map(m => m.text);
-  if (said.some(t => t.includes(MAKE_PLAN)) || /แผนรายวัน|แผนวันแรก/.test(said[said.length - 1] ?? '') ) return null;
-  if (wantsPlaces(history)) return `คำสั่งจากแอปสำหรับคำตอบนี้: ให้ทำขั้น 3 (บล็อก places ${days ? Math.max(9, Math.min(15, days * 3)) : 12} แห่ง เรียงจากที่แนะนำที่สุด: kind food อย่างน้อย 3 แห่ง ที่เหลือเป็น sight โดยรวมสถานที่ที่ได้ลงมือทำหรือเล่นอย่างน้อย 3 แห่ง) ห้ามใส่บล็อก json, options หรือ ask · ถ้ามีรายการที่ผู้ใช้เลือกไว้แล้ว ให้ใส่กลับมาด้วยชื่อเดิมเป็นลำดับแรกพร้อม pick true แล้วเติมที่ใหม่ที่ไม่เคยเสนอ`;
-  const placed = narrow || said.some(t => t.startsWith('เลือก ') && !PICKED_TIME.test(t));
-  return `คำสั่งจากแอปสำหรับคำตอบนี้: ห้ามใส่บล็อก json · ${placed ? 'รู้ปลายทางแล้ว ให้ทำขั้น 2 (บล็อก ask) ยกเว้นผู้ใช้ขอดูที่อื่นหรือเปลี่ยนปลายทาง' : 'ยังไม่ได้เลือกเมือง ให้ทำขั้น 1 เท่านั้น (บล็อก options 3 ตัวเลือกคนละเมืองหรือคนละเส้นทาง ห้ามใส่บล็อก ask)'}`;
+  const now = history.slice(from), said = now.filter(m => m.role === 'user').map(m => m.text), last = said[said.length - 1] ?? '';
+  if (said.some(t => t.includes(MAKE_PLAN)) || /แผนรายวัน|แผนวันแรก/.test(last)) return 'plan';
+  const listing = wantsPlaces(history), lastOf = (f: (t: string) => boolean) => said.findLastIndex(f);
+  // Another destination was asked for after the last one was picked. While ticking places, "ที่อื่น" only means more places.
+  const moved = lastOf(t => !answers(t) && (MOVES.test(t) || (!listing && /ที่อื่น/.test(t)))), picked = lastOf(t => t.startsWith('เลือก ') && !PICKED_TIME.test(t));
+  const placed = !!intent?.narrow || (picked >= 0 && picked > moved);
+  const dated = lastOf(saysDates) >= lastOf(asksTime); // asked for other dates and none given since: the dates known before do not count
+  if (listing && placed && (!asksTime(last) || (dated && intent?.when === 'exact'))) return 'places';
+  if (!placed) return !intent || from > 0 || said.some(t => STYLE.test(t) || hasHave(t) || t.includes(FIND_PLACE) || t.startsWith('เลือก ')) || now.some(m => m.role === 'assistant') ? 'where' : 'wish';
+  return dated && (intent?.when === 'exact' || said.some(t => PICKED_TIME.test(t))) ? 'ask' : 'when';
+}
+function stepOrder(step: Step, days?: number | null): string | null {
+  const back = 'ถ้าผู้ใช้ขอเปลี่ยนปลายทางหรือขอดูที่อื่น ให้ตอบด้วยบล็อก options แทน';
+  if (step === 'places') return `คำสั่งจากแอปสำหรับคำตอบนี้: ให้ทำขั้น 3 (บล็อก places ${days ? Math.max(9, Math.min(15, days * 3)) : 12} แห่ง เรียงจากที่แนะนำที่สุด: เป็นที่เที่ยวทั้งหมด kind sight โดยรวมสถานที่ที่ได้ลงมือทำหรือเล่นอย่างน้อย 3 แห่ง ไม่ต้องใส่ร้านอาหาร คาเฟ่ หรือย่านของกิน ยกเว้นผู้ใช้ขอเอง) ห้ามใส่บล็อก json หรือ ask · ถ้ามีรายการที่ผู้ใช้เลือกไว้แล้ว ให้ใส่กลับมาด้วยชื่อเดิมเป็นลำดับแรกพร้อม pick true แล้วเติมที่ใหม่ที่ไม่เคยเสนอ · ${back}`;
+  if (step === 'ask') return `คำสั่งจากแอปสำหรับคำตอบนี้: ห้ามใส่บล็อก json หรือ places · รู้ปลายทางและวันเดินทางแล้ว ให้ทำขั้น 2 (บล็อก ask) ถ้าใน fact sheet มีวันหยุดใหญ่ของปลายทาง ฝนชุก หรืออากาศร้อนหรือหนาวจัดในวันที่เลือก ให้เตือนสั้น ๆ 1 ประโยคก่อน · ${back}`;
+  if (step === 'where') return 'คำสั่งจากแอปสำหรับคำตอบนี้: ยังไม่ได้เลือกปลายทาง ให้ทำขั้น 1 เท่านั้น (บล็อก options 3 ตัวเลือกคนละเมืองหรือคนละเส้นทาง ให้ตรงกับสไตล์ งบ และคนที่ไป) ห้ามใส่บล็อก when, ask, places หรือ json · ไม่ต้องถามเรื่องวัน แอปจะให้เลือกวันหลังได้ปลายทางแล้ว';
+  return null;
+}
+const WHO_ASK: Ask = { id: 'who', first: true, q: 'ไปกับใคร', type: 'one', choices: [{ label: 'คนเดียว' }, { label: 'คู่รัก หรือเพื่อน 2 คน' }, { label: 'ครอบครัวมีเด็กเล็ก', hint: 'เดินน้อย มีที่ให้เด็กเล่น' }, { label: 'พาผู้สูงอายุไปด้วย', hint: 'เดินทางสะดวก ไม่ต้องเดินไกล' }, { label: 'กลุ่มเพื่อน' }] };
+const LIKE_ASK: Ask = { id: 'like', first: true, q: 'อยากได้ทริปแบบไหน', type: 'many', choices: [{ label: 'ธรรมชาติ อากาศดี' }, { label: 'เดินเมือง ช้อปปิ้ง' }, { label: 'วัด ประวัติศาสตร์' }, { label: 'สวนสนุก ที่เที่ยวเด็ก' }, { label: 'ทะเล เกาะ' }, { label: 'พักผ่อน ไม่เร่ง' }] };
+const BUDGET_ASK: Ask = { id: 'budget', first: true, q: 'งบต่อคน รวมค่าเดินทาง', type: 'one', choices: [{ label: 'ไม่เกิน 15,000 บาท' }, { label: '15,000–30,000 บาท' }, { label: '30,000–60,000 บาท' }, { label: 'มากกว่า 60,000 บาท' }] };
+/** What helps to choose a destination, asked by the app itself: no waiting, nothing made up. */
+const wishes = (b: Brief, profile: Profile) => [!b.who && !profile.travelers && WHO_ASK, LIKE_ASK, !b.budget && BUDGET_ASK].filter((x): x is Ask => !!x);
+/** The step shown at the top of the screen, from what there is to tap: 0 where, 1 when, 2 what to see, 3 the days. */
+export function stepShown(answer: string | undefined, picked: boolean, plan: boolean): 0 | 1 | 2 | 3 {
+  if (plan) return 3;
+  const t = answer ?? '', asks = parseAsk(t);
+  return parsePlaces(t).length ? 2 : parseWhen(t).length ? 1 : asks.length ? (asks[0].first ? 0 : 2) : parseOptions(t).length ? 0 : picked ? 1 : 0;
+}
+const CARDS = ['options', 'when', 'ask', 'places'] as const;
+type Cards = typeof CARDS[number];
+const CARD_OF: Partial<Record<Step, Cards>> = { where: 'options', when: 'when', ask: 'ask', places: 'places' };
+const cardCount = (t: string, c: Cards) => (c === 'options' ? parseOptions(t) : c === 'when' ? parseWhen(t) : c === 'ask' ? parseAsk(t) : parsePlaces(t)).length;
+/** What belongs to a later step is taken out; going back to an earlier one is fine. */
+const upTo = (t: string, step: Step) => { const at = CARDS.indexOf(CARD_OF[step]!); return CARDS.slice(at + 1).reduce((x, c) => x.replace(new RegExp(`\`\`\`${c}[\\s\\S]*?(\`\`\`|$)`, 'g'), ''), t.replace(/```(json|days|tune)[\s\S]*?(```|$)/g, '')); };
+const putPlaces = (t: string, l: Place[]) => t.replace(/```places[\s\S]*?(```|$)/, () => `\`\`\`places\n${JSON.stringify(l)}\n\`\`\``);
+/** Words alone would leave nothing to tap: the cards of this step are asked for on their own, as JSON. */
+async function onlyCards(apiKey: string, profile: Profile, turns: Turn[], card: Cards, more = ''): Promise<string> {
+  const last = turns[turns.length - 1];
+  const { text } = await generate(apiKey, ANSWER_SYSTEM(profile), [...turns.slice(0, -1), { role: 'user', text: `${last.text}\n\n---\nตอบเป็น JSON array ของบล็อก ${card} อย่างเดียวตาม schema ไม่มีข้อความอื่น${more}` }], { json: true, timeoutMs: 25000 });
+  const j = looseJson<unknown>(text), list = Array.isArray(j) ? j : Object.values((j ?? {}) as object).find(Array.isArray);
+  const made = `\`\`\`${card}\n${JSON.stringify(list ?? [])}\n\`\`\``;
+  if (!cardCount(made, card)) throw new AiError('unreadable answer');
+  return made;
 }
 
 export async function extractIntent(apiKey: string, history: ChatMsg[]): Promise<Intent> {
@@ -135,7 +184,7 @@ export async function extractIntent(apiKey: string, history: ChatMsg[]): Promise
   // A time card the user tapped is certain; the model sometimes misses it. It holds until they ask for another time.
   const said = history.filter(m => m.role === 'user').map(m => m.text);
   const at = said.findLastIndex(t => PICKED_TIME.test(t));
-  if (at >= 0 && !j.start && !said.slice(at + 1).some(t => /ช่วง(ไหน|อื่น|เวลา|คนน้อย)|เมื่อไร|เดือน(ไหน|อื่น)|แนะนำช่วง|เปลี่ยน(ช่วง|วัน|เวลา)|เลื่อนวัน|หนีร้อน/.test(t))) {
+  if (at >= 0 && !j.start && !said.slice(at + 1).some(t => asksTime(t))) {
     const [, start, end] = said[at].match(PICKED_TIME)!;
     Object.assign(j, { when: 'exact', start, end });
   }
@@ -149,10 +198,10 @@ export async function extractIntent(apiKey: string, history: ChatMsg[]): Promise
   return { brief, when, narrow: j.narrow === true, days: typeof j.days === 'number' && j.days > 0 ? Math.min(30, Math.round(j.days)) : null, start: when === 'none' ? null : j.start ?? null, end: when === 'none' ? null : j.end ?? null, countries: j.countries ?? [], cities: (j.cities ?? []).filter((c: { lat?: number }) => typeof c.lat === 'number') };
 }
 
-export type Option = { title: string; base: string; city?: string; country: string; lat: number; lon: number; weather: string; why: string; tradeoff: string; tags?: string[] };
+export type Option = { title: string; base: string; city?: string; country: string; lat: number; lon: number; weather: string; why: string; tradeoff: string; tags?: string[]; see?: string[]; fit?: string };
 export type When = { label: string; start: string; end: string; weather?: string; notes?: string[]; why: string; tradeoff?: string; tags?: string[] };
 export type Tune = { label: string; hint?: string };
-export type Ask = { id: string; q: string; type: 'one' | 'many'; choices: { label: string; hint?: string }[]; default?: number[] };
+export type Ask = { id: string; q: string; type: 'one' | 'many'; choices: { label: string; hint?: string }[]; default?: number[]; first?: boolean };
 
 // The free model now and then slips in its JSON (seen: "lat": 43.06,141.34 without "lon"). Mend that, and if one
 // stop is still unreadable drop only that stop, not the whole plan.
@@ -172,7 +221,7 @@ function block<T>(text: string, name: string): T | null {
 }
 export function parseOptions(text: string): Option[] {
   const j = block<Option[]>(text, 'options');
-  return Array.isArray(j) ? j.filter(o => o && o.title).map(tagged).slice(0, 3) : [];
+  return Array.isArray(j) ? j.filter(o => o && o.title).map(tagged).map(o => ({ ...o, see: Array.isArray(o.see) ? o.see.filter(x => typeof x === 'string').slice(0, 3) : undefined })).slice(0, 3) : [];
 }
 // Tags should be a list; now and then they come as one string.
 const tagged = <T extends { tags?: string[] }>(o: T): T => (o.tags && !Array.isArray(o.tags) ? { ...o, tags: [String(o.tags)] } : o);
@@ -181,6 +230,8 @@ export function parseWhen(text: string): When[] {
   const j = block<When[]>(text, 'when');
   return Array.isArray(j) ? j.filter(w => w && w.label && isDay(w.start) && isDay(w.end) && w.start <= w.end && daysUntil(w.start) >= 0).map(tagged).slice(0, 3) : [];
 }
+/** Times better left alone: the destination's own long holidays, and the months with the worst weather. */
+export const parseAvoid = (text: string): string[] => { const j = block<string[]>(text, 'avoid'); return Array.isArray(j) ? j.filter(x => typeof x === 'string').slice(0, 4) : []; };
 export function parseAsk(text: string): Ask[] {
   const j = block<Ask[]>(text, 'ask');
   return Array.isArray(j) ? j.filter(a => a && a.q && Array.isArray(a.choices)).map(a => ({ ...a, default: [a.default ?? []].flat().filter(n => typeof n === 'number'), choices: a.choices.filter(c => c && c.label) })).filter(a => a.choices.length).slice(0, 5) : [];
@@ -202,7 +253,7 @@ export function parseQuick(text: string): string[] {
   const j = block<string[]>(text, 'quick');
   return Array.isArray(j) ? j.filter(x => typeof x === 'string').slice(0, 4) : [];
 }
-export const stripBlocks = (t: string) => t.replace(/```(json|days|options|when|ask|places|tune|quick|have|stays)[\s\S]*?(```|$)/g, '').replace(/`{1,3}[a-z]*\s*$/, '').trim();
+export const stripBlocks = (t: string) => t.replace(/```(json|days|options|when|ask|places|tune|quick|have|stays|avoid)[\s\S]*?(```|$)/g, '').replace(/`{1,3}[a-z]*\s*$/, '').replace(/\n{3,}/g, '\n\n').replace(/(?:ครับ){2,}/g, 'ครับ').replace(/\n\s*ครับ\s*$/, '').trim();
 
 export type Alt = { name: string; note: string; place_query: string; type: ItineraryItem['type']; lat: number | null; lon: number | null };
 export type PlaceInfo = { about: string; best: string[]; go: string; hours?: number; when?: string; cost?: string; like: string[]; watch: string[] };
@@ -418,7 +469,7 @@ export function withWish(plan: Itinerary, next: Itinerary | null, asked: string)
 export function cardsAnswer(chat: ChatMsg[]): ChatMsg | undefined {
   for (let i = chat.length - 1; i >= 0; i--) {
     const { role, text: t } = chat[i];
-    if (role === 'user') { if (i < chat.length - 1 && (t.startsWith('เลือก ') || t.includes(PICK_PLACES) || t.includes(MAKE_PLAN))) return undefined; continue; }
+    if (role === 'user') { if (i < chat.length - 1 && (t.startsWith('เลือก ') || t.includes(PICK_PLACES) || t.includes(FIND_PLACE) || t.includes(MAKE_PLAN))) return undefined; continue; }
     if (/```(options|when|ask|places)/.test(t) && (parseOptions(t).length || parseAsk(t).length || parseWhen(t).length || parsePlaces(t).length)) return chat[i];
   }
 }
@@ -674,7 +725,7 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
     return { text: `${say}\n\`\`\`json\n${JSON.stringify(kept.plan)}\n\`\`\``, model: '', facts: null, intent: known?.chat === chat ? known.intent : null, itinerary: kept.plan };
   }
   const mine = history.filter(m => m.role === 'user').map(m => m.text), have = parseHave(mine), newHave = hasHave(history[history.length - 1].text);
-  let facts: string | null = null; let intent: Intent | null = null; let whenSheet: WhenSheet | null = null;
+  let facts: string | null = null; let intent: Intent | null = null; let whenSheet: WhenSheet | null = null; let step: Step | null = null;
   try {
     intent = intentFromTap(chat, tap ?? (plan && onlyDays(history[history.length - 1].text, plan) ? {} : undefined)) ?? await readTrip(apiKey, chat, history);
     if (have) intent = withHave(intent, have, mine, plan);
@@ -682,11 +733,13 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
     onBrief?.(intent.brief);
     const got = [intent.brief.where, intent.brief.when, intent.brief.who].filter(Boolean).join(' · ');
     if (got) done.push(got);
-    stage('กำลังดูวันหยุด อากาศ และที่เที่ยวจริง');
-    if (intent.when === 'none' && (!plan || /ช่วงไหน|เมื่อไร|เดือนไหน/.test(history[history.length - 1].text)) && (intent.countries.length || intent.cities.length)) {
+    step = plan ? null : stepOf(history, intent);
+    if (step === 'wish') return { text: `ขอรู้อีกนิดก่อนเลือกปลายทางครับ แตะตอบได้เลย\n\`\`\`ask\n${JSON.stringify(wishes(intent.brief, profile))}\n\`\`\``, model: '', facts: null, intent, itinerary: null };
+    stage(step === 'when' ? 'กำลังดูอากาศ วันหยุด และช่วงที่ควรเลี่ยง' : 'กำลังดูวันหยุด อากาศ และที่เที่ยวจริง');
+    if ((plan ? intent.when === 'none' && /ช่วงไหน|เมื่อไร|เดือนไหน/.test(history[history.length - 1].text) : step === 'when') && (intent.countries.length || intent.cities.length)) {
       whenSheet = await buildWhenSheet(intent, today());
       if (whenSheet.found) done.push(whenSheet.found);
-      facts = `${whenSheet.text}\n\n${WHEN_STEP(whenSheet, intent.days)}`;
+      facts = `${whenSheet.text}\n\n${WHEN_STEP(whenSheet, intent.days, intent.when === 'month' ? intent.brief.when ?? intent.start?.slice(0, 7) ?? null : null)}`;
     } else {
       // A new city can take the server a while; after 7 s the answer starts without it and the next step has it.
       const sheet = await Promise.race([buildFactSheet(intent), new Promise<null>(r => setTimeout(() => r(null), 7000))]);
@@ -696,12 +749,13 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
   } catch { /* answer without facts rather than fail */ }
   stage(plan ? 'กำลังปรับแผนให้' : 'กำลังคิดคำตอบ');
   const total = intent?.start && intent.end ? daysUntil(intent.end, intent.start) + 1 : 0;
-  const picking = !plan && wantsPlaces(history);
+  step ??= plan ? null : stepOf(history, intent);
+  const picking = step === 'places';
   const said = mine, way = plan?.saved ? onlySaid(tripWay(chat, said)) : tripWay(chat, said);
-  const tooSoon = !plan && (!!whenSheet || !!stepGuard(history, !!intent?.narrow, total || intent?.days)); // no day plan before time, place and style are chosen
+  const tooSoon = !!step && step !== 'plan'; // no day plan before time, place and style are chosen
   const otherDates = !!(plan && newHave && intent?.start && intent.end && (intent.start !== plan.start || intent.end !== plan.end));
   if (!whenSheet) {
-    const orders = plan ? [TUNE_STEP] : [stepGuard(history, !!intent?.narrow, total || intent?.days), !intent && !history.slice(0, -1).some(m => m.role === 'assistant') && ASK_TIME, intent && !picking && missingStep(intent.brief, profile, intent.when, intent.start)].filter(Boolean);
+    const orders = plan ? [TUNE_STEP] : [step && stepOrder(step, total || intent?.days), step === 'when' && ASK_TIME, step === 'ask' && intent && missingStep(intent.brief, profile)].filter((x): x is string => !!x);
     if (way && !tooSoon || way && picking) orders.push(travelOrder(way, total || intent?.days || plan?.days.length || 3, intent?.when === 'exact' ? intent.start : null, intent?.end));
     else if (way?.by === 'fly' || hasTicket(have)) orders.push('ไม่ต้องถามเรื่องเที่ยวบินหรือเวลาบิน แอปถามให้เอง');
     if (have) orders.push(haveOrder(have));
@@ -722,6 +776,8 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
     shown = Date.now();
     const live = readLive(stripOdd(soFar), plan, asked);
     if (tooSoon) live.plan = null;
+    if (step === 'where' || step === 'when' || step === 'ask') live.places = [];
+    if (step === 'where') live.whens = [];
     live.whens = live.whens.map(noted);
     onLive?.(live);
     if (live.writing === 'json' && live.plan) stage(`กำลังจัดวันที่ ${live.plan.days.length}${total >= live.plan.days.length ? ` จาก ${total}` : ''}`);
@@ -753,10 +809,47 @@ export async function planTurn(apiKey: string, profile: Profile, history: ChatMs
     res = { ...res, text: there ?? await reallyChange(apiKey, profile, turns, res.text, plan, asked).catch(() => null) ?? (now && moved(plan, now) ? `${onlyBlocks(res.text)}\nแก้แผนให้ตามนี้ครับ\n${changeNote(plan, now)}` : onlyAsks(asked) ? res.text : NOT_DONE) };
   }
   if (hasOdd(res.text)) stage('กำลังตรวจตัวสะกด');
+  const card = step && CARD_OF[step];
+  if (step && card) {
+    let t = upTo(res.text, step);
+    const waiting = cardsAnswer(history);
+    if (!CARDS.some(c => cardCount(t, c)) && !(waiting && cardCount(waiting.text, card))) {
+      stage('กำลังเตรียมตัวเลือกให้กด');
+      const say = stripBlocks(t); // a good answer is kept even when its cards do not come; the screen then offers to ask for them
+      t = `${say}\n${await onlyCards(apiKey, profile, turns, card).catch(e => { if (!say) throw e; return ''; })}`;
+    }
+    // One destination is not a choice.
+    if (step === 'where' && parseOptions(t).length === 1) {
+      const only = parseOptions(t)[0];
+      const more = await onlyCards(apiKey, profile, turns, 'options', ` · มี "${only.title}" แล้ว ให้เพิ่มอีก 2 ตัวเลือกที่ต่างเมืองหรือต่างเส้นทาง`).then(parseOptions).catch(() => []);
+      t = t.replace(/```options[\s\S]*?(```|$)/, () => `\`\`\`options\n${JSON.stringify([only, ...more.filter(o => o.title !== only.title)].slice(0, 3))}\n\`\`\``);
+    }
+    // The free model likes to stop after a few places; one more request fills the list.
+    const got = parsePlaces(t), want = Math.max(9, Math.min(15, (total || intent?.days || 4) * 3));
+    if (step === 'places' && got.length && got.length < want * 0.6) {
+      stage('กำลังหาที่เที่ยวเพิ่มให้มีตัวเลือกพอ');
+      let all = got;
+      for (let n = 0; n < 2 && all.length < want * 0.6; n++) {
+        const more = await onlyCards(apiKey, profile, turns, card, ` · ต้องได้ครบ ${want} แห่งในคำตอบเดียว รวม ${all.map(p => p.name).join(', ')} และที่อื่นที่ไม่ซ้ำกันจนครบ`).then(parsePlaces).catch(() => []);
+        all = [...all, ...more.filter(p => !all.some(x => alike(x.name, p.name) || (!!x.place_query && x.place_query === p.place_query))).map(p => ({ ...p, pick: false }))];
+      }
+      if (all.length > got.length) t = putPlaces(t, all);
+    }
+    // Asked about on their own, places the model made up or mixes up are not recognised: those leave the list.
+    const list = step === 'places' ? parsePlaces(t) : [], mineToo = (p: Place) => history.some(m => m.role === 'user' && m.text.includes(p.name)) || (kinds ?? []).some(k => k.loose && same(k.name, p.name));
+    if (list.length) {
+      stage('กำลังเช็กว่าที่เที่ยวมีอยู่จริง');
+      const ask = list.filter(p => !mineToo(p)).map(p => p.place_query || p.name);
+      const known = await recall(apiKey, ask, intent?.brief.where ?? null).catch(() => null);
+      const sure = known ? list.filter(p => mineToo(p) || known.has(p.place_query || p.name)) : list;
+      if (sure.length >= 5 && sure.length < list.length) t = putPlaces(t, sure);
+    }
+    res = { ...res, text: t };
+  }
   const listed = history.filter(m => m.role === 'assistant').flatMap(m => parsePlaces(m.text)).map(({ name, kind }) => ({ name, kind }));
   let text = fixKinds(await mendLetters(apiKey, res.text), [...listed, ...kinds]);
   const whens = parseWhen(text).map(noted);
-  if (whenSheet && whens.length) text = text.replace(/```when[\s\S]*?```/, () => '```when\n' + JSON.stringify(whens) + '\n```');
+  if (whenSheet && whens.length) text = text.replace(/```when[\s\S]*?```/, () => '```when\n' + JSON.stringify(whens) + '\n```' + (whenSheet!.avoid.length ? '\n```avoid\n' + JSON.stringify(whenSheet!.avoid) + '\n```' : ''));
   // Changed days are stored as the whole plan, so the chat always holds the current version.
   let answer = plan ? fromAnswer(text, plan, asked) : parseItinerary(text);
   if (plan && newHave && !answer && !otherDates) answer = plan; // nothing rewritten: the app still puts the new details in

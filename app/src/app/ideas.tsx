@@ -9,7 +9,7 @@ import { ActivityIndicator, Alert, Keyboard, Platform, Pressable, ScrollView, St
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getApiKey, loadJSON } from '../lib/storage';
-import { Alt, cardsAnswer, changedDays, changeNote, cleanPlan, fixKinds, holdPicks, keepsTicked, noPicks, type Picks, picksOrder, ticksFor, withTicked, type Kinds, forgetTrip, Live, MAKE_PLAN, Option, parseAsk, parseItinerary, parseOptions, parsePlaces, parseQuick, PICK_PLACES, sightDays, parseTune, parseWhen, pickTime, placeInfo, planTurn, Stage, stripBlocks, suggestStays, suggestSwap, Tap, tripBase, tripLength, When, withPlan, withStay } from '../lib/planner';
+import { Alt, cardsAnswer, changedDays, changeNote, cleanPlan, fixKinds, holdPicks, keepsTicked, noPicks, type Picks, picksOrder, ticksFor, withTicked, type Kinds, forgetTrip, Live, MAKE_PLAN, FIND_PLACE, stepShown, parseAvoid, Option, parseAsk, parseItinerary, parseOptions, parsePlaces, parseQuick, PICK_PLACES, sightDays, parseTune, parseWhen, pickTime, placeInfo, planTurn, Stage, stripBlocks, suggestStays, suggestSwap, Tap, tripBase, tripLength, When, withPlan, withStay } from '../lib/planner';
 import { ChatMsg, emptyBrief, emptyProfile, Itinerary, K, usePersisted } from '../lib/state';
 import { allTrips, createFromItinerary, updateFromItinerary, useTrips } from '../lib/trips';
 import { AiError } from '../lib/ai';
@@ -34,8 +34,8 @@ import type { Seen } from '../lib/plan/PlaceSheet';
 const STARTERS = ['เมษายน อยากไปที่อากาศเย็น ๆ ไม่ไกลจากไทย เที่ยวกับลูกเล็ก', 'ปลายปีอยากไปญี่ปุ่น 6 วัน ไปโซนไหนดี', 'กรกฎาคม อยากไปยุโรป 9 วัน เน้นธรรมชาติ'];
 const DEFAULT_QUICK = [
   ['อยากให้เย็นกว่านี้', 'บินไม่เกิน 6 ชม.', 'ขอดูที่อื่น'],
-  ['คุณแม่เดินไม่ไกล', 'อยากได้ห้องติดสถานี'],
-  ['ขอที่อื่นเพิ่ม', 'ขอที่ในร่มเพิ่ม', 'ขอของกินเพิ่ม'],
+  ['ขอช่วงคนน้อย', 'ขอช่วงอากาศดีที่สุด', 'ขอวันหยุดยาว'],
+  ['ขอที่อื่นเพิ่ม', 'ขอที่ในร่มเพิ่ม', 'ขอที่ใกล้กัน'],
   [],
 ];
 const DEFAULT_TUNE = [{ label: 'ขอวันพักผ่อนเพิ่ม' }, { label: 'ลดจำนวนที่เที่ยวต่อวัน' }, { label: 'เดินทางระหว่างวันให้น้อยลง' }];
@@ -166,7 +166,7 @@ export default function PlanWithAI() {
         if (!isCurrent(run)) return;
         setChat([...next, { role: 'assistant', text: keepsTicked(t) ? withTicked(res.text, list, on) : res.text, at: Date.now() }]);
         if (res.itinerary) setPlan(res.itinerary);
-        else if (parseOptions(res.text).length || parseWhen(res.text).length) { setPlan(null); setChoice(null); }
+        else if (parseOptions(res.text).length || parseWhen(res.text).length) { setPlan(null); if (parseOptions(res.text).length) setChoice(null); }
         else if ((parseAsk(res.text).length || parsePlaces(res.text).length) && plan) { setPlan(null); setChoice(null); } // questions again (new destination): the old day plan no longer applies
       } catch (e) {
         if (isCurrent(run)) setError(errorText(e));
@@ -174,7 +174,7 @@ export default function PlanWithAI() {
     });
   }
 
-  const choose = (o: Option) => { setChoice(o); send(`เลือก ${o.title} (พักที่ ${o.base})${input.trim() ? `\nเพิ่มเติม: ${input.trim()}` : ''}`, { tap: { option: o } }); };
+  const choose = (o: Option) => { setChoice(o); send(`เลือก ${o.title} (พักที่ ${o.base})${input.trim() ? `\nเพิ่มเติม: ${input.trim()}` : ''}`, input.trim() ? {} : { tap: { option: o } }); }; // typed words may hold dates: then the trip is read again
   const chooseWhen = (w: When) => send(pickTime(w), { tap: { when: w } });
   const reset = () => askDiscard(() => { cancelRun(); setStage(null); setLive(null); setChat([]); setPlan(null); setChoice(null); setSavedAs(null); setBrief(emptyBrief); setError(null); setAnswers({ at: -1, list: [] }); setTunePick({ at: -1, on: [] }); setPicks(noPicks); setCardPick({ at: -1, i: 0 }); setAskPick({ at: -1, on: {} }); setPending(null); setTalks([]); running = null; setTalking(false); });
   const lastMsg = chat[chat.length - 1];
@@ -275,12 +275,12 @@ export default function PlanWithAI() {
   const whens = last ? parseWhen(last.text) : [];
   const places = last ? parsePlaces(last.text) : [];
   const base = tripBase(chat[0]?.at ?? 0, choice), nDays = tripLength(chat[0]?.at ?? 0), full = sightDays(chat[0]?.at ?? 0, [...chat.filter(m => m.role === 'user').map(m => m.text), ...(pending ? [haveMessage(pending)] : [])]);
-  const step = plan ? 3 : places.length ? 2 : whens.length ? 0 : choice || asks.length ? 1 : 0;
+  const step = stepShown(last?.text, !!choice, !!plan);
   const quickRaw = (last && parseQuick(last.text).length ? parseQuick(last.text) : chat.length ? DEFAULT_QUICK[step] : []) ?? [];
   const asking = !busy && !plan && asks.length > 0;
   const choosing = !busy && !plan && places.length > 0;
   const fresh = quickRaw.filter(q => !q.startsWith('เลือก'));
-  const quick = plan || asking ? [] : options.length || whens.length ? (fresh.length ? fresh : DEFAULT_QUICK[0]) : quickRaw.filter(q => !choosing || !/จัดแผน|เลือกทั้งหมด/.test(q));
+  const quick = plan || asking ? [] : options.length || whens.length ? (fresh.length ? fresh : DEFAULT_QUICK[step]) : quickRaw.filter(q => !choosing || !/จัดแผน|เลือกทั้งหมด/.test(q));
 
   // Style questions are answered one by one on the phone; the AI gets all answers in one message.
   const given = asks.map((a, i) => {
@@ -296,7 +296,7 @@ export default function PlanWithAI() {
   const submitAnswers = (extra?: string) => {
     const of = (id: string) => { const v = given[asks.findIndex(a => a.id === id)]; return v && v !== SKIP ? v : undefined; };
     const known = { ...(of('who') && { who: of('who') }), ...(of('budget') && { budget: of('budget') }) };
-    send([...asks.map((a, i) => `${a.q}: ${given[i] ?? SKIP}`), ...(extra ? [`เพิ่มเติม: ${extra}`] : []), PICK_PLACES].join('\n'), { tap: asks.some(a => a.id === 'dates') ? undefined : { brief: known } }); // chosen dates are read from the chat
+    send([...asks.map((a, i) => `${a.q}: ${given[i] ?? SKIP}`), ...(extra ? [`เพิ่มเติม: ${extra}`] : []), asks[0]?.first ? FIND_PLACE : PICK_PLACES].join('\n'), { tap: extra || asks.some((a, i) => a.id === 'dates' || (a.type === 'one' && given[i] && given[i] !== SKIP && !a.choices.some(c => c.label === given[i]))) ? undefined : { brief: known } }); // chosen dates are read from the chat
   };
   // Places to go: the AI's own picks are ticked to begin with. Asking for more keeps what is ticked.
   const placesOn = picks.at === lastIdx ? picks.on : ticksFor(places, picks, full);
@@ -406,7 +406,7 @@ export default function PlanWithAI() {
   const hereTalks = talks.filter(t => t.after >= chat.length), lastTalk = hereTalks[hereTalks.length - 1];
   const talkCard = (t: Talk) => (
     <View key={`t${t.at}`} onLayout={t === lastTalk ? e => { talkY.current = e.nativeEvent.layout.y; if (Date.now() < follow.current) toTalk(); } : undefined}>
-      <TalkView newest={t === lastTalk} quiet={cardsLast && (shownOptions.length > 0 || shownWhens.length > 0)} talk={!t.say && !talking ? { ...t, failed: true } : t} base={base} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} isOn={isOn} disabled={busy || talking}
+      <TalkView newest={t === lastTalk} quiet={!plan && !places.length && (shownOptions.length > 0 || shownWhens.length > 0)} talk={!t.say && !talking ? { ...t, failed: true } : t} base={base} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} isOn={isOn} disabled={busy || talking}
         addLabel={plan ? 'เพิ่มในแผน' : places.length ? 'เพิ่มในรายการ' : 'อยากไปที่นี่'} onLabel={plan ? 'อยู่ในแผนแล้ว' : places.length ? 'เลือกไว้แล้ว' : 'จดไว้แล้ว'} onAdd={(p, kind) => addPlace(t.at, p, kind)} onRetry={() => talk(t.q, talks.filter(x => x !== t))} />
     </View>
   );
@@ -420,6 +420,8 @@ export default function PlanWithAI() {
   const compare = /เด็ก|ลูก|หลาน|ขวบ/.test(brief.who ?? profile.travelers) ? 'อันไหนเหมาะกับเด็กที่สุด' : 'เทียบให้หน่อย อันไหนดี';
   const backUp = (plan || places.length) && lastTalk ? { label: plan ? 'กลับไปดูแผน' : `ดูรายการที่เลือก (${placesOn.length})`, onPress: () => scroll.current?.scrollTo({ y: Math.max(0, listY.current - 8), animated: true }) } : null;
   const chips = lastTalk?.next.length ? lastTalk.next : choosing ? [compare, ...quick] : quick;
+
+  const suggest = chat.length > 0 && (chips.length > 0 || backUp) ? <Suggest back={backUp} quick={chips.slice(0, 3)} disabled={busy} onQuick={t => (lastTalk?.next.includes(t) || t === compare ? talk(t) : choosing ? morePlaces(t, {}) : send(t))} /> : null;
 
   // What the last answer changed in the plan, and the way back.
   const before = plan && !busy && last === lastMsg && chat[lastIdx - 2]?.role === 'assistant' && parseItinerary(last?.text ?? '') ? parseItinerary(chat[lastIdx - 2].text) : null;
@@ -435,7 +437,6 @@ export default function PlanWithAI() {
   const shownOptions = busy ? live?.options ?? [] : plan ? [] : options;
   const shownWhens = busy ? live?.whens ?? [] : plan ? [] : whens;
   const shownPlaces = busy ? live?.places ?? [] : plan ? [] : places;
-  const cardsLast = !plan && !places.length;
   const cardKey = busy ? chat.length : lastIdx; // the same cards stay in place when the answer is complete
   const cardOn = cardPick.at === cardKey ? Math.min(cardPick.i, Math.max(shownOptions.length, shownWhens.length, 1) - 1) : 0;
   const title = plan?.title || choice?.title || (brief.where && !hasHave(chat[0]?.text ?? '') ? brief.where : '') || (hasHave(chat[0]?.text ?? '') ? (mine?.where ? `ทริป${mine.where}` : 'วางแผนทริปใหม่') : chat[0]?.text ?? 'วางแผนทริปใหม่');
@@ -476,7 +477,7 @@ export default function PlanWithAI() {
           {chat.map((m, i) => m.role === 'user' ? (
             m.text.startsWith('เลือก ')
               ? <Text key={i} style={s.picked}>✓ {showPick(m.text)}</Text>
-              : <View key={i} style={s.me}><Text style={s.meT}>{m.text.replace(`\n${MAKE_PLAN}`, '').replace(`\n${PICK_PLACES}`, '').replace(/\n?```have[\s\S]*?```/g, '').trim()}</Text></View>
+              : <View key={i} style={s.me}><Text style={s.meT}>{m.text.replace(`\n${MAKE_PLAN}`, '').replace(`\n${PICK_PLACES}`, '').replace(`\n${FIND_PLACE}`, '').replace(/\n?```have[\s\S]*?```/g, '').trim()}</Text></View>
           ) : (
             <View key={i} style={i === reply ? null : { opacity: 0.75 }} onLayout={i === reply ? e => { replyY.current = e.nativeEvent.layout.y; if (Date.now() < followReply.current) toReply(); } : undefined}>
               <Markdown text={stripBlocks(m.text)} />
@@ -490,9 +491,11 @@ export default function PlanWithAI() {
             </View>
           )}
           {/* What has to be tapped next stays at the end of the conversation. */}
-          {cardsLast && hereTalks.map(talkCard)}
+          {hereTalks.map(talkCard)}
+          {lastTalk && !busy && !talking && !unanswered && suggest}
+          {!plan && !busy && (asking || choosing || options.length > 0 || whens.length > 0) && <Text style={s.stepLine}>พิมพ์ถามก่อนได้ ตัวเลือกยังอยู่ตรงนี้</Text>}
           {shownOptions.length > 0 && <Destinations key={`o${cardKey}`} options={shownOptions} on={cardOn} setOn={i => setCardPick({ at: cardKey, i })} />}
-          {shownWhens.length > 0 && <Whens key={`w${cardKey}`} whens={shownWhens} on={cardOn} setOn={i => setCardPick({ at: cardKey, i })} />}
+          {shownWhens.length > 0 && <Whens key={`w${cardKey}`} whens={shownWhens} avoid={busy || !last ? NONE : parseAvoid(last.text)} on={cardOn} setOn={i => setCardPick({ at: cardKey, i })} />}
           {asking && <Questions key={`q${lastIdx}`} onLayout={y => { asksY.current = y; }} onOpen={y => { askY.current = y; }} on={askTicks} onTick={tickAsk} asks={asks} answers={given} onAnswer={(i, v) => (v === TICKET || (v === null && given[i] === BY_TICKET) ? openHave({ ticket: true }) : v && v !== SKIP && input.trim() ? (answer(i, `${v}, ${input.trim()}`), setInput('')) : answer(i, v))} />}
           {shownPlaces.length > 0 && <View onLayout={e => { listY.current = e.nativeEvent.layout.y; }}><PlacePicker key={`p${cardKey}`} places={shownPlaces} base={base} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} days={nDays} full={full} on={busy ? ticksFor(shownPlaces, picks, full) : placesOn} onToggle={togglePlace} disabled={busy} /></View>}
           {changed.length > 0 && plan && (
@@ -503,8 +506,7 @@ export default function PlanWithAI() {
           )}
           {shownPlan && <View onLayout={e => { listY.current = e.nativeEvent.layout.y; }}><Draft plan={shownPlan} details={busy ? undefined : details} about={`${brief.who}|${brief.when}`} onAsk={infoAsk} changed={changed} answerId={lastIdx} disabled={busy} onSwapAsk={swapAsk} onSwapPick={swapPick} onStayAsk={stayAsk} onStayPick={stayPick} tune={plan && !busy ? { tunes: tunes.length ? tunes : DEFAULT_TUNE, on: tuneOn, onToggle: l => setTunePick({ at: lastIdx, on: tuneOn.includes(l) ? tuneOn.filter(x => x !== l) : [...tuneOn, l] }) } : undefined} /></View>}
 
-          {!cardsLast && hereTalks.map(talkCard)}
-          {!busy && !talking && !unanswered && chat.length > 0 && (chips.length > 0 || backUp) && <Suggest back={backUp} quick={chips.slice(0, 3)} disabled={busy} onQuick={t => (lastTalk?.next.includes(t) || t === compare ? talk(t) : choosing ? morePlaces(t, {}) : send(t))} />}
+          {!lastTalk && !busy && !talking && !unanswered && suggest}
 
           {!busy && !unanswered && allReady && !(!mine && openAsk >= 0 && asks[openAsk].id === 'flight') && (
             <Pressable style={s.have} onPress={() => openHave()} accessibilityRole="button">
@@ -529,7 +531,7 @@ export default function PlanWithAI() {
         {!infoOpen && (
           <Dock
             busy={!!stage || talking}
-            primary={typing ? null : tuneOn.length && !busy ? { label: `ปรับแผนตามที่เลือก (${tuneOn.length})`, onPress: () => sendTunes() } : choosing ? { label: placesOn.length ? `จัดแผนจากที่เลือก (${placesOn.length})` : 'ให้ AI เลือกแล้วจัดแผนให้', onPress: planPlaces } : asking ? (openAsk < 0 ? { label: 'ดูที่เที่ยวที่เหมาะกับเรา', onPress: () => { submitAnswers(input.trim() || undefined); } } : many && ticked() ? { label: 'ต่อไป', onPress: nextAsk } : null) : !busy && !plan && options[cardOn] ? { label: `เลือก ${options[cardOn].title}`, onPress: () => choose(options[cardOn]) } : !busy && !plan && whens[cardOn] ? { label: `เลือก ${whens[cardOn].label}`, onPress: () => chooseWhen(whens[cardOn]) } : plan ? { label: saved ? 'เปิดทริปนี้' : savedAs && trips?.some(t => t.id === savedAs.id) ? 'อัปเดตทริปนี้' : 'ใส่ลงทริป', onPress: save } : null}
+            primary={typing ? null : tuneOn.length && !busy ? { label: `ปรับแผนตามที่เลือก (${tuneOn.length})`, onPress: () => sendTunes() } : choosing ? { label: placesOn.length ? `จัดแผนจากที่เลือก (${placesOn.length})` : 'ให้ AI เลือกแล้วจัดแผนให้', onPress: planPlaces } : asking ? (openAsk < 0 ? { label: asks[0]?.first ? 'ดูปลายทางที่เหมาะกับเรา' : 'ดูที่เที่ยวที่เหมาะกับเรา', onPress: () => { submitAnswers(input.trim() || undefined); } } : many && ticked() ? { label: 'ต่อไป', onPress: nextAsk } : null) : !busy && !plan && options[cardOn] ? { label: `เลือก ${options[cardOn].title}`, onPress: () => choose(options[cardOn]) } : !busy && !plan && whens[cardOn] ? { label: `เลือก ${whens[cardOn].label}`, onPress: () => chooseWhen(whens[cardOn]) } : plan ? { label: saved ? 'เปิดทริปนี้' : savedAs && trips?.some(t => t.id === savedAs.id) ? 'อัปเดตทริปนี้' : 'ใส่ลงทริป', onPress: save } : !busy && !unanswered && chat.length > 0 && lastMsg?.role === 'assistant' ? { label: 'ขอตัวเลือก', onPress: () => send('ขอตัวเลือกเลือกต่อ', { tap: {} }) } : null}
             input={input} setInput={setInput} onSend={sendInput}
             placeholder={openAsk >= 0 ? (asks[openAsk].id === 'flight' ? 'มีตั๋วแล้ว เช่น ถึง 14:30 กลับ 17:00' : many ? 'พิมพ์เพิ่มได้ ส่งไปพร้อมข้อที่เลือก' : 'หรือพิมพ์คำตอบเอง') : tuneOn.length ? 'พิมพ์เพิ่มได้ ส่งไปพร้อมข้อที่เลือก' : choosing ? 'ถามได้ เช่น ที่ไหนเหมาะกับเด็ก หรือวางลิงก์' : plan ? 'ถามหรือบอกให้ปรับ เช่น ขอพักบ่าย' : 'พิมพ์ปรับเพิ่ม เช่น ไม่อยากเดินเยอะ'}
             bottom={typing ? 8 : Math.max(inset.bottom - 4, 12)}
@@ -549,6 +551,7 @@ const s = StyleSheet.create({
   undoT: { fontFamily: F.bold, fontSize: 14, color: C.ink, textDecorationLine: 'underline' },
   head: { paddingHorizontal: 20, paddingBottom: 8, gap: 8, backgroundColor: C.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line, zIndex: 2 },
   h1: { fontFamily: F.displayBold, fontSize: 24, lineHeight: 34, color: C.ink },
+  stepLine: { fontFamily: F.body, fontSize: 13, lineHeight: 20, color: C.muted, paddingTop: 14, borderTopWidth: 1, borderColor: C.line },
   small: { fontFamily: F.body, fontSize: 14, lineHeight: 21, color: C.muted },
   notice: { backgroundColor: C.accentSoft, borderRadius: 16, padding: 14 },
   noticeT: { color: C.accentInk, fontFamily: F.medium },
