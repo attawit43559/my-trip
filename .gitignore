@@ -1,1 +1,3 @@
 apps-script/ImportOldTrip.gs
+research/ai-test/data/cache/
+research/ai-test/results/*.raw

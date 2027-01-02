@@ -1,0 +1,336 @@
+// Small checks of the plan logic that needs no screen: node scripts/check-planner.cjs
+const ts = require('typescript'), fs = require('fs'), path = require('path');
+const load = (f, stubs = {}) => { const m = { exports: {} }; new Function('require', 'exports', 'module', ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib', f), 'utf8'), { compilerOptions: { module: 'commonjs', target: 'es2023' } }).outputText)(x => stubs[x] ?? {}, m.exports, m); return m.exports; };
+const dates = load('dates.ts'), zones = require('../src/lib/geo/zones.json');
+const home = load('geo/home.ts', { './zones.json': zones });
+// planner, travel and have use each other: hand each the finished others.
+const P = {}, V = {}, T = {}, also = { './dates': dates, './geo/home': home, './geo/zones.json': zones, './planner': P, './have': V, './travel': T, './letters': { hasOdd: () => false, stripOdd: x => x, mendLetters: async (k, x) => x } };
+Object.assign(V, load('have.ts', also)); Object.assign(T, load('travel.ts', also)); Object.assign(P, load('planner.ts', also));
+Object.assign(also, { './ai': { AiError: Error } });
+const K = load('talk.ts', also);
+const G = load('gmaps.ts', { './supabase': {} });
+Object.assign(also, { './talk': K });
+Object.assign(also, { './gmaps': G });
+const KT = load('talk.ts', also);
+const DT = load('detail.ts', also);
+const D = n => `2027-04-0${n}`;
+const day = (n, name) => ({ date: D(n), theme: '', items: [{ time: '09:00', name, place_query: name, type: 'sight' }] });
+const plan = P.cleanPlan({ title: 'x', start: D(1), end: D(6), stays: [{ name: 'H', area: '', nights: [1, 2, 3, 4, 5].map(D) }], days: [1, 2, 3, 4, 5, 6].map(n => day(n, 'old' + n)) });
+const ans = (ns, stays = []) => P.cleanPlan({ title: 'y', stays, days: ns.map(n => day(n, 'new' + n)) });
+const show = p => p && p.days.map(d => d.items[0].name).join(' ');
+let bad = 0; const is = (what, got, want) => { if (got !== want) { bad++; console.log(`✗ ${what}\n   got  ${got}\n   want ${want}`); } };
+const old = 'old1 old2 old3 old4 old5 old6', only3 = 'old1 old2 new3 old4 old5 old6';
+is('one day comes back', show(P.tuned(plan, ans([3]), 'วันที่ 3: ลดจำนวนที่เที่ยว')), only3);
+is('one day comes back, free text', show(P.tuned(plan, ans([3]), 'ขอพักบ่ายหน่อย')), only3);
+is('everything rewritten when only day 3 was asked', show(P.tuned(plan, ans([1, 2, 3, 4, 5, 6]), 'แก้วันที่ 3 ให้เบาลง')), only3);
+is('hotel stays when only day 3 was asked', P.tuned(plan, ans([1, 2, 3, 4, 5, 6], [{ name: 'Z', nights: [] }]), 'แก้วันที่ 3').stays[0].name, 'H');
+{ // the chosen city survives a remark
+  const old = { narrow: true, cities: [{ name: 'Tokyo' }], countries: ['JP'], brief: { where: 'โตเกียว' } }, vague = { narrow: false, cities: [], countries: ['JP'], brief: { where: 'ญี่ปุ่น' } };
+  is('city kept', [P.keepCity(old, vague, 'ขอใกล้โรงแรม'), P.keepCity(old, vague, 'ขอเมืองอื่น'), P.keepCity(old, { ...vague, countries: ['KR'] }, 'ไปเกาหลีดีกว่า')].map(x => x.cities.length).join(), '1,0,0');
+}
+{ // one step at a time: where, when, what they like there, places, plan
+  const u = t => ({ role: 'user', text: t, at: 1 }), a = t => ({ role: 'assistant', text: t, at: 1 }), no = { narrow: false, when: 'none' }, ex = { narrow: false, when: 'exact' }, ci = { narrow: true, when: 'none' };
+  const go = (i, ...m) => P.stepOf(m, i), wish = [u('อยากพาลูกไปเที่ยว'), a('ถาม'), u('อยากได้ทริปแบบไหน: ทะเล เกาะ\nขอดูปลายทางที่เหมาะ')], where = [...wish, a('3 ที่'), u('เลือก ภูเก็ต (พักที่ กะตะ)')], when = [...where, a('3 ช่วง'), u('เลือก ต้นกุมภา (2027-02-06 ถึง 2027-02-12)')], ask = [...when, a('ถาม'), u('จะบินช่วงไหน: ไปเช้า กลับค่ำ\nขอเลือกสถานที่ก่อน')];
+  is('steps in order', [go(no, wish[0]), go(no, ...wish), go(no, ...where), go(no, ...when), go(ex, ...ask), go(ex, ...ask, a('x'), u('จัดแผนรายวันให้หน่อย'))].join(), 'wish,where,when,ask,places,plan');
+  is('what is known already is not asked', [go(ci, u('เชียงใหม่')), go({ narrow: true, when: 'exact' }, u('เชียงใหม่ 3-5 ก.พ.')), go({ narrow: true, when: 'month' }, u('เขาใหญ่ เดือนมกรา')), go(no, u('อยากเดินป่า'))].join(), 'when,ask,when,where');
+  is('asking for other dates goes back to dates', go({ narrow: true, when: 'none' }, ...when, a('ถาม'), u('ขอเปลี่ยนวันดีกว่า')), 'when');
+  is('another destination after a pick', [go(no, ...where, a('3 ช่วง'), u('ปลายทาง: ยุโรป')), go(no, ...where, a('3 ช่วง'), u('ปลายทาง: ยุโรป'), a('3 ที่'), u('ไม่แน่ใจ')), go(no, ...where, a('3 ช่วง'), u('ขอดูที่อื่น'), a('3 ที่'), u('เลือก ปารีส (พักที่ x)')), go(ex, ...ask, a('ที่'), u('ขอดูที่อื่นเพิ่ม'))].join(), 'where,where,when,places');
+  is('other dates, twice', [go(ex, ...when, a('ถาม'), u('ขอเปลี่ยนวัน'), a('ช่วง'), u('ขอวันหยุดยาว')), go(ex, ...when, a('ถาม'), u('ขอเปลี่ยนวัน'), a('ช่วง'), u('เลือก ปลายมีนา (2027-03-20 ถึง 2027-03-24)')), go(ex, ...when, a('ถาม'), u('ขอเปลี่ยนวัน'), a('ช่วง'), u('3-9 เมษายน'))].join(), 'when,ask,ask');
+  is('real dates while ticking places', `${go(ex, ...ask, a('ที่'), u('ช่วงเวลา: 5-9 มีนาคม'))} ${go(ex, ...ask, a('ที่'), u('ขอเปลี่ยนวัน'))}`, 'places when');
+  const b = (n, v) => '```' + n + '\n' + JSON.stringify(v) + '\n```', o = b('options', [{ title: 'A' }]), w = b('when', [{ label: 'x', start: '2027-02-06', end: '2027-02-12' }]), pl = b('places', [{ name: 'Alpha', kind: 'sight' }]), q = x => b('ask', [{ id: 'like', q: 'q', type: 'one', choices: [{ label: '1' }, { label: '2' }], ...x }]);
+  is('step shown', [P.stepShown(q({ first: true }), false, false), P.stepShown(o, false, false), P.stepShown(w, true, false), P.stepShown(q({}), true, false), P.stepShown(pl, true, false), P.stepShown(o, false, true)].join(), '0,0,1,2,2,3');
+  is('times to avoid', `${P.parseAvoid(w + '\n' + b('avoid', ['ตรุษจีน', 3]))}|${P.stripBlocks('ครับครับ' + b('avoid', ['x']) + '\nครับ')}`, 'ตรุษจีน|ครับ');
+}
+{ // ticks survive later answers
+  const pl = (...n) => n.map(x => ({ name: x.replace('*', ''), kind: 'sight', pick: x.endsWith('*') }));
+  const first = pl('Alpha park*', 'Beta tower*', 'Gamma zoo', 'Delta lake');
+  let k = P.holdPicks(P.noPicks, 1, first, ['Alpha park', 'Gamma zoo']); k = { ...k, no: ['Beta tower'] };
+  is('a new list keeps my ticks', P.ticksFor(pl('Alpha park', 'Beta tower*', 'Gamma zoo', 'New one', 'New two*'), k, 3).join(), 'Alpha park,Gamma zoo,New two');
+  is('named again comes back', P.ticksFor(pl('Beta tower*'), { ...k, asked: 'ขอ Beta tower กลับมา' }, 3).join(), 'Beta tower');
+  is('left out stays out two lists later', P.ticksFor(pl('Beta tower*'), P.holdPicks(k, 3, pl('Alpha park'), ['Alpha park']), 3).join(), '');
+  const kk = { ...P.holdPicks(P.noPicks, 1, pl('Ueno Park Zoo', 'Ueno Park'), ['Ueno Park Zoo']), no: ['Ueno Park'] };
+  is('a longer name does not tick the shorter', `${P.ticksFor(pl('Ueno Park', 'Ueno Park Zoo'), kk, 3)}|${P.holdPicks(kk, 1, pl('Ueno Park Zoo', 'Ueno Park'), ['Ueno Park Zoo']).no}`, 'Ueno Park Zoo|Ueno Park');
+  is('asked to take out', `${P.keepsTicked('เลือกไว้แล้ว: A\nขอที่ในร่มเพิ่ม')} ${P.keepsTicked('เลือกไว้แล้ว: A\nเอา A ออก')}`, 'true false');
+  is('everything taken out is not ticked again', P.ticksFor(first, P.holdPicks(P.noPicks, 1, first, []), 3).join(), '');
+  is('more keeps what is ticked', P.parsePlaces(P.withTicked('x\n```places\n' + JSON.stringify(pl('New one')) + '\n```', first, ['Gamma zoo'])).map(p => p.name).join(), 'Gamma zoo,New one');
+}
+is('days 2 and 4', show(P.tuned(plan, ans([1, 2, 3, 4, 5, 6]), 'แก้วันที่ 2 กับ 4 หน่อย')), 'old1 new2 old3 new4 old5 old6');
+is('one tick names a day, one does not', show(P.tuned(plan, ans([2, 3]), 'ปรับแผน: วันที่ 3 ตัดเหลือ 3 ที่ / เพิ่มที่ในร่ม')), 'old1 new2 new3 old4 old5 old6');
+is('move between days', show(P.tuned(plan, ans([2, 4]), 'ย้ายสกายทรีไปวันที่ 4')), 'old1 new2 old3 new4 old5 old6');
+is('shorter trip', show(P.tuned(plan, ans([1, 2, 3, 4]), 'ลดเหลือ 4 วัน')), 'new1 new2 new3 new4');
+is('drop a day', show(P.tuned(plan, ans([1, 2, 3, 4, 5]), 'ตัดวันที่ 6 ออก')), 'new1 new2 new3 new4 new5');
+is('trimming day 3 keeps the rest', show(P.tuned(plan, ans([3]), 'ตัดวันที่ 3 ให้เหลือ 2 ที่')), only3);
+is('one more day', show(P.tuned(plan, ans([7]), 'อยู่ต่ออีก 1 วัน')), old + ' new7');
+{ // the fine print of a day
+  const it = (time, name, type = 'sight', x = {}) => ({ time, name, type, place_query: name, ...x });
+  const dd = { date: D(2), theme: '', items: [it('09:00', 'พิพิธภัณฑ์'), it('12:00', 'ร้านจริง', 'food'), it('13:30', 'พักที่โรงแรม', 'rest'), it('16:00', 'สวนน้ำ')] };
+  const raw = { stops: [{ i: 1, end: '11:30', how: 'รถไฟใต้ดินสาย 2 ลงสถานีกลาง ทางออก 4 ราว 20 นาที', tip: 'ดูไดโนเสาร์ก่อน', eat: [{ name: 'ไม่ควรมี' }] }, { i: 2, end: '14:00', eat: [{ name: 'ร้านรอง', what: 'บะหมี่' }, { name: 'ร้านจริง' }] }, { i: 9, tip: 'x' }], cut: 'จุดที่ 4 สวนน้ำ เพราะไกล', tired: 'ข้ามจุดที่ 1 ไปเลย', check: ['เช็กพยากรณ์อากาศ', 'วันปิดของพิพิธภัณฑ์'] };
+  const g = DT.cleanDetail(raw, 'sig', dd);
+  is('no exit numbers, end before the next stop', `${g.stops['พิพิธภัณฑ์'].how} ${g.stops['พิพิธภัณฑ์'].end} ${g.stops['ร้านจริง'].end} ${g.stops['พิพิธภัณฑ์'].eat}`, 'รถไฟใต้ดินสาย 2 ลงสถานีกลาง ราว 20 นาที 11:30 undefined undefined');
+  is('spare places to eat', g.stops['ร้านจริง'].eat.map(e => e.name).join(), 'ร้านรอง');
+  is('names, not numbers', `${g.cut} | ${g.tired} | ${g.check}`, 'สวนน้ำ เพราะไกล | ข้ามพิพิธภัณฑ์ ไปเลย | วันปิดของพิพิธภัณฑ์');
+  is('rest is never what goes', DT.cleanDetail({ ...raw, cut: 'พักที่โรงแรม ถ้าไม่ง่วง' }, 's', dd).cut, undefined);
+  is('nothing readable', DT.cleanDetail({ stops: [] }, 's', dd), null);
+  const moved = [dd.items[3], { ...dd.items[0], time: '10:00' }];
+  is('after a change by hand', JSON.stringify(DT.stopNow(g, moved, 1)), JSON.stringify({ at: '09:00', from: null, tip: 'ดูไดโนเสาร์ก่อน' }));
+  is('measured time wins', DT.howText('นั่งแท็กซี่ราว 45 นาที สะดวกกว่า', { by: 'car' }), 'นั่งแท็กซี่ สะดวกกว่า');
+  is('a train keeps its time', DT.howText('รถไฟใต้ดินสาย 2 ราว 25 นาที', { by: 'car' }), 'รถไฟใต้ดินสาย 2 ราว 25 นาที');
+  is('walking said twice', DT.howText('เดินราว 5 นาที', { by: 'walk' }), undefined);
+  const wish = (next, asked) => P.withWish(plan, next, asked)?.days.map(x => x.wish ?? '-').join('|');
+  is('a wish for day 3 without new stops', wish(null, 'วันที่ 3 ขอนั่งแท็กซี่แทน'), '-|-|วันที่ 3 ขอนั่งแท็กซี่แทน|-|-|-');
+  is('a wish by the name of a stop', wish(null, 'ไป old2 ขอนั่งรถไฟ'), '-|ไป old2 ขอนั่งรถไฟ|-|-|-|-');
+  is('a wish goes with the day that changed', wish(P.tuned(plan, ans([3]), 'ขอพักบ่าย'), 'ขอพักบ่าย'), '-|-|ขอพักบ่าย|-|-|-');
+  is('a question is no wish', P.withWish(plan, null, 'นั่งรถไฟไปยังไง'), null);
+  is('a railway museum is another stop', P.withWish(plan, null, 'เปลี่ยนวันที่ 2 เป็นพิพิธภัณฑ์รถไฟ'), null);
+  const two = { ...plan, stays: [{ name: 'H', nights: [1, 2, 3, 4].map(D) }, { name: 'Z', nights: [D(5)] }] };
+  is('another hotel counts for the morning after', DT.daySig(plan, plan.days[5]) === DT.daySig(two, two.days[5]), false);
+  is('other words for the same people', DT.daySig(plan, plan.days[0], 'ผู้ใหญ่ 2 ลูก 4 ขวบ') === DT.daySig(plan, plan.days[0], '3 คน มีเด็กเล็ก'), true);
+  is('no wish in other words', P.withWish(plan, null, 'ขอบคุณครับ'), null);
+}
+{
+  const u = text => ({ role: 'user', text }), a = text => ({ role: 'assistant', text }), o = a('x\n```options\n[{"title":"T","base":"B","lat":1,"lon":1}]\n```'), at = c => c.indexOf(P.cardsAnswer(c));
+  is('words alone keep the cards', at([u('q'), o, u('ขอบคุณ'), a('ครับ')]), 1);
+  is('cards that were used stay away', at([u('q'), o, u('เลือก T (พักที่ B)'), a('ครับ')]), -1);
+}
+is('a stray date is refused', P.tuned(plan, P.cleanPlan({ stays: [], days: [day(9, 'q')] }), 'ขอพักบ่าย'), null);
+is('6 days 5 nights is not day 5', show(P.tuned(plan, ans([1, 2]), 'ทริป 6 วัน 5 คืนนี้ขอเบาลง')), 'new1 new2 old3 old4 old5 old6');
+// ---- talking about places ----
+is('another cafe is not this one', [['Rootser Khaoyai', 'Rootser Khaoyai'], ['Zzqx Cafe 9981', '9981 Coffee Cafe'], ['Cafe Rootser', 'ROOTSER'], ['สวนสัตว์เปิดเขาเขียว', 'สวนสัตว์เปิดเขาเขียว']].map(([a, b]) => G.sameName(a, b)).join(), 'true,false,true,true');
+is('Thai names', [['บ้านนอกคอกนา', 'บ้านไม้ชายน้ำ'], ['บ้านนอกคอกนา', 'บ้านนอกคอกนา เขาใหญ่ Baannokkokna Khaoyai'], ['ร้านอาหารบ้านไม้ชายน้ำ', 'บ้านไม้ชายน้ำ'], ['ครัวเขาใหญ่', 'ครัวเขาใหญ่'], ['ภิรมย์คาเฟ่', 'ภิรมย์ คาเฟ่'], ['อุทยานแห่งชาติเขาใหญ่', 'อุทยานแห่งชาติเขาใหญ่'], ['ไร่สุวรรณ', 'ไร่ข้าวโพดสุวรรณ'], ['PB Valley', 'พีบี วัลเล่ย์'], ['ฟาร์มโชคชัย', 'ฟาร์มโชคชัย 3'], ['คาเฟ่ อเมซอน', 'Cafe Amazon ปากช่อง'], ['พรีโม่ พิอาซซ่า', 'พรีโมเพียซซ่า เขาใหญ่'], ['สเต็กลุงใหญ่', 'พี่ใหญ่สเต็ก'], ['ครัวคุณย่า', 'ครัวคุณแม่'], ['โรงแรมดุสิต', 'โรงแรมสยาม']].map(([a, b]) => G.alikeThai(a, b)).join(), 'false,true,true,true,true,true,true,true,true,true,true,false,false,false');
+is('looked up by the Thai name in Thailand only', `${G.mapQuery({ name: 'บ้านนอกคอกนา', area: 'ปากช่อง', place_query: 'Baan Mai Chay Nam', lat: 14.7, lon: 101.4 })}|${G.mapQuery({ name: 'วัดเซ็นโซจิ', place_query: 'Senso-ji, Tokyo', lat: 35.7, lon: 139.8 })}`, 'บ้านนอกคอกนา ปากช่อง|Senso-ji, Tokyo');
+is('maps link with a pin', JSON.stringify(K.readMapsUrl('https://www.google.com/maps/place/Rootser+Khaoyai/@14.5,101.4,17z/data=!3m1!4b1!3d14.5123!4d101.4321?entry=ttu')), '{"name":"Rootser Khaoyai","lat":14.5123,"lon":101.4321}');
+is('maps link with a query', K.readMapsUrl('https://maps.google.com/?q=Rootser+Khaoyai&ftid=0x1:0x2').name, 'Rootser Khaoyai');
+is('the link an iPhone shares', K.readMapsUrl('https://maps.google.com?q=G9R8+92+Rootser+Khaoyai+Mu+Si,+Pak+Chong+District&ftid=0x1:0x2&g_st=il').name, 'Rootser Khaoyai Mu Si, Pak Chong District');
+is('a bare position is no name', K.readMapsUrl('https://maps.google.com/?q=14.5,101.4'), null);
+is('a short link says nothing by itself', K.readMapsUrl('https://maps.app.goo.gl/abc?g_st=il'), null);
+const plain = { read: false, searched: false, pins: [], earlier: [], list: [{ name: 'Rootser', kind: 'sight' }] }, spoke = (places, say = 'ดีมากครับ', x = {}) => K.cleanTalk({ mode: 'talk', places, say, next: [], ...x }, plain);
+const guess = spoke([{ name: 'Rootser', asked: true, facts: [], know: 2, kind: 'food', fit: 'ดีมาก' }], 'Rootser เป็นคาเฟ่ที่ดีมากครับ');
+is('no facts: nothing is claimed', [guess.places[0].src, guess.places[0].fit, guess.places[0].kind, guess.say.includes('ไม่มีข้อมูล'), guess.say.includes('ดีมาก')].join(), 'none,,sight,true,false');
+is('unknown and not asked for: left out', spoke([{ name: 'A1', know: 1, facts: ['x'], asked: false }, { name: 'B1', know: 2, facts: ['x'], asked: false }]).places.map(p => p.name).join(), 'B1');
+is('an unknown place is never the pick', spoke([{ name: 'A1', know: 0, asked: true }, { name: 'B1', know: 2, facts: ['x'] }], 'x', { pick: 'A1' }).pick, undefined);
+is('the user is believed about what it is', spoke([{ name: 'A1', know: 0, asked: true, told: true, kind: 'food' }]).places[0].src, 'user');
+is('what a page said is remembered', K.cleanTalk({ places: [{ name: 'Rootser', know: 0, asked: true, kind: 'food' }], say: 'x' }, { ...plain, earlier: [{ name: 'Rootser', src: 'link', facts: ['สนามเด็กเล่น'], kind: 'sight' }] }).places.map(p => [p.src, p.kind, p.facts].join()).join(), 'link,sight,สนามเด็กเล่น');
+is('praise for a place only the user knows is dropped', spoke([{ name: 'A1', know: 2, facts: ['x'], asked: true, told: true }], 'A1 สนุกมาก').say.includes('สนุกมาก'), false);
+is('hours from memory carry a warning', spoke([{ name: 'B1', know: 2, facts: ['x'] }], 'ปิดทุกวันจันทร์ครับ').say.includes('ความจำของ AI'), true);
+is('an unknown place is not recommended without a card', (x => [x.ghosts?.join(), x.say.includes('Happy Farm')].join())(spoke([{ name: 'Happy Farm', know: 1, facts: [], asked: false }], 'ผมเลือก Happy Farm ครับ')), 'Happy Farm,false');
+is('Thai typed right after a link', K.linksIn('https://maps.app.goo.gl/abcที่นี่ดีไหม').join(), 'https://maps.app.goo.gl/abc');
+is('a request is not a talk', K.cleanTalk({ mode: 'act' }, plain), null);
+is('question or not', ['Rootser ดีมั้ย', 'https://a.b/c', 'ขอพักบ่าย', 'เพิ่มวันที่ 3'].map(K.isTalk).join(), 'true,true,false,false');
+const mixed = P.fixKinds('x\n```places\n[{"name":"Rootser","kind":"food"},{"name":"B","kind":"food"}]\n```\n```json\n{"days":[{"date":"2027-01-01","items":[{"name":"Rootser","type":"food"},{"name":"Rootser","type":"hotel"}]}]}\n```', [{ name: 'Rootser', kind: 'sight' }]);
+is('a restaurant named after a sight stays one', P.fixKinds('```places\n[{"name":"Asakusa Imahan","kind":"food"}]\n```', [{ name: 'Asakusa', kind: 'sight' }]).includes('food'), true);
+is('a talk also covers the longer name', P.fixKinds('```places\n[{"name":"Rootser Khaoyai","kind":"food"}]\n```', [{ name: 'Rootser', kind: 'sight', loose: true }]).includes('sight'), true);
+is('kinds follow the talk', [...mixed.matchAll(/"(?:kind|type)":"(\w+)"/g)].map(m => m[1]).join(), 'sight,food,sight,hotel');
+const say = (role, text) => ({ role, text, at: 1 }), fenced = p => 'ok\n```json\n' + JSON.stringify(p) + '\n```';
+const one = P.cleanPlan({ title: 'x', stays: [], days: [day(3, 'new3')] });
+const lost = [say('user', 'q'), say('assistant', fenced(plan)), say('user', 'วันที่ 3 เบาลง'), say('assistant', fenced(one)), say('user', 'โชว์วันที่เหลือมาด้วย')];
+is('lost days come back', show(P.showPlan(lost, one)?.plan), only3);
+is('show the plan again', show(P.showPlan([...lost.slice(0, 2), say('user', 'ขอดูแผนทั้งหมดหน่อย')], plan)?.plan), old);
+is('a change is not a show request', P.showPlan([...lost.slice(0, 2), say('user', 'ขอเปลี่ยนโรงแรมทั้งหมด')], plan), null);
+is('a question is not a show request', P.showPlan([...lost.slice(0, 2), say('user', 'ขอดูร้านอาหารใกล้โรงแรมทั้งหมด')], plan), null);
+for (const t of ['ขอตื่นสายทุกวัน', 'เอาคาเฟ่ทุกวัน', 'ขอที่ในร่มทั้งหมด', 'ขอเวลานอนกลางวันทุกวัน', 'ขอทะเลวันอื่น']) is(`goes to the AI: ${t}`, P.showPlan([...lost.slice(0, 2), say('user', t)], plan), null);
+for (const t of ['ขอแผนเดิม', 'เอาแผนเดิมกลับมา']) is(`one version back: ${t}`, show(P.showPlan([...lost.slice(0, 4), say('user', t)], one)?.plan), old);
+const all = 'new1 new2 new3 new4 new5 new6';
+for (const t of ['ลดจาก 6 วันเหลือ 4 วัน', 'เปลี่ยนจาก 6 วันเป็น 4 วัน', 'ขอแค่ 4 วัน', 'เหลือสี่วัน', 'ตัดวันที่ 5 กับ 6 ออก', 'ลด 2 วัน', 'เหลือ 3 คืน']) is(`shorter: ${t}`, show(P.tuned(plan, ans([1, 2, 3, 4]), t)), 'new1 new2 new3 new4');
+for (const t of ['กลับเร็วขึ้น 1 วัน', 'เอาวันที่ 6 ออก', 'ขอลดวันลงหน่อย']) is(`one day less: ${t}`, show(P.tuned(plan, ans([1, 2, 3, 4, 5]), t)), 'new1 new2 new3 new4 new5');
+for (const t of ['ลดวันที่ 3 ให้เบาลง', 'เพิ่มวันที่ 3 อีกที่', 'เปลี่ยนวันที่ 3 วันเดียว', 'วันที่ 3: เปลี่ยนเป็นที่ในร่มเป็นหลัก']) is(`only day 3: ${t}`, show(P.tuned(plan, ans([1, 2, 3, 4, 5, 6]), t)), only3);
+is('one day never replaces the trip', show(P.tuned(plan, ans([3]), 'ลดวันที่ 3 ให้เบาลง')), only3);
+is('put somewhere else', show(P.tuned(plan, ans([3, 5]), 'เอาวัดอรุณไปไว้วันที่ 5')), 'old1 old2 new3 old4 new5 old6');
+is('a stop moved within the trip', show(P.tuned(plan, ans([2, 3]), 'เลื่อนวัดไปวันที่ 3')), 'old1 new2 new3 old4 old5 old6');
+for (const [t, ns] of [['เลื่อนไปอีก 1 วัน', [2, 3, 4, 5, 6, 7]], ['เปลี่ยนวันเดินทาง 2027-04-04 ถึง 2027-04-09', [4, 5, 6, 7, 8, 9]], ['ช่วงเวลา: 4–7 เม.ย. 2027', [4, 5, 6, 7]]]) is(`other dates: ${t}`, show(P.tuned(plan, ans(ns), t)), ns.map(x => 'new' + x).join(' '));
+is('all days', show(P.tuned(plan, ans([1, 2, 3, 4, 5, 6]), 'ขอตื่นสายทุกวัน')), all);
+for (const [t, yes] of [['แก้วันที่ 2 ให้เบาลงหน่อย', true], ['ขอพักบ่าย', false], ['วันที่ 2 แม่มาด้วย', false], ['ตัดวันที่ 6 ออก', false], ['เลื่อนเป็นวันที่ 5 เม.ย.', false], ['วันที่ 3 งบไม่เกิน 2000 บาท', false]]) is(`only days: ${t}`, P.onlyDays(t, plan), yes);
+const H = load('geo/home.ts', { './zones.json': require('../src/lib/geo/zones.json') });
+const bkk = H.homeSpot('Asia/Bangkok');
+is('Bangkok to Shanghai', H.going(bkk, { lat: 31.2, lon: 121.5, country: 'CN' }).text, 'บิน 4½ ชม.');
+is('Bangkok to Tokyo', H.going(bkk, { lat: 35.7, lon: 139.7, country: 'JP' }).text, 'บิน 6½ ชม.');
+is('Bangkok to Khao Yai', H.going(bkk, { lat: 14.44, lon: 101.37, country: 'TH' }).text, 'รถ 2½ ชม.');
+const L = load('geo/layout.ts');
+for (const [name, pts] of Object.entries({ near: [[34.69, 135.5], [35.01, 135.77], [34.68, 135.83]], same: [[31.23, 121.47], [31.3, 120.6], [30.27, 120.15]], far: [[13.7, 100.5], [35.7, 139.7], [51.5, 0]] })) for (const w of [333, 390]) for (const h of [170, 230]) {
+  const f = L.fitFlat([bkk, ...pts.map(([lat, lon]) => ({ lat, lon }))], w, h, { top: 56, right: 44, bottom: 44, left: 44 }, 1.5);
+  const dots = pts.map(([lat, lon]) => f.xy({ lat, lon })), b = L.placeLabels([...dots.map(d => ({ ...d, w: 150, h: 28 })), { ...f.xy(bkk), w: 60, h: 20 }], [...dots, f.xy(bkk)], w, h);
+  b.forEach((x, i) => { if (x.x < 0 || x.y < 0 || x.x + x.w > w || x.y + x.h > h) is(`${name} ${w}×${h} label inside`, 'outside', 'inside'); b.slice(i + 1).forEach(y => { if (x.x < y.x + y.w && y.x < x.x + x.w && x.y < y.y + y.h && y.y < x.y + x.h) is(`${name} ${w}×${h} labels`, 'overlap', 'apart'); }); });
+}
+const O = load('outing.ts', { './geo/home': H });
+const tokyo = { lat: 35.69, lon: 139.7 };
+is('a park across town', O.outing(2, O.roughMinutes(tokyo, { lat: 35.715, lon: 139.797 })).verdict, 'ราวครึ่งเช้าหรือครึ่งบ่าย');
+is('Fuji from Tokyo', O.outing(3, O.roughMinutes(tokyo, { lat: 35.5, lon: 138.76 })).verdict, 'เกือบทั้งวัน');
+is('another region is no outing', O.roughMinutes(tokyo, { lat: 43.06, lon: 141.35 }), null);
+// ---- flights ----
+const TYO = { lat: 35.69, lon: 139.7, country: 'JP' }, PAR = { lat: 48.86, lon: 2.35, country: 'FR' }, KY = { lat: 14.44, lon: 101.37, country: 'TH' };
+const tell = t => t && `${T.clock(t.arrive)}+${t.shift} free ${T.clock(t.free)} go ${T.clock(t.go)} (${t.first}/${t.last})`;
+is('Tokyo, no ticket', tell(T.travel(bkk, TYO, [], D(1))), '17:25+0 free 19:25 go 11:30 (0/1)');
+is('Tokyo, by night', tell(T.travel(bkk, TYO, [`${T.FLIGHT_Q}: บินกลางคืนทั้งไปและกลับ`], D(1))), '07:55+1 free 09:55 go 19:30 (4/4)');
+is('Tokyo, typed times', tell(T.travel(bkk, TYO, [`${T.FLIGHT_Q}: ถึง 14:30 กลับ 17:00`], D(1))), '14:30+0 free 16:30 go 13:30 (1/1)');
+is('Paris goes overnight', T.travel(bkk, PAR, [], D(1)).shift, 1);
+is('Khao Yai by car', T.travel(bkk, KY, [], D(1)).by, 'drive');
+const have = V.cleanHave({ where: 'โตเกียว', flights: [{ dir: 'out', code: 'TG640', from: 'กรุงเทพ', to: 'โตเกียว', dep: D(1) + 'T22:10', arr: D(2) + 'T06:20' }, { dir: 'back', code: 'TG641', dep: D(6) + 'T17:30', arr: D(6) + 'T22:30' }],
+  stays: [{ name: 'Gracery', area: 'ชินจูกุ', in: D(2), out: D(4) }], items: [{ day: 3, time: '9:30', name: 'วัดเซ็นโซจิ', type: 'sight' }, { name: 'teamLab Planets', type: 'sight' }] });
+const said = [V.haveMessage(have)];
+is('the message gives the details back', JSON.stringify(V.parseHave(said)), JSON.stringify(have));
+is('trip dates from the tickets', JSON.stringify(V.haveDates(have)), JSON.stringify({ start: D(1), end: D(6) }));
+is('Tokyo, with tickets', tell(T.travel(bkk, TYO, said, D(1))), '06:20+1 free 08:20 go 14:00 (4/2)');
+is('a time typed later corrects the ticket', T.clock(T.travel(bkk, TYO, [...said, 'เที่ยวบินขากลับเปลี่ยน กลับ 20:00'], D(1)).go), '16:30');
+const mk = (time, name, type = 'sight', x = {}) => ({ time, name, place_query: name, type, lat: null, lon: null, ...x });
+const full = P.cleanPlan({ title: 'x', stays: [{ name: 'AI Hotel', area: '', nights: [1, 2, 3, 4, 5].map(D) }], days: [1, 2, 3, 4, 5, 6].map(n => ({ date: D(n), theme: '', items: [mk('09:00', 'a' + n), mk('13:00', 'b' + n, 'food'), mk('16:00', 'c' + n), mk('20:00', 'เช็กอิน AI Hotel', 'hotel')] })) });
+const names = p => p.days.map(d => d.items.map(x => x.name.split(' ')[0]).join(','));
+const w = V.fitHave(full, have);
+is('own stop on its day and time', w.days[2].items.map(x => x.time + x.name).slice(0, 2).join(), '09:00a3,09:30วัดเซ็นโซจิ');
+is('own stop without a day is in the plan', w.days.flatMap(d => d.items).filter(x => x.name === 'teamLab Planets' && x.fixed).length, 1);
+is('booked room on its nights', w.stays.map(s => s.name + s.nights.length).join(), 'AI Hotel3,Gracery2');
+is('doing it twice changes nothing', JSON.stringify(V.fitHave(w, have)), JSON.stringify(w));
+const hand = { start: w.start, end: w.end, stays: w.stays, days: w.days.map(d => ({ ...d, items: [...d.items] })) };
+is('an unchanged trip keeps all its tickets', V.haveNow(have, hand).items.length + V.haveNow(have, hand).flights.length, have.items.filter(i => w.days.some(d => d.items.some(x => x.fixed && x.name === i.name))).length + have.flights.length);
+{ const from = hand.days.findIndex(d => d.items.some(x => x.fixed && have.items.some(i => i.name === x.name && (i.date || i.day)))), x = hand.days[from].items.find(y => y.fixed && have.items.some(i => i.name === y.name && (i.date || i.day))), to = from ? 0 : 1;
+  hand.days[from].items = hand.days[from].items.filter(y => y !== x); hand.days[to].items.push(x);
+  is('a stop moved by hand stays there', V.haveNow(have, hand).items.find(i => i.name === x.name)?.date, hand.days[to].date);
+  is('also after the plan is fitted again', V.fitHave({ ...w, days: hand.days }, V.haveNow(have, hand)).days.findIndex(d => d.items.some(y => y.name === x.name)), to);
+  hand.days[to].items = hand.days[to].items.filter(y => y !== x);
+  is('a stop deleted by hand does not come back', V.haveNow(have, hand).items.some(i => i.name === x.name), false);
+  is('old flights go when the dates change', V.haveNow(have, { ...hand, start: '2030-01-01', end: '2030-01-05' }).flights.filter(f => f.dir !== 'other').length, 0); }
+is('taken off the list, out of the plan', JSON.stringify(V.fitHave(w, { ...have, items: [] }, have).days.flatMap(d => d.items).filter(x => x.fixed)), '[]');
+const f = T.fitTravel(w, T.travel(bkk, TYO, said, D(1)), 'โตเกียว');
+is('flight day holds only the flight', names(f)[0], 'บินไปโตเกียว');
+is('nothing after leaving for the airport', f.days[5].items.map(x => x.time).join(), '09:00,13:00,13:30,14:00');
+is('sights moved, not lost', ['a1', 'c1', 'c6'].every(n => f.days.slice(1, 5).some(d => d.items.some(x => x.name === n))), true);
+is('fitting twice changes nothing', JSON.stringify(T.fitTravel(f, T.travel(bkk, TYO, said, D(1)), 'โตเกียว')), JSON.stringify(f));
+is('no room on the night in the plane', f.stays.flatMap(s => s.nights).includes(D(1)) + ' ' + P.cleanPlan(f).stays.flatMap(s => s.nights).includes(D(1)), 'false false');
+const late = T.wholeTrip({ ...full, days: full.days.slice(1) }, D(1), D(6));
+is('a plan that starts on landing gets its first day back', late.days.length + late.days[0].date + late.days[1].items.length, '6' + D(1) + '4');
+// ---- found in review ----
+is('own stops from an earlier chat stay when a room is added', V.fitHave(w, V.cleanHave({ stays: [{ name: 'Z' }] })).days.flatMap(d => d.items).filter(x => x.fixed).length, 2);
+is('what was said about flying', T.flightWords(['โตเกียว', `${T.FLIGHT_Q}: ไปเช้า กลับค่ำ\nงบ: 3`, 'เที่ยวบินกลับ 20:00']), `${T.FLIGHT_Q}: ไปเช้า กลับค่ำ\nเที่ยวบินกลับ 20:00`);
+const backOnly = T.travel(bkk, TYO, [V.haveMessage(V.cleanHave({ flights: [{ dir: 'back', dep: D(6) + 'T17:30' }] }))], D(1));
+is('only the way back is known', [backOnly.outKnown, backOnly.backKnown].join(), 'false,true');
+is('a saved trip keeps its first day', names(T.fitTravel(full, { ...backOnly, skipOut: true }, 'x'))[0], names(full)[0]);
+is('no undefined in the order', /undefined|\$\{/.test(T.travelOrder({ ...backOnly, skipOut: true }, 6, D(1), D(6)) + T.travelOrder({ ...backOnly, skipBack: true }, 6)), false);
+const part = P.cleanPlan({ ...full, saved: true, stays: [{ name: 'H', area: '', nights: [D(1), D(2)] }] });
+is('a room for two nights stays so', P.tuned(part, P.cleanPlan({ ...part }), 'ขอเบาลง').stays[0].nights.length, 2);
+const car = T.travel(bkk, KY, [], D(1)), drove = T.fitTravel(full, car, 'เขาใหญ่');
+is('driving, fitted twice', JSON.stringify(T.fitTravel(drove, car, 'เขาใหญ่')), JSON.stringify(drove));
+const room = V.cleanHave({ stays: [{ name: 'H', in: D(3), out: D(5) }] }), typedT = `${T.FLIGHT_Q}: ถึง 14:30 กลับ 17:00`;
+is('typed times stay when a room is added', tell(T.travel(bkk, TYO, [typedT, V.haveMessage(room)], D(1))), '14:30+0 free 16:30 go 13:30 (1/1)');
+is('typed times in the same message', tell(T.travel(bkk, TYO, [`${typedT}\n${V.haveMessage(room)}`], D(1))), '14:30+0 free 16:30 go 13:30 (1/1)');
+is('fewer days', T.wholeTrip(full, D(1), D(4)).days.length + ' ' + T.wholeTrip(full, D(1), D(4)).stays[0].nights.length, '4 3');
+const two = V.cleanHave({ items: [{ day: 2, name: 'ช้อปปิ้งชินจูกุ' }, { day: 3, name: 'ช้อปปิ้งชินจูกุ' }, { day: 4, name: 'วัดเซ็นโซจิ' }, { day: 5, name: 'ถนนนากามิเสะ วัดเซ็นโซจิ' }] }), t2 = V.fitHave(full, two);
+is('stops with the same name on other days', t2.days.map(d => d.items.filter(x => x.fixed).length).join(), '0,1,1,1,1,0');
+is('and again', JSON.stringify(V.fitHave(t2, two)), JSON.stringify(t2));
+is('they survive tuning', V.keepMine(t2, full, 'เบาลง').days.map(d => d.items.filter(x => x.fixed).length).join(), '0,1,1,1,1,0');
+const early = T.fitTravel({ ...full, days: full.days.map((d, i) => (i ? d : { ...d, items: [mk('09:00', 'เช้าเกินไป')] })) }, T.travel(bkk, TYO, [typedT], D(1)), 'x', [D(1)]);
+is('tuning the first day loses no sight', early.days.flatMap(d => d.items).filter(x => x.name === 'เช้าเกินไป').length, 1);
+const mid = T.fitTravel(full, { ...T.travel(bkk, TYO, said, D(1)), back: 30, go: 30 - 210, last: 0 }, 'โตเกียว');
+is('a flight just after midnight: leave the evening before', names(mid)[4].endsWith('ไปสนามบิน') + ' ' + mid.days[5].items.length, 'true 1');
+is('own stop survives tuning', V.keepMine(w, full, 'วันที่ 3 เบาลง').days[2].items.some(x => x.name === 'วัดเซ็นโซจิ'), true);
+is('own stop goes when asked', V.keepMine(w, full, 'ตัดวัดเซ็นโซจิออก').days[2].items.some(x => x.name === 'วัดเซ็นโซจิ'), false);
+is('minutes written as hours', [2, 180, 0, 'x', 10].map(P.visitHours).join(), '2,3,,,10');
+is('half hours', [20, 30, 95, 120].map(O.roughHours).join().replace(/\u00a0/g, ' '), '20 นาที,30 นาที,1½ ชม.,2 ชม.');
+// Asking the models: nobody is waited for.
+(async () => {
+  const A = load('ai.ts', { 'expo/fetch': {} }), sleep = ms => new Promise(r => setTimeout(r, ms));
+  const line = ['a', 'b', 'a', 'b', 'c'].map(model => ({ model, search: false })), opt = { quiet: 60, stall: 80, silent: 400, limit: 1500 };
+  const go = async (script, o = {}) => { const used = [], t = Date.now(); const said = [];
+    const v = await A.race(line, async (a, sig, word) => { const n = used.push(a.model); const r = await script(a.model, n, () => { const y = word(); if (y) said.push(a.model + n); return y; }, sig); return r ?? a.model + n; }, { ...opt, ...o }).catch(e => `error ${e.status ?? e.message}`);
+    await sleep(120); return { v, used: used.join(''), said: [...new Set(said)].join(), ms: Date.now() - t - 120 }; };
+  const E = st => { throw new A.AiError('x', st); };
+  let r = await go(async (m, n, word) => { word(); });
+  is('quick answer: one request', `${r.v} ${r.used}`, 'a1 a');
+  r = await go(async (m, n, word) => { if (n === 1) await sleep(900); word(); });
+  is('silent model: the next one answers', `${r.v} ${r.used} ${r.said}`, 'b2 ab b2'); is('and soon', r.ms < 300, true);
+  r = await go(async (m, n, word) => { if (n === 1) await sleep(75); if (n === 2) await sleep(50); word(); await sleep(50); word(); });
+  is('first to write finishes alone', `${r.v} ${r.said}`, 'a1 a1');
+  r = await go(async (m, n, word) => { word(); if (n === 1) await sleep(900); word(); });
+  is('stalled halfway: the next one takes over', `${r.v} ${r.used}`, 'b2 ab');
+  r = await go(async (m, n) => { if (n < 3) E(503); });
+  is('overloaded twice', `${r.v} ${r.used}`, 'a3 aba');
+  r = await go(async m => { if (m === 'a') E(429); if (m === 'b') E(503); });
+  is('used-up model is not asked again', `${r.v} ${r.used}`, 'c4 abbc');
+  r = await go(async () => E(400));
+  is('bad key stops at once', `${r.v} ${r.used}`, 'error 400 a');
+  r = await go(async () => { await sleep(3000); }, { limit: 350 });
+  is('gives up in the end, never more than three at once', `${r.v} ${r.used}`, 'error AI unavailable aba');
+  r = await go(async (m, n) => { if (n < 4) await sleep(3000); });
+  is('three hang: a fourth is asked', `${r.v} ${r.used}`, 'b4 abab');
+  r = await go(async () => { throw new Error('offline'); });
+  is('offline fails fast', `${r.v} ${r.ms < 300}`, 'error offline true');
+  // Letters of another script in a Thai answer.
+  const mend = async (said, t) => { let n = 0; const L = load('letters.ts', { './ai': { generate: async () => { n++; if (!said) throw new Error('busy'); return { text: JSON.stringify(said) }; } } }); return `${await L.mendLetters('k', t)} ${n}`; };
+  const odd = 'ไปหยางمينชาน\n```options\n[{"title":"ไทเป (หยางمينชาน)","base":"ซีเหมิน"}]\n```';
+  is('written again in Thai', await mend(['ไปหยางหมิงซาน', 'ไทเป (หยางหมิงซาน)'], odd), odd.replace(/หยางمينชาน/g, 'หยางหมิงซาน') + ' 1');
+  is('taken out when that fails', await mend(null, odd), odd.replace(/مين/g, '') + ' 1');
+  is('a bad correction is not used', await mend(['x"y', 'ไทเป (หยางمชาน)'], odd), odd.replace(/مين/g, '') + ' 1');
+  is('JSON stays readable around \\n', await mend(['หยางหมิงซาน'], '{"a":"วันแรก\\nหยางمينชาน","place_query":"浅草寺"}'), '{"a":"วันแรก\\nหยางหมิงซาน","place_query":"浅草寺"} 1');
+  is('wide signs become ordinary ones', await mend(null, '10～17° 10：00 25㎡ 天'), '10–17° 10:00 25㎡  1'.replace('  1', '  1').replace('㎡  1', '㎡  1'));
+  const clean = 'บิน 4½ ชม. – ฿5,000 · 10–17° ✓ Sensō-ji “ดี” ๆ … 🌸'; is('clean text is left alone', await mend(null, clean), clean + ' 0');
+  // Photos: only from an article about something in the right spot.
+  const store = {}, asked = [];
+  const pages = [{ title: 'Tokyo Skytree', thumbnail: { source: 'sky.jpg' }, pageimage: 'Sky.jpg', coordinates: [{ lat: 35.71, lon: 139.81 }] }, { title: 'Phoenix', thumbnail: { source: 'wrong.jpg' }, coordinates: [{ lat: 33.4, lon: -112 }] }, { title: 'Nowhere', missing: true }];
+  global.fetch = async u => { asked.push(u); return { ok: true, json: async () => ({ query: /commons/.test(u) ? { pages: [{ title: 'File:Sky.jpg', imageinfo: [{ url: 'big.jpg', descriptionurl: 'p', extmetadata: { Artist: { value: '<b>Ann</b>' }, LicenseShortName: { value: 'CC0' } } }] }] } : { redirects: [{ from: 'Skytree', to: 'Tokyo Skytree' }], pages } }) }; };
+  const W = load('wiki.ts', { 'react-native': { Platform: { OS: 'web' } }, './geo/home': H, './storage': { loadJSON: async (k, d) => store[k] ?? d, saveJSON: async (k, v) => { store[k] = v; } } });
+  const near = { lat: 35.7, lon: 139.8 }, want = [{ name: 'S', wiki: 'Skytree', ...near }, { name: 'P', wiki: 'Phoenix', ...near }, { name: 'N', wiki: 'Nowhere', ...near }, { name: 'X', wiki: 'Skytree' }];
+  is('photo by redirect, none from elsewhere', JSON.stringify(Object.entries((await W.thumbs(want)).got).map(([k, v]) => k + v.thumb)), '["Ssky.jpg"]');
+  const again = (await W.thumbs(want.slice(0, 1))).got; is('kept on the phone, two requests in all', `${asked.length} ${again.S.lead.by} ${again.S.lead.licence}`, '2 Ann CC0');
+  is('found again by its name, written another way', (await W.thumbs([{ name: 'S', ...near }])).got.S?.thumb, 'sky.jpg');
+  { const f = global.fetch; let n = 0; global.fetch = async () => { n++; return { ok: false, status: 429, headers: { get: () => '20' } }; };
+    const got = await new Promise(r => { const end = W.watchThumbs([{ name: 'Q', wiki: 'Q', ...near }], x => { setTimeout(() => end(), 0); r(x); }); });
+    await W.thumbs([{ name: 'Q2', wiki: 'Q2', ...near }]); is('busy: told at once, and not asked again while it says to wait', `${Object.keys(got).length} ${n}`, '0 1'); global.fetch = f; }
+  for (const [title, q, area, yes] of [['Shibuya', 'Ichiran, Shibuya, Tokyo, Japan', 'ชิบูยา', false], ['Shibuya Crossing', 'Shibuya Crossing, Shibuya, Tokyo', '', true], ['Ueno', 'Ueno Zoo Tokyo Japan', 'Ueno', false], ['Ueno Zoo', 'Ueno Zoo Tokyo Japan', 'Ueno', true], ['Tokyo', 'Ichiran Shibuya Tokyo', '', false], ['Sensō-ji', 'Senso-ji Temple, Tokyo', '', true]]) is(`article ${title} for ${q}`, W.about(title, { name: '', place_query: q, area }), yes);
+  r = await go(async m => { if (m === 'a') E(404); });
+  is('a model that is gone does not stop the others', `${r.v} ${r.used}`, 'b2 ab');
+  // An answer may not say more than it did.
+  for (const [t, yes] of [['กำลังปรับรายละเอียดคาเฟ่ในวันที่ 18 ให้เรียบร้อยครับ', true], ['ผมเพิ่ม Yellow Submarine Coffee Tank ให้ในวันที่ 18 เรียบร้อยแล้วครับ', true], ['ขออภัยครับ ผมใส่ร้านให้แล้วครับ', true], ['แนะนำให้เปลี่ยนไปเที่ยวในร่มแทนครับ', false], ['วันที่ 2 เดินไม่ไกล เหมาะกับเด็กเล็กครับ', false], ['ผมไม่รู้จักคาเฟ่แถวนั้นที่ยืนยันได้ ยังไม่ได้แก้แผนครับ', false], ['แผนวันที่ 2 จัดไว้ให้เดินน้อยแล้วครับ', false], ['กาแฟแก้วละ 500 เยน รวมภาษีแล้วครับ', false], ['ร้านแนะนำคือ Ichiran กินเสร็จแล้วเดินต่อ 5 นาทีครับ', false], ['นำร่มไปด้วยครับ', false], ['เอารถเข็นเด็กไปได้ครับ', false], ['นำ PB Valley ออกให้เรียบร้อยแล้วครับ', true]]) is(`claims a change: ${t}`, P.claimsChange(t), yes);
+  const said = 'ผมเพิ่ม Yellow Submarine Coffee Tank ให้แล้วครับ', with3 = { ...plan, days: plan.days.map((d, i) => (i === 2 ? { ...d, items: [...d.items, { ...d.items[0], time: '10:00', name: 'Yellow Submarine Coffee Tank' }] } : d)) };
+  is('named but not in the plan', P.notPutIn(said, plan).join(), 'Yellow Submarine Coffee Tank'); is('named and in the plan', P.notPutIn(said, with3).length, 0);
+  is('asked where it is', /วัน 3 เวลา 10:00/.test(P.whereIs(said, 'ไม่เห็นมีเลย', with3)), true); is('not there: no pointing', P.whereIs(said, 'ไม่เห็นมีเลย', plan), null);
+  is('what changed, counted', P.changeNote(plan, with3), 'วัน 3: เพิ่ม Yellow Submarine Coffee Tank');
+  is('a landmark is not a stop', P.notPutIn('เพิ่มคาเฟ่ใกล้ Tokyo Station ให้แล้วครับ', plan).length, 0); is('nor is it where the cafe is', P.whereIs('ผมเพิ่มคาเฟ่ใกล้ Yellow Submarine Coffee Tank ให้แล้วครับ', 'ไม่เห็นคาเฟ่เลย', with3), null);
+  // A whole turn: the model claims a cafe twice over; the plan and the words must agree in the end.
+  const turn = async (first, fixed, ask) => { const Q = {}, w = { ...also, './planner': Q, './ai': { AiError: Error, MODELS: ['a'], stream: async () => ({ text: first, model: 'a' }), generate: async (k, s, t) => { if (!/FIX|คำตอบก่อนหน้านี้/.test(t.at(-1).text)) throw new Error('busy'); if (!fixed) throw new Error('busy'); return { text: JSON.stringify(fixed) }; } }, './letters': { hasOdd: () => false, stripOdd: x => x, mendLetters: async (k, x) => x } };
+    Object.assign(Q, load('planner.ts', w)); const r = await Q.planTurn('k', { travelers: '', style: '' }, [{ role: 'user', text: 'x', at: 1 }, { role: 'assistant', text: '```json\n' + JSON.stringify(plan) + '\n```', at: 2 }, { role: 'user', text: ask, at: 3 }]); return `${r.itinerary?.days[2].items.map(x => x.name) ?? '-'} | ${r.text.replace(/```[\s\S]*?```/g, '').trim().slice(0, 22)}`; };
+  const cafe = { ...plan.days[2].items[0], time: '10:00', name: 'Cafe Real', place_query: 'Cafe Real' };
+  is('claimed, then really done', await turn('เพิ่มคาเฟ่ให้แล้วครับ', { days: [{ ...plan.days[2], items: [cafe] }], stays: [], say: 'ใส่คาเฟ่ในวัน 3 แล้วครับ' }, 'ใส่คาเฟ่วันที่ 3 ให้หน่อย'), 'old3,Cafe Real | ใส่คาเฟ่ในวัน 3 แล้วคร');
+  is('claimed and still not done: says so', await turn('เพิ่มคาเฟ่ให้แล้วครับ', { days: [], stays: [], say: 'ใส่ให้แล้วครับ' }, 'ใส่คาเฟ่ให้หน่อย'), '- | ขอโทษครับ รอบนี้ผมยังแ');
+  is('a question does not touch the plan', await turn('เพิ่มแผนฝนตกให้แล้วครับ', { days: [{ ...plan.days[2], items: [cafe] }], say: 'ไปในร่มแทนได้ครับ' }, 'เด็กเดินไหวไหม'), '- | ไปในร่มแทนได้ครับ');
+  const days3 = '```days\n' + JSON.stringify([{ ...plan.days[2], items: [cafe] }]) + '\n```\n';
+  is('a real change is never thrown away', await turn(days3 + 'เพิ่ม Other Place Aoyama ให้แล้วครับ', null, 'ใส่คาเฟ่วันที่ 3'), 'old3,Cafe Real | แก้แผนให้ตามนี้ครับ\nวั');
+  is('a taxi ride does not hide a missing cafe', await turn('เพิ่ม Yellow Submarine ในวัน 3 ให้แล้วครับ', null, 'เพิ่มคาเฟ่วันที่ 3 แล้วนั่งแท็กซี่ไป').then(x => x.slice(0, 20)), 'old3 | ขอโทษครับ รอบ');
+  is('put in again: says where it is', /วัน 3/.test(P.whereIs('ใส่ร้าน Yellow Submarine Coffee Tank ให้แล้วครับ', 'เอาร้านนั้นใส่เลยครับ', with3)), true);
+  is('a question keeps its answer', await turn('ใส่รองเท้าสบาย ๆ ให้น้องครับ', null, 'ฝนตกทำไงดี'), '- | ใส่รองเท้าสบาย ๆ ให้น้');
+  is('hotel without nights', await turn('```stays\n[{"name":"Pool","area":""}]\n```\nเปลี่ยนที่พักให้แล้วครับ', null, 'เปลี่ยนโรงแรมทั้งทริป').then(x => x.slice(0, 6)), 'old3 |');
+  const bed = await turn('```stays\n[{"name":"Pool Hotel","area":"","nights":["2027-04-02"]}]\n```\nเปลี่ยนที่พักให้แล้วครับ', null, 'เปลี่ยนที่พักคืนที่ 2'); is('another hotel for one night', bed, 'old3 | เปลี่ยนที่พักให้แล้วคร');
+  { // a place the AI does not know but Google Maps does
+    const is2 = ['ขอดูรายละเอียดของไทยเดนมาร์กเดลี่ฟาร์ม', 'หาข้อมูลฟาร์มโคนม', 'ขอที่ในร่มเพิ่ม'].map(KT.isTalk).join(); is('asking for details is a talk', is2, 'true,true,false');
+    is('only a name', ['ไทยเดนมาร์กเดลี่ฟาร์ม', 'ขอที่ใกล้โรงแรม', 'ไม่เดินเยอะ', 'งบ 5000', 'โอเค', 'Rootser'].map(KT.justName).join(), 'true,false,false,false,false,true');
+    is('found around the trip, whatever the spelling', G.alikeThai('ไทยเดนมาร์กเดลี่ฟาร์ม', 'ฝ่ายท่องเที่ยว ฟาร์มโคนมไทย-เดนมาร์ค'), true);
+    is('today', `${G.hoursToday({ hours: ['วันเสาร์: 6', 'วันอาทิตย์: 8:30–16:30'] }, 0)} ${G.readable('https://www.facebook.com/x')} ${G.readable('https://farm.example/')}`, '8:30–16:30 null https://farm.example/');
+    const talk = async (site, page) => { const w = { ...also, './ai': { AiError: Error, generate: async (k, sys, t, o) => o.read ? { text: JSON.stringify({ same: true, facts: page }), read: page.length > 0 } : sys.startsWith('You check') ? { text: '[{"name":"Farm X","know":0,"facts":[]}]' } : { text: JSON.stringify({ mode: 'talk', say: 'Farm X มีรถรางครับ', places: [{ name: 'Farm X', asked: true, know: 0, facts: [] }] }) } }, './letters': { mendLetters: async (k, x) => x } };
+      const r = await load('talk.ts', w).talkTurn('k', 'ขอรายละเอียด Farm X', { brief: {}, travelers: '', seen: '', places: [], earlier: [], look: async () => ({ name: 'Farm X', more: { site } }) }, false); return `${r.places[0].src} ${!!r.places[0].real} ${r.places[0].facts.length} ${/ไม่มีข้อมูลที่ยืนยัน/.test(r.say)}`; };
+    is('its website is read', await talk('https://farm.example/', ['รอบ 9 โมง']), 'link true 1 false'); is('no website: Google Maps', await talk('https://facebook.com/x', []), 'none true 0 false');
+  }
+  { // no step may end without something to tap, and places nobody knows leave the list
+    const run = async (intent, first, cards, history, unknown = []) => { const Q = {}, asked = []; const w = { ...also, './planner': Q, './talk': { recall: async (k, n) => new Set(n.filter(x => !unknown.includes(x))) }, './ai': { AiError: Error, MODELS: ['a'], stream: async () => ({ text: first, model: 'a' }), generate: async (k, s, t) => { if (s.startsWith('Extract')) return { text: JSON.stringify(intent) }; asked.push(t.at(-1).text); return { text: JSON.stringify(cards) }; } } };
+      Object.assign(Q, load('planner.ts', w)); const r = await Q.planTurn('k', { travelers: '', style: '' }, history.map((t, i) => ({ role: i % 2 ? 'assistant' : 'user', text: t, at: i }))); return [Q, r.text, asked.length]; };
+    const base = { when: 'exact', start: '2027-04-01', end: '2027-04-04', days: 4, countries: [], cities: [], narrow: true, brief: {} }, names = Array.from({ length: 12 }, (_, i) => ({ name: 'Place ' + 'abcdefghijkl'[i].repeat(5), kind: 'sight' }));
+    const at = ['ไปเชียงใหม่', 'ถาม', 'จังหวะ: สบาย\nขอเลือกสถานที่ก่อน'];
+    let [Q, t, n] = await run(base, 'เลือกได้เลยครับ', names, at, [names[0].name]);
+    is('words alone: the list is asked for', `${Q.parsePlaces(t).length} ${n} ${t.startsWith('เลือกได้เลย')}`, '11 1 true');
+    [Q, t, n] = await run(base, 'x\n```places\n' + JSON.stringify(names.slice(0, 3)) + '\n```', names, at); is('a short list is filled', `${Q.parsePlaces(t).length} ${n}`, '12 1');
+    [Q, t, n] = await run({ ...base, narrow: false }, 'x', names, ['อยากไปเที่ยวกับแฟน']); is('first questions need no AI', `${Q.parseAsk(t).length > 1} ${n} ${Q.stepShown(t, false, false)}`, 'true 0 0');
+    [Q, t] = await run({ ...base, narrow: false }, 'x\n```options\n[{"title":"A"},{"title":"B"}]\n```\n```places\n' + JSON.stringify(names) + '\n```', [], ['อยากเดินป่า']); is('no places before the destination', `${Q.parseOptions(t).length} ${Q.parsePlaces(t).length}`, '2 0');
+  }
+  {
+    const C = dates;
+    const ds = Array.from({ length: 6 }, (_, i) => `2027-01-${10 + i}`);
+    is('calendar: weeks start on Sunday', C.calendarWeeks(ds).map(w => w.map(c => (c.i < 0 ? '-' : c.i + 1)).join('')).join(' '), '123456-');
+    is('calendar: over a month end', C.calendarWeeks(['2027-01-29', '2027-01-30', '2027-01-31', '2027-02-01']).map(w => w.map(c => (c.i < 0 ? '-' : c.i + 1)).join('')).join(' '), '-----12 34-----');
+    is('calendar: no dates', C.calendarWeeks([]).length + C.calendarWeeks(['']).length, 0);
+    const W = load('climate.ts', { ...also, react: {}, './dayMap': { located: l => l.filter(x => typeof x.lat === 'number') }, './storage': {}, './supabase': {} });
+    const jan = [{ month: 1, tmin: 17.6, tmax: 28.6, rainy_pct: 7 }];
+    is('usual weather', Object.values(W.dayWeather(jan, '2027-01-10')).join(' | '), 'sun | 18–29° | ปกติช่วง ม.ค. · ฝนน้อยมาก');
+    is('no weather for the month', W.dayWeather(jan, '2027-02-10'), null);
+    const at = (lat, lon, type = 'sight') => ({ type, lat, lon });
+    is('a day goes by its places, else the nearest day', W.daySpots([{ items: [at(13, 100, 'transport')] }, { items: [at(14.5, 101.4), at(14.51, 101.41), at(18, 99)] }]).map(x => x.lat).join(), '14.51,14.51');
+    is('chips stay in the step', [P.quickFor(['บินสั้นกว่านี้', 'จัดแผนเลย', 'หาที่พัก'], 0), P.quickFor(['ขอช่วงคนน้อย', 'ขอที่เที่ยวเพิ่ม'], 1), P.asksFor(['ค่าเข้าเท่าไหร่', 'จัดลงแผนวันไหนดี'], 2)].join(' | '), 'บินสั้นกว่านี้ | ขอช่วงคนน้อย | ค่าเข้าเท่าไหร่');
+    is('likely websites', K.likelySites('Rain Tree Khao Yai Hotel', 'Rain Tree Hotel, Khao Yai, Thailand').join().includes('www.raintreekhaoyai.com') && K.likelySites('ฟาร์มโคนม').length === 0, true);
+    is('a hotel question is a talk', K.isTalk('มีกิจกรรมสำหรับเด็กอะไรใน rain tree ช่วงนั้น'), true);
+  }
+console.log(bad ? `${bad} failed` : 'planner checks ok'); process.exit(bad ? 1 : 0);
+})();
