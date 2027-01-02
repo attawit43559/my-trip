@@ -4,8 +4,11 @@
 import { supabase } from './supabase';
 
 export type GPhoto = { url: string; by: string; byUrl: string | null };
-export type GPlace = { name: string; type: string | null; food: boolean | null; closed: 'forever' | 'now' | null; url: string | null; photo: GPhoto | null };
-type Ask = { name: string; area?: string; place_query?: string; lat?: number | null; lon?: number | null };
+export type GPlace = { name: string; type: string | null; food: boolean | null; closed: 'forever' | 'now' | null; url: string | null; photo: GPhoto | null; more?: GMore | null };
+export type GReview = { text: string; stars: number | null; when: string; by: string; url: string | null };
+/** What people look a place up for. Straight from Google, in its own words: never kept, and never given to the AI. */
+export type GMore = { rating: number | null; count: number | null; hours: string[]; site: string | null; phone: string | null; about: string | null; reviews: GReview[] };
+type Ask = { name: string; area?: string; place_query?: string; lat?: number | null; lon?: number | null; around?: boolean /* the position is the trip's, not its own */ };
 type Answer = { off?: string; place?: Omit<GPlace, 'photo'> | null; photo?: GPhoto | null };
 
 const COMMON = /^(the|cafe|café|coffee|restaurant|hotel|resort|park|garden|farm|museum|market|temple|shrine|tower|zoo|beach|bar|shop|house|คาเฟ่|ร้าน|ร้านอาหาร|สวน|ฟาร์ม|วัด|ตลาด)$/;
@@ -35,16 +38,22 @@ const FRESH = 45 * 60000; // the address of a photo stops working after a while
 const known = new Map<string, { at: number; job: Promise<GPlace | null> }>();
 let restUntil = 0; // nothing left today, or not set up yet: leave the server alone for a while
 /** null when Google does not know it, or there is nothing left for today. */
-export async function onGoogle(p: Ask): Promise<GPlace | null> {
-  const g = await ask(p);
+export async function onGoogle(p: Ask): Promise<GPlace | null> { return checkedName(p, await ask(p)); }
+/** Also opening hours, rating, website and reviews. Only for a place somebody asked about or opened: there are about 30 a day. */
+export async function onGoogleFull(p: Ask): Promise<GPlace | null> { return checkedName(p, await ask(p, true)); }
+function checkedName(p: Ask, g: GPlace | null) {
+  if (g && p.around) { // somewhere around the trip: the name is all there is to go by. In two scripts it cannot be compared; the card shows Google's name.
+    const a = mapQuery({ ...p, area: '' }), latin = (t: string) => /[a-z]{3}/i.test(t);
+    return (thai(a) && thai(g.name) ? alikeThai(a, g.name) : latin(a) && latin(g.name) ? sameName(a, g.name) : true) ? g : null;
+  }
   return g && inThailand(p) && !alikeThai(p.name, g.name) ? null : g; // another place nearby: no photo is better than a wrong one
 }
-function ask(p: Ask): Promise<GPlace | null> {
-  const query = mapQuery(p), key = keyOf(p), hit = known.get(key);
+function ask(p: Ask, full = false): Promise<GPlace | null> {
+  const query = mapQuery(p), key = `${full ? 'full|' : ''}${keyOf(p)}`, hit = known.get(key);
   if (hit && Date.now() - hit.at < FRESH) return hit.job;
   if (!supabase || Date.now() < restUntil) return Promise.resolve(null);
   const job = (async () => {
-    const call = supabase!.functions.invoke<Answer>('place-photo', { body: { query, lat: p.lat, lon: p.lon } });
+    const call = supabase!.functions.invoke<Answer>('place-photo', { body: { query, lat: p.lat, lon: p.lon, ...(full ? { full, photo: false } : {}) } });
     const res = await Promise.race([call, new Promise<null>(r => setTimeout(() => r(null), 12000))]);
     if (!res || res.error || !res.data || res.data.off) {
       known.delete(key);
@@ -58,6 +67,13 @@ function ask(p: Ask): Promise<GPlace | null> {
   known.set(key, { at: Date.now(), job });
   return job;
 }
+const DAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัส', 'ศุกร์', 'เสาร์'];
+/** Today's line of the opening hours, found by the name of the day. */
+export const hoursToday = (m: GMore | null | undefined, day = new Date().getDay()) => { const t = m?.hours.find(h => h.split(':')[0].includes(DAYS[day])); return t ? t.replace(/^[^:]+:\s*/, '') : null; };
+/** A website the AI can read: not a page on a social network, which shows nothing without signing in. */
+export const readable = (site: string | null | undefined) => (site && !/facebook\.|fb\.|instagram\.|line\.me|lin\.ee|tiktok\.|youtube\.|linktr\.ee|(^|[/.])x\.com|twitter\.|google\./i.test(site) ? site : null);
+/** A place without a position of its own is looked for around the trip: its name alone may be anywhere. */
+export const nearby = <T extends Ask>(p: T, base: { lat: number; lon: number } | null | undefined): T => (typeof p.lat === 'number' && typeof p.lon === 'number' ? p : base ? { ...p, lat: base.lat, lon: base.lon, around: true } : p);
 export const closedText = (g: GPlace | null | undefined) => (g?.closed === 'forever' ? 'Google Maps ระบุว่าปิดถาวรแล้ว' : g?.closed === 'now' ? 'Google Maps ระบุว่าปิดชั่วคราว' : null);
 /** Photos for the first few places of a list, one after another; stops when there is nothing left for today.
  *  seenOnly: just those already looked up since the app was opened, which costs nothing. */

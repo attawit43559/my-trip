@@ -68,5 +68,5 @@ Nager.Date holidays + the bundled Thai list and events, with no climate.
 1. SQL Editor > New query > paste `google.sql` > Run (daily counter).
 2. Edge Functions > Secrets: add `GOOGLE_MAPS_KEY` (a key limited to Places API (New)). Never put it in the app or in git.
 3. Edge Functions > Deploy a new function > Via Editor: name it `place-photo`, paste `functions/place-photo/index.ts`, Deploy, turn **Verify JWT off**.
-- Limits, in `google.sql`: 150 photos a day and 950 a month, 400 lookups a day and 4,800 a month, under Google's free 1,000 and 5,000. To change them, edit and run that file again. When they are used up only Wikipedia photos are shown. Do not use the same billing account for other Places calls.
+- Limits, in `google.sql`: 150 photos a day and 950 a month, 400 lookups a day and 4,800 a month, and 90 a day and 950 a month for lookups with opening hours and reviews (`full`), under Google's free 1,000, 5,000 and 1,000. To change them, edit and run that file again. When they are used up only Wikipedia photos are shown. Do not use the same billing account for other Places calls.
 - Google's content is not stored; the photographer and "Google Maps" are shown with every photo, and never on our own map.

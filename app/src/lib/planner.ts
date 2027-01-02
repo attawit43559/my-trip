@@ -256,7 +256,7 @@ export function parseQuick(text: string): string[] {
 export const stripBlocks = (t: string) => t.replace(/```(json|days|options|when|ask|places|tune|quick|have|stays|avoid)[\s\S]*?(```|$)/g, '').replace(/`{1,3}[a-z]*\s*$/, '').replace(/\n{3,}/g, '\n\n').replace(/(?:ครับ){2,}/g, 'ครับ').replace(/\n\s*ครับ\s*$/, '').trim();
 
 export type Alt = { name: string; note: string; place_query: string; type: ItineraryItem['type']; lat: number | null; lon: number | null };
-export type PlaceInfo = { about: string; best: string[]; go: string; hours?: number; when?: string; cost?: string; like: string[]; watch: string[] };
+export type PlaceInfo = { about: string; best: string[]; go: string; hours?: number; when?: string; cost?: string; like: string[]; watch: string[]; unknown?: boolean; site?: string[] /* from the place's own website */ };
 /** What to know about one place before picking it. The opening lines of its Wikipedia article keep the facts straight. */
 export async function placeInfo(apiKey: string, profile: Profile, p: { name: string; place_query?: string; area?: string; facts?: string[] }, base: Base | null, brief: Brief, intro?: string): Promise<PlaceInfo> {
   const prompt = `สถานที่: ${p.name}${p.place_query ? ` (${p.place_query})` : ''}${p.area ? ` · ${p.area}` : ''}
@@ -269,7 +269,7 @@ ${intro ? `ข้อมูลจาก Wikipedia (ยึดข้อเท็จ
   const o = (Array.isArray(j) ? j[0] : j) as Record<string, unknown> | null;
   const str = (x: unknown) => (typeof x === 'string' && x.trim() && x.trim() !== 'null' ? x.trim() : undefined);
   const list = (x: unknown) => (Array.isArray(x) ? x : [x]).map(str).filter((t): t is string => !!t).slice(0, 3);
-  if (o && !intro && !p.facts?.length && (o.know === 0 || o.know === 1)) return { about: 'AI ไม่มีข้อมูลที่ยืนยันได้ของที่นี่ เลยไม่เดาให้ ดูรูปและรีวิวจริงใน Google Maps ได้จากปุ่มด้านล่าง', best: [], go: '', like: [], watch: [] };
+  if (o && !intro && !p.facts?.length && (o.know === 0 || o.know === 1)) return { about: 'AI ไม่มีข้อมูลที่ยืนยันได้ของที่นี่ เลยไม่เดาให้ ดูรูปและรีวิวจริงใน Google Maps ได้จากปุ่มด้านล่าง', best: [], go: '', like: [], watch: [], unknown: true };
   const about = str(o?.about);
   if (!o || !about) throw new AiError('unreadable answer');
   return { about, best: list(o.best), go: str(o.go) ?? '', hours: visitHours(o.hours), when: str(o.when), cost: str(o.cost), like: list(o.like), watch: list(o.watch) };

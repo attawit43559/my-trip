@@ -10,6 +10,8 @@ Object.assign(also, { './ai': { AiError: Error } });
 const K = load('talk.ts', also);
 const G = load('gmaps.ts', { './supabase': {} });
 Object.assign(also, { './talk': K });
+Object.assign(also, { './gmaps': G });
+const KT = load('talk.ts', also);
 const DT = load('detail.ts', also);
 const D = n => `2027-04-0${n}`;
 const day = (n, name) => ({ date: D(n), theme: '', items: [{ time: '09:00', name, place_query: name, type: 'sight' }] });
@@ -294,6 +296,15 @@ is('half hours', [20, 30, 95, 120].map(O.roughHours).join().replace(/\u00a0/g, '
   is('a question keeps its answer', await turn('ใส่รองเท้าสบาย ๆ ให้น้องครับ', null, 'ฝนตกทำไงดี'), '- | ใส่รองเท้าสบาย ๆ ให้น้');
   is('hotel without nights', await turn('```stays\n[{"name":"Pool","area":""}]\n```\nเปลี่ยนที่พักให้แล้วครับ', null, 'เปลี่ยนโรงแรมทั้งทริป').then(x => x.slice(0, 6)), 'old3 |');
   const bed = await turn('```stays\n[{"name":"Pool Hotel","area":"","nights":["2027-04-02"]}]\n```\nเปลี่ยนที่พักให้แล้วครับ', null, 'เปลี่ยนที่พักคืนที่ 2'); is('another hotel for one night', bed, 'old3 | เปลี่ยนที่พักให้แล้วคร');
+  { // a place the AI does not know but Google Maps does
+    const is2 = ['ขอดูรายละเอียดของไทยเดนมาร์กเดลี่ฟาร์ม', 'หาข้อมูลฟาร์มโคนม', 'ขอที่ในร่มเพิ่ม'].map(KT.isTalk).join(); is('asking for details is a talk', is2, 'true,true,false');
+    is('only a name', ['ไทยเดนมาร์กเดลี่ฟาร์ม', 'ขอที่ใกล้โรงแรม', 'ไม่เดินเยอะ', 'งบ 5000', 'โอเค', 'Rootser'].map(KT.justName).join(), 'true,false,false,false,false,true');
+    is('found around the trip, whatever the spelling', G.alikeThai('ไทยเดนมาร์กเดลี่ฟาร์ม', 'ฝ่ายท่องเที่ยว ฟาร์มโคนมไทย-เดนมาร์ค'), true);
+    is('today', `${G.hoursToday({ hours: ['วันเสาร์: 6', 'วันอาทิตย์: 8:30–16:30'] }, 0)} ${G.readable('https://www.facebook.com/x')} ${G.readable('https://farm.example/')}`, '8:30–16:30 null https://farm.example/');
+    const talk = async (site, page) => { const w = { ...also, './ai': { AiError: Error, generate: async (k, sys, t, o) => o.read ? { text: JSON.stringify({ same: true, facts: page }), read: page.length > 0 } : sys.startsWith('You check') ? { text: '[{"name":"Farm X","know":0,"facts":[]}]' } : { text: JSON.stringify({ mode: 'talk', say: 'Farm X มีรถรางครับ', places: [{ name: 'Farm X', asked: true, know: 0, facts: [] }] }) } }, './letters': { mendLetters: async (k, x) => x } };
+      const r = await load('talk.ts', w).talkTurn('k', 'ขอรายละเอียด Farm X', { brief: {}, travelers: '', seen: '', places: [], earlier: [], look: async () => ({ name: 'Farm X', more: { site } }) }, false); return `${r.places[0].src} ${!!r.places[0].real} ${r.places[0].facts.length} ${/ไม่มีข้อมูลที่ยืนยัน/.test(r.say)}`; };
+    is('its website is read', await talk('https://farm.example/', ['รอบ 9 โมง']), 'link true 1 false'); is('no website: Google Maps', await talk('https://facebook.com/x', []), 'none true 0 false');
+  }
   { // no step may end without something to tap, and places nobody knows leave the list
     const run = async (intent, first, cards, history, unknown = []) => { const Q = {}, asked = []; const w = { ...also, './planner': Q, './talk': { recall: async (k, n) => new Set(n.filter(x => !unknown.includes(x))) }, './ai': { AiError: Error, MODELS: ['a'], stream: async () => ({ text: first, model: 'a' }), generate: async (k, s, t) => { if (s.startsWith('Extract')) return { text: JSON.stringify(intent) }; asked.push(t.at(-1).text); return { text: JSON.stringify(cards) }; } } };
       Object.assign(Q, load('planner.ts', w)); const r = await Q.planTurn('k', { travelers: '', style: '' }, history.map((t, i) => ({ role: i % 2 ? 'assistant' : 'user', text: t, at: i }))); return [Q, r.text, asked.length]; };

@@ -1,9 +1,10 @@
 // place-photo: one real photo of a place from Google Maps, and what Google says the place is.
-// POST { query: 'Rootser Khaoyai, Pak Chong', lat?, lon?, photo?: boolean }
+// POST { query: 'Rootser Khaoyai, Pak Chong', lat?, lon?, photo?: boolean, full?: boolean }
+// full: also opening hours, rating, website and a few reviews, in place.more; counted apart, and left out when that count is used up.
 // -> { place: { name, type, food, closed, url }, photo: { url, by, byUrl } | null } or { place: null } or { off: reason }
 //
 // The Google key lives only here (secret GOOGLE_MAPS_KEY). Every paid kind of call is counted by use_google
-// (google.sql), with a daily and a monthly limit below Google's free monthly amount (photos 1,000, details 5,000), so it cannot cost anything.
+// (google.sql), with a daily and a monthly limit below Google's free monthly amount (photos 1,000, details 5,000, full 1,000), so it cannot cost anything.
 // Without the key, the table or anything left for today the answer is { off }, and the app shows what it had before.
 // Google's terms: nothing but place ids may be stored, so nothing is; the app shows the photographer and "Google Maps".
 import { createClient } from 'jsr:@supabase/supabase-js@2';
@@ -22,7 +23,7 @@ function secretKey(): string {
 const db = createClient(Deno.env.get('SUPABASE_URL')!, secretKey(), { auth: { persistSession: false } });
 
 /** Counts one call before it is made. Anything unclear means no. */
-async function allowed(kind: 'photo' | 'details'): Promise<boolean> {
+async function allowed(kind: 'photo' | 'details' | 'full'): Promise<boolean> {
   const { data, error } = await db.rpc('use_google', { p_kind: kind });
   if (error) console.error('use_google', error.message);
   return !error && data === true;
@@ -38,7 +39,12 @@ async function google<T>(path: string, key: string, mask: string | null, body?: 
 }
 
 type Author = { displayName?: string; uri?: string };
-type Details = { displayName?: { text: string }; primaryType?: string; types?: string[]; primaryTypeDisplayName?: { text: string }; businessStatus?: string; location?: { latitude: number; longitude: number }; googleMapsUri?: string; photos?: { name: string; authorAttributions?: Author[] }[] };
+type Details = { displayName?: { text: string }; primaryType?: string; types?: string[]; primaryTypeDisplayName?: { text: string }; businessStatus?: string; location?: { latitude: number; longitude: number }; googleMapsUri?: string; photos?: { name: string; authorAttributions?: Author[] }[];
+  rating?: number; userRatingCount?: number; regularOpeningHours?: { weekdayDescriptions?: string[] }; websiteUri?: string; nationalPhoneNumber?: string; editorialSummary?: { text?: string };
+  reviews?: { rating?: number; text?: { text?: string }; originalText?: { text?: string }; relativePublishTimeDescription?: string; googleMapsUri?: string; authorAttribution?: Author }[] };
+const BASIC = 'displayName,primaryType,types,primaryTypeDisplayName,businessStatus,location,googleMapsUri,photos';
+const MORE = `${BASIC},rating,userRatingCount,regularOpeningHours.weekdayDescriptions,websiteUri,nationalPhoneNumber,editorialSummary,reviews`;
+const web = (u?: string) => (u && /^https?:\/\//i.test(u) ? u : null);
 const EAT = /restaurant|cafe|coffee|bakery|juice|donut|sandwich|deli$|pizza|(^|_)bar$|pub$|food|meal|dessert|ice_cream|steak|tea_house|diner|bistro/;
 const words = (t: string) => t.toLowerCase().normalize('NFKC').split(/[^\p{L}\p{M}\p{N}]+/u).filter(w => w.length > 3);
 // Thai has no spaces, so a part of a word counts as well.
@@ -48,7 +54,7 @@ const km = (a: number, b: number, c: number, d: number) => { const r = Math.PI /
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return reply({ error: 'POST only' }, 405);
-  let b: { query?: unknown; lat?: unknown; lon?: unknown; photo?: unknown };
+  let b: { query?: unknown; lat?: unknown; lon?: unknown; photo?: unknown; full?: unknown };
   try { b = await req.json(); } catch { return reply({ error: 'bad json' }, 400); }
   const query = typeof b?.query === 'string' ? b.query.trim().slice(0, 200) : '';
   if (query.length < 2) return reply({ error: 'query' }, 400);
@@ -63,8 +69,9 @@ Deno.serve(async req => {
     });
     const id = found.places?.[0]?.id;
     if (!id) return reply({ place: null });
-    if (!(await allowed('details'))) return reply({ off: 'today' });
-    const d = await google<Details>(`places/${encodeURIComponent(id)}?languageCode=th`, key, 'displayName,primaryType,types,primaryTypeDisplayName,businessStatus,location,googleMapsUri,photos');
+    const full = b.full === true && await allowed('full'); // one call either way: Google counts it as the dearer kind only
+    if (!full && !(await allowed('details'))) return reply({ off: 'today' });
+    const d = await google<Details>(`places/${encodeURIComponent(id)}?languageCode=th`, key, full ? MORE : BASIC);
     // Far from where it should be: another place with the same name. A wrong photo is worse than none.
     if (at && d.location && km(at.lat, at.lon, d.location.latitude, d.location.longitude) > 60) return reply({ place: null });
     // No position to check against: then at least the names must have a word in common.
@@ -74,6 +81,11 @@ Deno.serve(async req => {
       food: d.primaryType ? EAT.test(d.primaryType) : null, // null: Google does not say
       closed: d.businessStatus === 'CLOSED_PERMANENTLY' ? 'forever' : d.businessStatus === 'CLOSED_TEMPORARILY' ? 'now' : null,
       url: d.googleMapsUri ?? null,
+      more: full ? {
+        rating: d.rating ?? null, count: d.userRatingCount ?? null, hours: d.regularOpeningHours?.weekdayDescriptions ?? [],
+        site: web(d.websiteUri), phone: d.nationalPhoneNumber ?? null, about: d.editorialSummary?.text ?? null,
+        reviews: (d.reviews ?? []).map(r => ({ text: (r.text?.text ?? r.originalText?.text ?? '').slice(0, 1500), stars: r.rating ?? null, when: r.relativePublishTimeDescription ?? '', by: r.authorAttribution?.displayName ?? '', url: web(r.googleMapsUri) ?? web(r.authorAttribution?.uri) })).filter(r => r.text && r.by).slice(0, 5),
+      } : null,
     };
     const p = d.photos?.[0];
     if (b.photo === false || !p || !(await allowed('photo'))) return reply({ place, photo: null });

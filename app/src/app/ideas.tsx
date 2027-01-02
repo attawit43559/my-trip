@@ -23,7 +23,8 @@ import Markdown from '../lib/Markdown';
 import BriefBar, { briefLine } from '../lib/plan/BriefBar';
 import { Destinations, Dock, Suggest, Draft, PlacePicker, Progress, Questions, SKIP, StepHeader, Whens } from '../lib/plan/parts';
 import TalkView from '../lib/plan/TalkView';
-import { isTalk, Spoken, Talk, talkKinds, talkNotes, talkTurn, toPlace } from '../lib/talk';
+import { isTalk, justName, readSite, Spoken, Talk, talkKinds, talkNotes, talkTurn, toPlace } from '../lib/talk';
+import { nearby, onGoogleFull } from '../lib/gmaps';
 import HaveSheet from '../lib/plan/HaveSheet';
 import { tripOf, useDetails, withDetails } from '../lib/detail';
 import { Have, same, hasHave, hasTicket, haveMessage, parseHave, readHave } from '../lib/have';
@@ -207,10 +208,12 @@ export default function PlanWithAI() {
     if (asking && i >= 0 && hasTicket(h)) answer(i, BY_TICKET);
   }
   useEffect(() => { if (queued && !stage && allReady) { setQueued(null); send(haveMessage(queued)); } }, [queued, stage, allReady]); // eslint-disable-line react-hooks/exhaustive-deps
-  async function infoAsk(p: Seen, from: Base | null, intro?: string) {
+  async function infoAsk(p: Seen, from: Base | null, intro?: string, site?: string) {
     const key = await getApiKey();
     if (!key) throw new Error('ยังไม่มี API key');
-    return placeInfo(key, profile, p, from, brief, intro);
+    const told = site ? await readSite(key, p.name, site).catch(() => []) : [];
+    const info = await placeInfo(key, profile, told.length ? { ...p, facts: [...told, ...(p.facts ?? [])] } : p, from, brief, intro);
+    return told.length ? { ...info, site: told } : info;
   }
   async function stayAsk(date: string) {
     const key = await getApiKey();
@@ -328,7 +331,7 @@ export default function PlanWithAI() {
   const nextAsk = () => { if (!ticked()) return; answer(openAsk, ticked()); setInput(''); };
   const sendInput = () => {
     const t = input.trim(); if (!t) return;
-    if (chat.length && isTalk(t)) talk(t); else sendText(t);
+    if (chat.length && (isTalk(t) || (choosing && justName(t)))) talk(t); else sendText(t);
   };
   const sendText = (t: string) => {
     if (choosing) { morePlaces(t); return; }
@@ -368,7 +371,7 @@ export default function PlanWithAI() {
     let done = () => {};
     const run = { at: mine.at, done: new Promise<void>(ok => { done = ok; }) }; running = run;
     try {
-    const got = await talkTurn(key, q, { brief, travelers: profile.travelers, seen: seen(), places, earlier: before.filter(t => t.say) }, !!profile.webSearch).catch(() => 'failed' as const);
+    const got = await talkTurn(key, q, { brief, travelers: profile.travelers, seen: seen(), places, earlier: before.filter(t => t.say), look: p => onGoogleFull(nearby(p, base)) }, !!profile.webSearch).catch(() => 'failed' as const);
     const [c, list] = await Promise.all([loadJSON<ChatMsg[]>(K.chat, []), loadJSON<Talk[]>(K.talk, [])]);
     if (running !== run) return;
     if (c[0]?.at !== first || !list.some(t => t.at === mine.at)) return; // started over in the meantime
