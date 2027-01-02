@@ -23,7 +23,7 @@ const SLOTS: { id: Slot; name: string; icon: string; ask: string; say: string; h
 ];
 
 /** The line in the header: who, when and how much. Where is in the title. */
-export const briefLine = (b: Brief) => [b.who?.replace(/^(\d+ คน)\s.*$/, '$1'), b.when?.replace(/ \d{4}/g, '').replace(/ – /g, '–'), b.budget && `งบ${b.budget.replace(/^งบ\s*/, '')}`].filter(Boolean).join(' · ');
+export const briefLine = (b: Brief) => [b.who?.replace(/^(\d+ คน)\s.*$/, '$1'), b.when?.replace(/ \d{4}/g, '').replace(/ – /g, '–'), b.budget && `งบ ${b.budget.replace(/^งบ\s*/, '')}`].filter(Boolean).join(' · ');
 
 export default function BriefBar({ brief, onSend, disabled }: { brief: Brief; onSend: (text: string) => void; disabled?: boolean }) {
   const [open, setOpen] = useState<Slot | null>(null);

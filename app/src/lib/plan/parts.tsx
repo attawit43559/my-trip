@@ -22,7 +22,7 @@ import OptionMap from './OptionMap';
 import Thumb, { type Pic, usePics } from './Thumb';
 import PlaceSheet, { AskInfo, Seen } from './PlaceSheet';
 
-export const STEPS = ['ที่ไหน เมื่อไร', 'สไตล์', 'เลือกที่เที่ยว', 'แผนรายวัน'];
+export const STEPS = ['เลือกปลายทาง', 'เลือกวันเดินทาง', 'เลือกที่เที่ยว', 'แผนรายวัน'];
 
 export function StepHeader({ title, step, info, open, onInfo, onBack, onReset }: { title: string; step: number; info: string; open: boolean; onInfo: () => void; onBack: () => void; onReset?: () => void }) {
   return (
@@ -80,6 +80,8 @@ export function Destinations({ options, on, setOn }: { options: Option[]; on: nu
                 </View>
               </View>
               {!!o.why && <Text style={s.why} numberOfLines={2}>{o.why}</Text>}
+              {!!o.see?.length && <Text style={s.small}><Text style={{ color: C.ink }}>ที่เที่ยวเด่น </Text>{o.see.join(' · ')}</Text>}
+              {!!o.fit && <Text style={s.small}><Text style={{ color: C.ink }}>เหมาะกับ </Text>{o.fit.replace(/^เหมาะกับ\s*/, '')}</Text>}
               {!!o.tags?.length && <View style={s.tags}>{o.tags.slice(0, 3).map(t => <Text key={t} style={s.tag}>{t}</Text>)}</View>}
             </Pressable>
           );
@@ -95,7 +97,7 @@ export function Destinations({ options, on, setOn }: { options: Option[]; on: nu
 }
 
 // ---------- Step 1, when no time was given: good times to go ----------
-export function Whens({ whens, on, setOn }: { whens: When[]; on: number; setOn: (i: number) => void }) {
+export function Whens({ whens, avoid, on, setOn }: { whens: When[]; avoid: string[]; on: number; setOn: (i: number) => void }) {
   return (
     <View style={{ gap: 10 }}>
       <View>
@@ -115,6 +117,11 @@ export function Whens({ whens, on, setOn }: { whens: When[]; on: number; setOn: 
           {!!w.tags?.length && <View style={s.tags}>{w.tags.slice(0, 3).map(t => <Text key={t} style={s.tag}>{t}</Text>)}</View>}
         </Pressable>
       ))}
+      {avoid.length > 0 && (
+        <View style={s.summary}>
+          <Text style={[s.small, { flex: 1 }]}><Text style={{ color: C.ink, fontFamily: F.bold }}>ช่วงที่ควรเลี่ยง</Text>{avoid.map(x => `\n${x}`).join('')}</Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -191,13 +198,13 @@ export function PlacePicker({ places, on, onToggle, days, full, base, about, onA
     <View style={{ gap: 14 }}>
       <View>
         <Text style={s.askT}>อยากไปที่ไหนบ้าง</Text>
-        <Text style={s.small}>เลือกได้หลายที่{days > 1 ? ` แนะนำ ${full * 2}–${full * 3} ที่\nทริป ${days} วัน${full < days ? ` หักเวลาเดินทางแล้วเที่ยวได้ราว ${full} วัน` : ''}` : ''}{base ? `\nเวลารวมคิดจากไปกลับ${base.name}` : ''}</Text>
+        <Text style={s.small}>เลือกได้หลายที่{places.some(p => p.kind === 'food') ? '' : ' เรื่องกินค่อยเลือกหลังมีแผน'}{days > 1 ? ` แนะนำ ${full * 2}–${full * 3} ที่\nทริป ${days} วัน${full < days ? ` หักเวลาเดินทางแล้วเที่ยวได้ราว ${full} วัน` : ''}` : ''}{base ? `\nเวลารวมคิดจากไปกลับ${base.name}` : ''}</Text>
       </View>
       {KINDS.map(([kind, title]) => {
         const list = places.filter(p => p.kind === kind);
         return list.length > 0 && (
           <View key={kind} style={{ gap: 8 }}>
-            <Text style={s.kind}>{title}</Text>
+            {list.length < places.length && <Text style={s.kind}>{title}</Text>}
             {list.map(p => <PlaceRow key={p.name} place={p} pic={pic(p.name)} base={base} on={on.includes(p.name)} disabled={disabled} onToggle={() => onToggle(p.name)} onOpen={() => setOpen(p)} />)}
           </View>
         );
@@ -213,7 +220,7 @@ function PlaceRow({ place: p, pic, base, on, disabled, onToggle, onOpen }: { pla
   return (
     <View style={[s.place, on && s.cardOn, disabled && { opacity: 0.4 }]}>
       <Pressable style={s.placeTop} disabled={disabled} onPress={onToggle} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
-        <Pressable disabled={disabled} onPress={onOpen} accessibilityElementsHidden importantForAccessibility="no"><Thumb {...pic} /></Pressable>
+        {!pic.none && <Pressable disabled={disabled} onPress={onOpen} accessibilityElementsHidden importantForAccessibility="no"><Thumb {...pic} /></Pressable>}
         <View style={{ flex: 1 }}>
           <Text style={s.choiceT}>{p.name}</Text>
           {!!(p.area || p.why) && <Text style={s.small}>{[p.area, p.why].filter(Boolean).join(' · ')}</Text>}
@@ -502,7 +509,7 @@ const s = StyleSheet.create({
   chipT: { fontFamily: F.body, fontSize: 14, color: C.ink },
   primary: { minHeight: 52, borderRadius: 26, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
   primaryT: { fontFamily: F.bold, fontSize: 16, color: '#fff' },
-  summary: { flexDirection: 'row', padding: 12, borderRadius: 16, backgroundColor: '#F6F5F2' },
+  summary: { flexDirection: 'row', padding: 12, borderRadius: 20, backgroundColor: C.soft },
   days: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   dayChip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line },
   kind: { fontFamily: F.bold, fontSize: 15, lineHeight: 22, color: C.ink },
