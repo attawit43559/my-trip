@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '../../lib/supabase';
@@ -13,7 +13,8 @@ import { DayNotes, NotesState } from '../../lib/plan/Notes';
 import Expenses from '../../lib/Expenses';
 import PlanMap, { located } from '../../lib/PlanMap';
 import { mapsLink } from '../../lib/planner';
-import { dayParts, thaiDate, todayISO } from '../../lib/dates';
+import { thaiDate, thaiRange, todayISO } from '../../lib/dates';
+import DayCalendar, { DayHead } from '../../lib/DayCalendar';
 import { C, CAT, F } from '../../lib/theme';
 import Glass from '../../lib/Glass';
 import Icon from '../../lib/Icon';
@@ -27,29 +28,6 @@ function todayIdx(t: Trip) {
   return i < 0 ? 0 : i;
 }
 
-function DayStrip({ trip, day, setDay }: { trip: Trip; day: number; setDay: (i: number) => void }) {
-  const ref = useRef<{ scrollTo: (o: { x: number; animated: boolean }) => void } | null>(null);
-  useEffect(() => { ref.current?.scrollTo({ x: Math.max(0, day * 54 - 120), animated: false }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const today = todayISO();
-  // Up to a week fits the width; only longer trips scroll.
-  const week = trip.days.length <= 7;
-  return (
-    <ScrollView ref={ref as never} horizontal scrollEnabled={!week} showsHorizontalScrollIndicator={false} contentContainerStyle={week ? { flexGrow: 1, width: '100%', gap: 2 } : { gap: 4 }} style={{ flexGrow: 0, marginHorizontal: week ? 0 : -6 }}>
-      {trip.days.map((d, i) => {
-        const [dow, n] = dayParts(d.date);
-        const on = i === day;
-        return (
-          <Pressable key={d.date} onPress={() => setDay(i)} style={[s.dayCell, week && { width: undefined, flex: 1, maxWidth: 56 }, on && s.dayOn]} accessibilityLabel={`วันที่ ${i + 1}`} accessibilityState={{ selected: on }}>
-            <Text style={[s.dow, on && { color: 'rgba(255,255,255,0.7)' }]}>{dow}</Text>
-            <Text style={[s.dnum, on && { color: '#fff' }]}>{n}</Text>
-            <View style={[s.todayDot, d.date === today && { backgroundColor: on ? '#fff' : C.accent }]} />
-          </Pressable>
-        );
-      })}
-    </ScrollView>
-  );
-}
-
 function MapTab({ trip, day, setDay }: { trip: Trip; day: number; setDay: (i: number) => void }) {
   const inset = useSafeAreaInsets();
   const d = trip.days[day];
@@ -57,16 +35,19 @@ function MapTab({ trip, day, setDay }: { trip: Trip; day: number; setDay: (i: nu
   const [focus, setFocus] = useState(0);
   useEffect(() => setFocus(0), [day]);
   const p = pts[focus];
+  const win = useWindowDimensions();
+  const [cardH, setCardH] = useState(270); // the tallest the card has been, so the map keeps its pins above it without moving at every stop
   return (
     <View style={{ flex: 1 }}>
-      <PlanMap items={d?.items ?? []} full focus={focus} onPick={setFocus} bottomInset={300 + inset.bottom} />
+      <PlanMap items={d?.items ?? []} full focus={focus} onPick={setFocus} bottomInset={Math.min(TAB_SPACE + Math.max(inset.bottom, 12) + cardH, win.height - 300)} />
       <View style={[s.mapTop, { top: inset.top + 8 }]}>
         <Glass style={s.glassRound} interactive><Pressable style={s.fill} accessibilityLabel="กลับ" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}><Icon name="back" size={20} /></Pressable></Glass>
         <Glass style={s.pill}><Text style={s.pillT}>วันที่ {day + 1} · {d ? thaiDate(d.date) : ''}</Text></Glass>
         <View style={{ width: 44 }} />
       </View>
       <Glass style={[s.mapCard, { bottom: TAB_SPACE + Math.max(inset.bottom, 12) }]}>
-        <DayStrip trip={trip} day={day} setDay={setDay} />
+        <View style={{ gap: 14 }} onLayout={e => { const h = Math.ceil(e.nativeEvent.layout.height) + 32; setCardH(was => Math.max(was, h)); }}>
+        <DayCalendar oneWeek dates={trip.days.map(x => x.date)} day={day} setDay={setDay} />
         {p ? <>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
             <View style={s.mapN}><Text style={s.mapNT}>{p.n}</Text></View>
@@ -81,6 +62,7 @@ function MapTab({ trip, day, setDay }: { trip: Trip; day: number; setDay: (i: nu
             <Icon name="nav" color="#fff" size={20} /><Text style={s.btnT}>นำทางไปจุดนี้</Text>
           </Pressable>
         </> : <Text style={[s.muted, { paddingVertical: 12 }]}>วันนี้ยังไม่มีจุดที่ปักหมุดบนแผนที่ได้</Text>}
+        </View>
       </Glass>
     </View>
   );
@@ -141,7 +123,7 @@ function TripBody({ id, tab0 }: { id: string; tab0?: string }) {
     { key: 'money', icon: 'money', label: 'ค่าใช้จ่าย' }, { key: 'more', icon: 'more', label: 'อื่นๆ' },
   ];
   const title = tab === 'money' ? 'ค่าใช้จ่าย' : tab === 'more' ? 'อื่นๆ' : trip.name;
-  const sub = tab === 'plan' && d ? `วันที่ ${di + 1}${d.theme ? ` · ${d.theme}` : ''}` : tab === 'plan' ? '' : trip.name;
+  const sub = tab === 'plan' ? thaiRange(trip.start, trip.end) : trip.name;
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   return (
@@ -163,16 +145,17 @@ function TripBody({ id, tab0 }: { id: string; tab0?: string }) {
           </View>
 
           {tab === 'plan' && d && <>
-            <DayStrip trip={trip} day={di} setDay={setDay} />
+            <DayCalendar dates={trip.days.map(x => x.date)} day={di} setDay={setDay} />
+            <DayHead days={trip.days} day={di} />
             {prog.next >= 0 && <NextCard day={d} next={prog.next} nowMin={prog.nowMin} />}
-            {stay && <View style={s.stay}><Icon name="hotel" size={16} color={C.muted} /><Text style={[s.small, { flex: 1 }]}>คืนนี้พักที่ {stay.name}{stay.area ? ` · ${stay.area}` : ''}</Text></View>}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               <Pressable style={[s.pill, { backgroundColor: C.soft }]} onPress={() => withAI(false)} accessibilityRole="button"><Text style={s.pillT}>ปรับกับ AI</Text></Pressable>
               <Pressable style={[s.pill, { backgroundColor: C.soft }]} onPress={() => withAI(true)} accessibilityRole="button"><Text style={s.pillT}>ใส่ตั๋วหรือที่พักที่มี</Text></Pressable>
             </View>
+            <Timeline day={d} cur={prog.cur} onOpen={idx => router.push({ pathname: '/trip/item', params: { id, day: String(di), idx: String(idx) } })} />
+            {stay && <View style={s.stay}><Icon name="hotel" size={16} color={C.muted} /><Text style={[s.small, { flex: 1 }]}>คืนนี้พักที่ {stay.name}{stay.area ? ` · ${stay.area}` : ''}</Text></View>}
             {!fresh && !filling && d.items.length > 0 && <Pressable style={s.fillDay} onPress={fillDay} accessibilityRole="button"><Icon name="sparkle" size={15} color={C.ink} /><Text style={s.pillT}>{d.detail ? 'อัปเดตรายละเอียดวันนี้' : 'ให้ AI เติมรายละเอียดวันนี้'}</Text></Pressable>}
             {!fresh && <NotesState state={filling} onRetry={fillDay} />}
-            <Timeline day={d} cur={prog.cur} onOpen={idx => router.push({ pathname: '/trip/item', params: { id, day: String(di), idx: String(idx) } })} />
             {fresh && <DayNotes detail={d.detail} />}
           </>}
 
@@ -253,11 +236,6 @@ const s = StyleSheet.create({
   muted: { fontFamily: F.body, color: C.muted, fontSize: 14 },
   sec: { fontFamily: F.displayBold, fontSize: 18, color: C.ink, marginTop: 6 },
   secN: { fontFamily: F.body, color: C.muted, fontSize: 15 },
-  dayCell: { width: 50, paddingVertical: 10, borderRadius: 20, alignItems: 'center', gap: 2 },
-  dayOn: { backgroundColor: C.ink },
-  dow: { fontFamily: F.body, fontSize: 12, color: C.muted },
-  dnum: { fontFamily: F.displayBold, fontSize: 19, lineHeight: 26, color: C.ink },
-  todayDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: 'transparent' },
   stay: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   group: { borderWidth: 1, borderColor: C.line, borderRadius: 20, paddingHorizontal: 16 },
   moreRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, borderBottomWidth: 1, borderColor: C.line },

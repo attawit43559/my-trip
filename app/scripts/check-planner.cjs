@@ -316,5 +316,21 @@ is('half hours', [20, 30, 95, 120].map(O.roughHours).join().replace(/\u00a0/g, '
     [Q, t, n] = await run({ ...base, narrow: false }, 'x', names, ['อยากไปเที่ยวกับแฟน']); is('first questions need no AI', `${Q.parseAsk(t).length > 1} ${n} ${Q.stepShown(t, false, false)}`, 'true 0 0');
     [Q, t] = await run({ ...base, narrow: false }, 'x\n```options\n[{"title":"A"},{"title":"B"}]\n```\n```places\n' + JSON.stringify(names) + '\n```', [], ['อยากเดินป่า']); is('no places before the destination', `${Q.parseOptions(t).length} ${Q.parsePlaces(t).length}`, '2 0');
   }
+  {
+    const C = dates;
+    const ds = Array.from({ length: 6 }, (_, i) => `2027-01-${10 + i}`);
+    is('calendar: weeks start on Sunday', C.calendarWeeks(ds).map(w => w.map(c => (c.i < 0 ? '-' : c.i + 1)).join('')).join(' '), '123456-');
+    is('calendar: over a month end', C.calendarWeeks(['2027-01-29', '2027-01-30', '2027-01-31', '2027-02-01']).map(w => w.map(c => (c.i < 0 ? '-' : c.i + 1)).join('')).join(' '), '-----12 34-----');
+    is('calendar: no dates', C.calendarWeeks([]).length + C.calendarWeeks(['']).length, 0);
+    const W = load('climate.ts', { ...also, react: {}, './dayMap': { located: l => l.filter(x => typeof x.lat === 'number') }, './storage': {}, './supabase': {} });
+    const jan = [{ month: 1, tmin: 17.6, tmax: 28.6, rainy_pct: 7 }];
+    is('usual weather', Object.values(W.dayWeather(jan, '2027-01-10')).join(' | '), 'sun | 18–29° | ปกติช่วง ม.ค. · ฝนน้อยมาก');
+    is('no weather for the month', W.dayWeather(jan, '2027-02-10'), null);
+    const at = (lat, lon, type = 'sight') => ({ type, lat, lon });
+    is('a day goes by its places, else the nearest day', W.daySpots([{ items: [at(13, 100, 'transport')] }, { items: [at(14.5, 101.4), at(14.51, 101.41), at(18, 99)] }]).map(x => x.lat).join(), '14.51,14.51');
+    is('chips stay in the step', [P.quickFor(['บินสั้นกว่านี้', 'จัดแผนเลย', 'หาที่พัก'], 0), P.quickFor(['ขอช่วงคนน้อย', 'ขอที่เที่ยวเพิ่ม'], 1), P.asksFor(['ค่าเข้าเท่าไหร่', 'จัดลงแผนวันไหนดี'], 2)].join(' | '), 'บินสั้นกว่านี้ | ขอช่วงคนน้อย | ค่าเข้าเท่าไหร่');
+    is('likely websites', K.likelySites('Rain Tree Khao Yai Hotel', 'Rain Tree Hotel, Khao Yai, Thailand').join().includes('www.raintreekhaoyai.com') && K.likelySites('ฟาร์มโคนม').length === 0, true);
+    is('a hotel question is a talk', K.isTalk('มีกิจกรรมสำหรับเด็กอะไรใน rain tree ช่วงนั้น'), true);
+  }
 console.log(bad ? `${bad} failed` : 'planner checks ok'); process.exit(bad ? 1 : 0);
 })();

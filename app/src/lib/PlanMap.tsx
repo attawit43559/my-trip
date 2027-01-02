@@ -25,7 +25,7 @@ export default function PlanMap({ items, full, focus, onPick, bottomInset = 0, h
     if (!pts.length) return;
     const t = setTimeout(() => ref.current?.fitToCoordinates(extent(pts, legs).map(p => ({ latitude: p.lat, longitude: p.lon })), { edgePadding: pad, animated: true }), 300);
     return () => clearTimeout(t);
-  }, [key, full, routed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, full, routed, bottomInset]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!pts.length) return full ? <View style={{ flex: 1, backgroundColor: C.soft }} /> : null;
   const lats = pts.map(p => p.lat), lons = pts.map(p => p.lon);
   const region = {

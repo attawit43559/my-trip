@@ -58,7 +58,7 @@ place_query ต้องค้นใน Google Maps เจอ (ชื่ออ�
    ต่อจาก json ให้ใส่บล็อก \`\`\`tune มี 4-5 อย่างที่ผู้ใช้กลุ่มนี้น่าจะอยากปรับในแผนนี้โดยเฉพาะ เป็น JSON array: [{"label":"คำสั่งสั้น ไม่เกิน 8 คำ","hint":"แผนจะเปลี่ยนอย่างไร 1 ประโยคสั้น"}]
    tune ต้องอ้างถึงวัน สถานที่ หรือปัญหาจริงในแผน เช่น {"label":"วันที่ 3 ตัดเหลือ 3 ที่","hint":"ลูกได้พักบ่าย กลับโรงแรมก่อน 5 โมง"} และต่างเรื่องกัน ไม่ซ้ำกับที่ปรับไปแล้ว
 ถ้ายังไม่รู้ทั้งที่เที่ยวและช่วงเวลา ให้ทำขั้น 1 และบอกในช่อง weather ว่าเดือนไหนน่าไป โดยไม่ใส่ตัวเลขอุณหภูมิ
-ขั้น 1, 2 และ 3: ปิดท้ายด้วยบล็อก \`\`\`quick เป็น JSON array ของคำสั่งสั้น ๆ 3-4 อันที่ผู้ใช้น่าจะอยากกดถ้าตัวเลือกยังไม่ตรงใจ (ไม่เกิน 5 คำ คนละเรื่องกัน ห้ามใส่ชื่อตัวเลือกที่เสนอไปแล้ว) เช่น ["อยากให้เย็นกว่านี้","บินสั้นกว่านี้","ขอดูที่อื่น"]`;
+ขั้น 1, 2 และ 3: ปิดท้ายด้วยบล็อก \`\`\`quick เป็น JSON array ของคำสั่งสั้น ๆ 3-4 อันที่ผู้ใช้น่าจะอยากกดถ้าตัวเลือกยังไม่ตรงใจ อยู่ในเรื่องของขั้นนั้นเท่านั้น ห้ามพูดถึงขั้นถัดไป (ไม่เกิน 5 คำ คนละเรื่องกัน ห้ามใส่ชื่อตัวเลือกที่เสนอไปแล้ว) เช่น ["อยากให้เย็นกว่านี้","บินสั้นกว่านี้","ขอดูที่อื่น"]`;
 
 // Sent when a day plan exists: changing only the days that differ is quicker and leaves the rest alone.
 const TUNE_STEP = `คำสั่งจากแอปสำหรับคำตอบนี้: มีแผนรายวันแล้ว แผนบนจอเปลี่ยนเฉพาะเมื่อคุณส่งบล็อก \`\`\`days หรือ \`\`\`stays เท่านั้น
@@ -159,6 +159,16 @@ export function stepShown(answer: string | undefined, picked: boolean, plan: boo
   const t = answer ?? '', asks = parseAsk(t);
   return parsePlaces(t).length ? 2 : parseWhen(t).length ? 1 : asks.length ? (asks[0].first ? 0 : 2) : parseOptions(t).length ? 0 : picked ? 1 : 0;
 }
+const AHEAD = /แผน(?!ที่)|จัดทริป|จัดวัน|จัดให้|(จอง|หา|เลือก)(ที่พัก|โรงแรม|ตั๋ว)|เที่ยวบิน|ตั๋วเครื่องบิน/, BACK = /ปลายทาง|เมืองอื่น|ประเทศ/;
+const OTHER_STEP = [
+  /แผน|จัดทริป|ที่พัก|โรงแรม|ร้าน|คาเฟ่|ของกิน|อาหาร|วันที่|กี่วัน|ช่วงเวลา|ช่วงไหน|เดือนไหน|วันไหน|เลือกวัน|สถานที่|ที่เที่ยว/,
+  /แผน|จัดทริป|ที่พัก|โรงแรม|ร้าน|คาเฟ่|ของกิน|อาหาร|ที่เที่ยว|สถานที่|ที่อื่น|ปลายทาง|เมือง|ประเทศ|กิจกรรม/,
+];
+/** The choices offered under the chat stay with what is being decided now: destination, time, places. Nothing that jumps ahead.
+ *  For places the app writes them itself; asked about a place, the questions about it are kept. */
+export const quickFor = (list: string[], step: 0 | 1 | 2 | 3) => list.filter(q => !OTHER_STEP[step]?.test(q));
+export const asksFor = (list: string[], step: 0 | 1 | 2 | 3) => (step === 3 ? list : list.filter(q => !AHEAD.test(q) && !(step > 0 && BACK.test(q))));
+export const placeQuick = (kids: boolean) => [kids ? 'ขอที่เด็กเล่นได้เพิ่ม' : 'ขอที่ธรรมชาติเพิ่ม', 'ขอที่ในร่มเพิ่ม', 'ขอที่ใกล้กัน'];
 const CARDS = ['options', 'when', 'ask', 'places'] as const;
 type Cards = typeof CARDS[number];
 const CARD_OF: Partial<Record<Step, Cards>> = { where: 'options', when: 'when', ask: 'ask', places: 'places' };
